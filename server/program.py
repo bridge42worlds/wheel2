@@ -687,6 +687,7 @@ class Runner:
         self.stop = threading.Event()
         self.resume = threading.Event()            # «продолжить» после паузы
         self.pause_req = None                      # просьба встать на паузу перед следующим шагом (села пара)
+        self.alarm = None                          # тревога сторожа безопасности: опыт оборван, программа встала
         self.stop_after = False                    # «стоп после опыта»: доработать опыт и остановиться
         self.lock = threading.Lock()
         os.makedirs(store_dir, exist_ok=True)
@@ -759,7 +760,7 @@ class Runner:
                  "base": {"cfg": self.h["base_cfg"](), "own": self.h["base_own"]()}}
             self.active = x
             self.stop.clear()
-            self.stop_after, self.pause_req = False, None
+            self.stop_after, self.pause_req, self.alarm = False, None, None
         self.store(x)
         threading.Thread(target=self._run, args=(x,), daemon=True).start()
         self.h["log"](f"[prog] №{pid} «{prog['name']}»: {len(plan)} шагов")
@@ -784,7 +785,7 @@ class Runner:
                                                   "was": x.get("state"), "note": x.get("note") or ""})
             x.update(state="running", now=None, t_stop=None, note="")
             self.rng = random.Random(int(x["program"].get("seed") or 0) + done)
-            self.pause_req, self.stop_after = None, False
+            self.pause_req, self.stop_after, self.alarm = None, False, None
             self.active = x
             self.stop.clear()
         self.store(x)
@@ -829,6 +830,16 @@ class Runner:
         if self.active:
             self.pause_req = why
 
+    def request_alarm(self, why):
+        """Тревога сторожа безопасности (server/safety.py, docs/safety.md § 4): поле и моторы сторож уже выключил;
+        идущий опыт обрывается сразу, программа встаёт с причиной. Продолжить может только человек — после разбора:
+        «продолжить» (оборванный опыт повторится) или лестница ступенью ниже (tools/safety_ladder.py --from)."""
+        if self.active:
+            self.alarm = why
+            self.stop.set()
+            return True
+        return False
+
     def request_resume(self):
         """«Продолжить»: на паузе — дальше; пауза только попрошена (опыт ещё идёт) — просьбу снять."""
         x = self.active
@@ -872,7 +883,7 @@ class Runner:
             return None
         last = x["runs"][-1] if x["runs"] else None
         al = x.get("alerts") or []
-        return {"id": x["id"], "name": x["program"]["name"], "state": x["state"], "now": x["now"],
+        return {"id": x["id"], "name": x["program"]["name"], "state": x["state"], "now": x["now"], "alarm": self.alarm,
                 "done": len(x["runs"]), "total": len(x["plan"]), "anomalies": len(x["anomalies"]),
                 "placebo": {k: v for k, v in (x.get("placebo") or {}).items() if k in ("tested", "hits", "confirmed")} or None,
                 "spoiled": sum(1 for r in x["runs"] if r.get("spoiled")),
@@ -1018,6 +1029,8 @@ class Runner:
                 self.store(x)
                 i += 1
             x["state"] = "stopped" if self.stop.is_set() else "done"
+            if self.alarm:                                    # встала по тревоге сторожа — причина в записи
+                x["note"], x["alarm"] = f"сторож безопасности: {self.alarm}", self.alarm
         except Exception as e:
             x["state"], x["note"] = "failed", str(e)
         finally:
@@ -1103,12 +1116,14 @@ class Runner:
             self.h["coil"](st.get("coil") or {}, f"шаг «{st['name']}»")
         if st.get("mot") and self.h.get("motor"):              # вращение шага: колёса разгоняются за время установления
             self.h["motor"](st["mot"], f"шаг «{st['name']}»")
+        # не заняты на этом шаге — стоят и остывают. Сначала они, потом группы: залп общий на весь состав, и агент,
+        # вышедший из залпа после групп, сменил бы им список слотов (а с ним номер настройки) — шаг «не подтвердили»
+        if idle:
+            self.h["apply"](idle, {**base["cfg"], "run": 0, "cpu": 80, "led": 0,
+                                   **({"rt": 1} if ((st.get("coil") or {}).get("ac") or {}).get("sync") else {})}, base["own"], False)
         for tg, cfg, own, label in plan:
             cid = self.h["apply"](tg, cfg, own, True)          # новый номер: счётчики — с нуля
             applied.append({"targets": tg, "cid": cid, "cfg": cfg, "own": own, "label": label})
-        if idle:                                               # не заняты на этом шаге — стоят и остывают
-            self.h["apply"](idle, {**base["cfg"], "run": 0, "cpu": 80, "led": 0,
-                                   **({"rt": 1} if ((st.get("coil") or {}).get("ac") or {}).get("sync") else {})}, base["own"], False)
         head = {"step": item["step"], "name": st["name"], "control": st["control"], "control_for": st.get("control_for"),
                 "confirm": bool(item.get("confirm")), "repeat": item.get("repeat"), "redo": item.get("redo", 0), "quiet": st["quiet"],
                 "again": item.get("again", 0), "again_why": item.get("why"),

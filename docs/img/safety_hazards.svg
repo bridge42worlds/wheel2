@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" width="1600" height="900" role="img">
+<title>Безопасность · то, что опасно точно: огонь, вращение, тепло, ток</title>
+<style>
+text{font-family:"Segoe UI",system-ui,sans-serif;fill:#1d2228}
+.h{font-size:30px;font-weight:600}.h2{font-size:22px;font-weight:600}.t{font-size:18px}.s{font-size:16px;fill:#4a535e}
+.x{font-size:14px;fill:#4a535e}.b{font-weight:600}
+.box{fill:#fff;stroke:#1d2228;stroke-width:1.6}.panel{fill:#f7f8fa;stroke:#c9d0d8;stroke-width:1.2}
+.lk{stroke:#7a828c;stroke-width:1.4;fill:none}
+</style>
+<rect width="1600" height="900" fill="#ffffff"/>
+<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#1d2228"/></marker><marker id="arR" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#D55E00"/></marker></defs>
+<text class="h" x="40" y="56" text-anchor="start">Безопасность · то, что опасно точно: огонь, вращение, тепло, ток</text>
+<text class="s" x="40" y="88" text-anchor="start">эффекта пока нет — но аккумуляторы, мотор и катушки настоящие; их меры обязательны в каждом опыте</text>
+<rect x="40" y="116" width="360" height="400" rx="10" fill="#fff" stroke="#E69F00" stroke-width="3"/>
+<rect x="40" y="116" width="360" height="64" rx="10" fill="#E69F00" stroke="#E69F00" stroke-width="3"/>
+<text class="h2" x="58" y="158" text-anchor="start" fill="#1d2228">Аккумуляторы 18650</text>
+<text class="t" x="382" y="158" text-anchor="end" fill="#1d2228" font-weight="600">огонь</text>
+<text class="t" x="60" y="222" text-anchor="start">литий горит и сам поддерживает огонь</text>
+<text class="t" x="60" y="256" text-anchor="start"></text>
+<text class="t" x="60" y="290" text-anchor="start">• негорючая подставка, рядом песок</text>
+<text class="t" x="60" y="324" text-anchor="start">    или огнетушитель</text>
+<text class="t" x="60" y="358" text-anchor="start">• предохранитель в каждом контуре</text>
+<text class="t" x="60" y="392" text-anchor="start">• битые и вздутые — сразу в утиль</text>
+<text class="t" x="60" y="426" text-anchor="start">• зарядка — только под присмотром</text>
+<rect x="425" y="116" width="360" height="400" rx="10" fill="#fff" stroke="#0072B2" stroke-width="3"/>
+<rect x="425" y="116" width="360" height="64" rx="10" fill="#0072B2" stroke="#0072B2" stroke-width="3"/>
+<text class="h2" x="443" y="158" text-anchor="start" fill="#ffffff">Вращение</text>
+<text class="t" x="767" y="158" text-anchor="end" fill="#ffffff" font-weight="600">удар</text>
+<text class="t" x="445" y="222" text-anchor="start">колесо 300 мм, 73 об/мин, на валу</text>
+<text class="t" x="445" y="256" text-anchor="start">консолью — деталь может слететь</text>
+<text class="t" x="445" y="290" text-anchor="start"></text>
+<text class="t" x="445" y="324" text-anchor="start">• опоры прижаты струбцинами</text>
+<text class="t" x="445" y="358" text-anchor="start">• не стоять в плоскости колеса</text>
+<text class="t" x="445" y="392" text-anchor="start">• рукава, волосы, провода — прочь</text>
+<text class="t" x="445" y="426" text-anchor="start">• стоп — одной командой «Всё стоп»</text>
+<rect x="810" y="116" width="360" height="400" rx="10" fill="#fff" stroke="#D55E00" stroke-width="3"/>
+<rect x="810" y="116" width="360" height="64" rx="10" fill="#D55E00" stroke="#D55E00" stroke-width="3"/>
+<text class="h2" x="828" y="158" text-anchor="start" fill="#ffffff">Тепло</text>
+<text class="t" x="1152" y="158" text-anchor="end" fill="#ffffff" font-weight="600">ожог</text>
+<text class="t" x="830" y="222" text-anchor="start">платы держат до 73 °C, катушка</text>
+<text class="t" x="830" y="256" text-anchor="start">под током греется сама</text>
+<text class="t" x="830" y="290" text-anchor="start"></text>
+<text class="t" x="830" y="324" text-anchor="start">• потолок температуры у каждой платы</text>
+<text class="t" x="830" y="358" text-anchor="start">• радиаторы, воздух вокруг</text>
+<text class="t" x="830" y="392" text-anchor="start">• сторож: перегрев — поле выкл</text>
+<text class="t" x="830" y="426" text-anchor="start">• не трогать катушку под током</text>
+<rect x="1195" y="116" width="360" height="400" rx="10" fill="#fff" stroke="#009E73" stroke-width="3"/>
+<rect x="1195" y="116" width="360" height="64" rx="10" fill="#009E73" stroke="#009E73" stroke-width="3"/>
+<text class="h2" x="1213" y="158" text-anchor="start" fill="#ffffff">Провода и поле</text>
+<text class="t" x="1537" y="158" text-anchor="end" fill="#ffffff" font-weight="600">замыкание</text>
+<text class="t" x="1215" y="222" text-anchor="start">короткое замыкание пары 18650 —</text>
+<text class="t" x="1215" y="256" text-anchor="start">сотни ватт в тонком проводе</text>
+<text class="t" x="1215" y="290" text-anchor="start"></text>
+<text class="t" x="1215" y="324" text-anchor="start">• изоляция, термоусадка, каптон</text>
+<text class="t" x="1215" y="358" text-anchor="start">• нет металлических колец</text>
+<text class="t" x="1215" y="392" text-anchor="start">    вокруг катушки — виток греется</text>
+<text class="t" x="1215" y="426" text-anchor="start">• разъёмы — не трогать под током</text>
+<rect x="40" y="540" width="1520" height="230" rx="10" fill="#f7f8fa" stroke="#c9d0d8" stroke-width="1.2"/>
+<text class="h2" x="64" y="582" text-anchor="start">Перед каждым пуском</text>
+<text class="t" x="64" y="630" text-anchor="start">☐  предохранители и контакты проверены, провода не касаются колеса</text>
+<text class="t" x="824" y="630" text-anchor="start">☐  огнетушитель или песок под рукой; рядом человек</text>
+<text class="t" x="64" y="694" text-anchor="start">☐  сторож безопасности включён, «Всё стоп» — на экране</text>
+<text class="t" x="824" y="694" text-anchor="start">☐  клапан открыт: заземление считает раньше, чем тронется колесо</text>
+<rect x="40" y="790" width="1520" height="70" rx="10" fill="#fdf3e1" stroke="#E69F00" stroke-width="2"/>
+<text class="t" x="60" y="833" text-anchor="start" font-weight="600">Не оставлять установку без присмотра. Первый пуск — только по лестнице включения и со сторожем (docs/safety.md).</text>
+</svg>

@@ -166,7 +166,8 @@ on test ports; USB flashing — only when the human has plugged the board in; co
    mixes with the mechanics); better several different T.
 
 The phase 3 design with diagrams and the cycle calculation — [phase3.md](phase3.md) (2026-11-23: a 3.3 V bus, two
-sensors per agent, per-sensor weightlessness windows, a common volley, common time from the motor agent).
+sensors per agent, per-sensor weightlessness windows, a common volley, common time from the motor agent). Safety before
+the first phase 3 start — grounding, the start-up ladder, the guard — [safety.md](safety.md) (2026-12-05).
 
 ## 9. Budget — what it costs and what it buys
 
@@ -186,7 +187,8 @@ The main costs are not money but time and care. On the first step even a phone c
 ## 10. Where to look
 
 * Documentation: [index](../../README.md) · [preamble](preamble.md) · [how_it_works](how_it_works.md) · [wiring](wiring.md) ·
-  [sensors](sensors.md) · [static_watch](static_watch.md) · [program](program.md) · [modes](modes.md) · [thermal](thermal.md)
+  [sensors](sensors.md) · [static_watch](static_watch.md) · [program](program.md) · [modes](modes.md) · [thermal](thermal.md) ·
+  [phase3](phase3.md) · [safety](safety.md)
 * Open copy: https://github.com/bridge42worlds/wheel2
 * Run logs: `docs/experiments_*.md`, the rig check `docs/check_2026-11-03.md`
 

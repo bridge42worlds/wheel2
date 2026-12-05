@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" width="1600" height="900" role="img">
+<title>Сторож безопасности · смотрит каждую секунду</title>
+<style>
+text{font-family:"Segoe UI",system-ui,sans-serif;fill:#1d2228}
+.h{font-size:30px;font-weight:600}.h2{font-size:22px;font-weight:600}.t{font-size:18px}.s{font-size:16px;fill:#4a535e}
+.x{font-size:14px;fill:#4a535e}.b{font-weight:600}
+.box{fill:#fff;stroke:#1d2228;stroke-width:1.6}.panel{fill:#f7f8fa;stroke:#c9d0d8;stroke-width:1.2}
+.lk{stroke:#7a828c;stroke-width:1.4;fill:none}
+</style>
+<rect width="1600" height="900" fill="#ffffff"/>
+<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#1d2228"/></marker><marker id="arR" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#D55E00"/></marker></defs>
+<text class="h" x="40" y="56" text-anchor="start">Сторож безопасности · смотрит каждую секунду</text>
+<text class="s" x="40" y="88" text-anchor="start">эталон — начало ступени (после установления 20 с); сторож работает и вручную, не только в программе</text>
+<rect x="40" y="140" width="560" height="130" rx="10" fill="#fff" stroke="#E69F00" stroke-width="2.6"/>
+<text class="h2" x="64" y="182" text-anchor="start">ток аккумуляторов</text>
+<text class="s" x="64" y="214" text-anchor="start">INA219 каждого контура</text>
+<text class="t" x="64" y="248" text-anchor="start" fill="#1d2228" font-weight="600">⚠ вырос &gt; 25 % и &gt; 150 мА — 5 с подряд</text>
+<line x1="600" y1="205" x2="728" y2="450" stroke="#E69F00" stroke-width="2.4" marker-end="url(#ar)"/>
+<rect x="40" y="300" width="560" height="130" rx="10" fill="#fff" stroke="#D55E00" stroke-width="2.6"/>
+<text class="h2" x="64" y="342" text-anchor="start">температура плат</text>
+<text class="s" x="64" y="374" text-anchor="start">каждая плата</text>
+<text class="t" x="64" y="408" text-anchor="start" fill="#1d2228" font-weight="600">⚠ выше 75 °C</text>
+<line x1="600" y1="365" x2="728" y2="450" stroke="#D55E00" stroke-width="2.4" stroke-dasharray="8 5" marker-end="url(#ar)"/>
+<rect x="40" y="460" width="560" height="130" rx="10" fill="#fff" stroke="#CC79A7" stroke-width="2.6"/>
+<text class="h2" x="64" y="502" text-anchor="start">напряжение пары</text>
+<text class="s" x="64" y="534" text-anchor="start">INA219</text>
+<text class="t" x="64" y="568" text-anchor="start" fill="#1d2228" font-weight="600">⚠ просело ниже 6,5 В</text>
+<line x1="600" y1="525" x2="728" y2="450" stroke="#CC79A7" stroke-width="2.4" stroke-dasharray="3 5" marker-end="url(#ar)"/>
+<rect x="40" y="620" width="560" height="130" rx="10" fill="#fff" stroke="#0072B2" stroke-width="2.6"/>
+<text class="h2" x="64" y="662" text-anchor="start">статика</text>
+<text class="s" x="64" y="694" text-anchor="start">сторож статики</text>
+<text class="t" x="64" y="728" text-anchor="start" fill="#1d2228" font-weight="600">⚠ «проверить» — не толчок</text>
+<line x1="600" y1="685" x2="728" y2="450" stroke="#0072B2" stroke-width="2.4" stroke-dasharray="12 4" marker-end="url(#ar)"/>
+<circle cx="800" cy="450" r="70" fill="#fdf3e1" stroke="#1d2228" stroke-width="2.4"/>
+<text class="h2" x="800" y="458" text-anchor="middle">сторож</text>
+<line x1="870" y1="450" x2="1000" y2="450" stroke="#1d2228" stroke-width="3" marker-end="url(#ar)"/>
+<rect x="1010" y="250" width="540" height="400" rx="10" fill="#fff" stroke="#D55E00" stroke-width="3"/>
+<text class="h2" x="1040" y="310" text-anchor="start" fill="#1d2228">■ поле катушек — выкл</text>
+<text class="h2" x="1040" y="382" text-anchor="start" fill="#1d2228">■ моторы — стоп</text>
+<text class="h2" x="1040" y="454" text-anchor="start" fill="#1d2228">■ программа — пауза</text>
+<text class="h2" x="1040" y="526" text-anchor="start" fill="#1d2228">■ запись в журнал</text>
+<text class="h2" x="1040" y="598" text-anchor="start" fill="#009E73">✓ заземление считает дальше</text>
+<rect x="40" y="800" width="1520" height="64" rx="10" fill="#fdf3e1" stroke="#E69F00" stroke-width="2"/>
+<text class="t" x="60" y="840" text-anchor="start" font-weight="600">Продолжать — только человеку, после разбора: ступенью ниже, той же длины.</text>
+</svg>

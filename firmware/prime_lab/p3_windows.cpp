@@ -2,6 +2,7 @@
 #include <Wire.h>
 #include <icm20948.h>
 #include "esp_timer.h"
+#include "esp_random.h"
 #include "psram.h"
 
 namespace p3 {
@@ -14,6 +15,7 @@ static const int   NPOOL = 4;                   // окон в работе ср
 static const int64_t SLOW_US = 5000;            // опрос вдали от окна: 200 раз в секунду
 static const int64_t FULL_US = 20000;           // полная запись (со скоростью вращения): 50 раз в секунду
 static const int64_t MAG_GAP_US = 11000;        // магнитометр: 100 замеров в секунду — следующий через 10 мс
+static const float GROUND_T_US = 820000.0f;     // заземление (p3=2) у стоящей платы: окно раз в ~0,82 с — оборот на 73 об/мин
 
 enum St : uint8_t { ST_WAIT = 0, ST_IN_FIFO = 1, ST_IN_DIRECT = 2, ST_MAG = 3 };
 
@@ -26,6 +28,7 @@ struct Sens {
   // --- задача датчиков ---
   St       st = ST_WAIT;
   int64_t  next_poll = 0, next_full = 0, t_end = 0, t_k = 0, t_mag = 0;
+  int64_t  next_rand = 0;            // заземление (p3=2): начало следующего окна в случайный момент
   float    w = 0;                     // скорость вращения, рад/с (сглажена)
   bool     w_ok = false;
   float    amax = 0;                  // наибольшее ускорение с прошлого окна, g
@@ -46,7 +49,7 @@ static uint8_t       s_present = 0;
 static portMUX_TYPE  s_mux = portMUX_INITIALIZER_UNLOCKED;
 static QueueHandle_t s_free = nullptr, s_ready = nullptr;
 static volatile bool    s_on = false, s_gate = true;
-static volatile uint8_t s_win = 30, s_fm = 1;
+static volatile uint8_t s_win = 30, s_fm = 1, s_mode = 1;   // s_mode — p3: 1 окна невесомости, 2 заземление
 static volatile int8_t  s_wo = 0;
 static Find          s_find[NFIND];
 static uint32_t      s_nfind = 0;     // всего находок; в таблице — последние NFIND
@@ -90,7 +93,7 @@ static void push(Sens& x, int64_t now) {
   }
 }
 
-static void enter(Sens& x, int i, int64_t now, float am) {
+static void enter(Sens& x, int i, int64_t now, float am, float dur_us = 0) {
   x.armed = false;
   x.below = 0;
   x.k = x.amax - 1.0f;                // оборот кончился: наибольшее ускорение за него — внизу, 1 + ω²r/g
@@ -103,7 +106,7 @@ static void enter(Sens& x, int i, int64_t now, float am) {
     portEXIT_CRITICAL(&s_mux);
     return;
   }
-  float dur = rad((float)s_win) / x.w * 1e6f;
+  float dur = dur_us > 0 ? dur_us : rad((float)s_win) / x.w * 1e6f;
   if (dur < 5000.0f) dur = 5000.0f;
   if (dur > 400000.0f) dur = 400000.0f;
   w->sensor = (uint8_t)i;
@@ -167,6 +170,24 @@ static void wait_step(Sens& x, int i, int64_t now) {
     x.k_ok = true;
     x.amax = am;
     x.t_k = now;
+  }
+  // Заземление (p3=2): окно той же доли оборота (win/360), но начало — в случайный момент, без связи с верхом колеса.
+  // Плата стоит — «оборот» 0,82 с; вращается — её собственный оборот. Среднее — одно окно на оборот, как у окон невесомости.
+  if (s_mode == 2) {
+    if (!(s_on && s_gate)) {
+      x.next_rand = 0;
+      x.next_poll = now + SLOW_US;
+      return;
+    }
+    const float T = turning ? 2.0f * (float)PI / x.w * 1e6f : GROUND_T_US;
+    if (!x.next_rand) x.next_rand = now + (int64_t)(T * (esp_random() / 4294967296.0f));
+    if (now >= x.next_rand) {
+      x.next_rand = now + (int64_t)(T * (0.5f + esp_random() / 4294967296.0f));   // от половины до полутора оборотов
+      enter(x, i, now, am, (float)s_win / 360.0f * T);
+      if (x.st != ST_WAIT) return;
+    }
+    x.next_poll = now + SLOW_US;
+    return;
   }
   bool fast = false;
   if (s_on && s_gate && turning && x.k_ok && x.k >= 0.3f && x.k <= 4.0f) {
@@ -311,6 +332,7 @@ void configure(const GenConfig& c) {
   s_win = c.win;
   s_wo = c.wo;
   s_fm = c.fm;
+  s_mode = c.p3 ? c.p3 : 1;
   s_on = c.p3 && c.run;
 }
 
@@ -378,7 +400,7 @@ void totals(uint32_t& wins, uint32_t& drop, uint32_t& err) {
 }
 
 void add_tel(Out& o) {
-  add(o, ",\"on\":%d,\"win\":%u,\"wo\":%d,\"fm\":%u,\"free\":%u,\"finds\":%lu,\"s\":[", s_on ? 1 : 0, (unsigned)s_win,
+  add(o, ",\"on\":%d,\"win\":%u,\"wo\":%d,\"fm\":%u,\"free\":%u,\"finds\":%lu,\"s\":[", s_on ? (int)s_mode : 0, (unsigned)s_win,
       (int)s_wo, (unsigned)s_fm, s_free ? (unsigned)uxQueueMessagesWaiting(s_free) : 0, (unsigned long)s_nfind);
   bool first = true;
   for (int i = 0; i < NSENS; ++i) {

@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Безопасность: заземление, лестница включения, сторож · Колесо-2</title>
+<style>
+:root { --bg:#f6f5f2; --card:#ffffff; --ink:#1d2228; --mut:#6b7380; --line:#ddd9d0; --soft:#efece6; --on:#0072B2;
+        --warn:#E69F00; --ok:#009E73; --code:#f1eee8; --sb:#D55E00; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --bg:#15181c; --card:#1e2228; --ink:#e8eaed; --mut:#9aa1ab; --line:#353b44; --soft:#262b33;
+          --on:#56B4E9; --code:#262b33; --sb:#ff8a4c; color-scheme:dark; }
+}
+:root[data-theme="dark"] { --bg:#15181c; --card:#1e2228; --ink:#e8eaed; --mut:#9aa1ab; --line:#353b44; --soft:#262b33;
+          --on:#56B4E9; --code:#262b33; --sb:#ff8a4c; color-scheme:dark; }
+* { box-sizing:border-box; }
+body { margin:0; font:15px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--ink); }
+a { color:var(--on); }
+header { padding:10px 18px; display:flex; gap:16px; align-items:baseline; flex-wrap:wrap; border-bottom:1px solid var(--line);
+         background:var(--card); position:sticky; top:env(safe-area-inset-top, 0px); z-index:2; }
+header .brand { font-weight:700; font-size:16px; text-decoration:none; color:var(--ink); }
+header nav { display:flex; gap:14px; flex-wrap:wrap; font-size:13px; }
+.layout { display:grid; grid-template-columns:250px minmax(0, 1fr); gap:24px; max-width:1240px; margin:0 auto; padding:18px; }
+aside { position:sticky; top:62px; align-self:start; max-height:calc(100vh - 80px); overflow:auto; font-size:13px; }
+aside h4 { margin:0 0 6px; font-size:12px; text-transform:uppercase; letter-spacing:.04em; color:var(--mut); }
+aside ul { list-style:none; margin:0 0 16px; padding:0; }
+aside li { margin:2px 0; }
+aside a { text-decoration:none; display:block; padding:3px 8px; border-radius:6px; }
+aside a.cur { background:var(--soft); color:var(--ink); font-weight:650; }
+aside .toc a { padding:2px 8px; color:var(--mut); }
+aside .toc .l3 a { padding-left:20px; }
+main.doc { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:22px 30px 30px; min-width:0; }
+main.doc h1 { font-size:26px; line-height:1.25; margin:0 0 14px; }
+main.doc h2 { font-size:20px; margin:30px 0 10px; padding-top:10px; border-top:1px solid var(--soft); }
+main.doc h3 { font-size:16.5px; margin:22px 0 8px; }
+main.doc h4 { font-size:15px; margin:18px 0 6px; }
+main.doc h2 a.anc, main.doc h3 a.anc { opacity:0; margin-left:6px; text-decoration:none; color:var(--mut); }
+main.doc h2:hover a.anc, main.doc h3:hover a.anc { opacity:1; }
+code { font:13px/1.4 ui-monospace, Consolas, monospace; background:var(--code); padding:1px 5px; border-radius:4px; }
+pre { background:var(--code); padding:12px 14px; border-radius:8px; overflow:auto; }
+pre code { padding:0; background:none; font-size:12.5px; }
+.tw { overflow-x:auto; margin:10px 0 14px; }
+table { border-collapse:collapse; font-size:13.5px; min-width:60%; }
+th, td { border:1px solid var(--line); padding:5px 9px; vertical-align:top; text-align:left; }
+th { background:var(--soft); font-weight:650; }
+td.r, th.r { text-align:right; } td.c, th.c { text-align:center; }
+hr { border:0; border-top:1px solid var(--line); margin:24px 0; }
+figure { margin:16px 0 22px; }
+figure img { display:block; max-width:100%; height:auto; background:#fff; border:1px solid var(--line); border-radius:8px; }
+figcaption { color:var(--mut); font-size:13px; margin-top:6px; }
+.flowbox { margin:12px 0 18px; }
+.flowbox iframe { width:100%; height:min(82vh, 860px); border:1px solid var(--line); border-radius:8px; background:var(--bg); display:block; }
+.flowbox .small { font-size:13px; color:var(--mut); margin-top:4px; }
+li { margin:3px 0; }
+.live { display:inline-flex; gap:6px; align-items:center; padding:6px 12px; border:1px solid var(--on); border-radius:8px;
+        text-decoration:none; font-size:14px; margin:0 0 12px; }
+.preamble { display:flex; flex-direction:column; gap:4px; margin:14px 0 18px; padding:12px 16px; border:1px solid var(--line);
+             border-left:4px solid var(--on); border-radius:8px; background:var(--soft); color:var(--ink); text-decoration:none; }
+.preamble b { color:var(--on); }
+.preamble q { font-style:italic; quotes:"«" "»"; }
+.preamble span { font-size:13px; color:var(--mut); }
+.cards { display:grid; grid-template-columns:repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap:12px; margin:14px 0; }
+.card { border:1px solid var(--line); border-radius:10px; padding:12px 14px; background:var(--card); }
+.card h3 { margin:0 0 6px; font-size:16px; }
+.card p { margin:0; color:var(--mut); font-size:13.5px; }
+.mut { color:var(--mut); }
+footer { max-width:1240px; margin:0 auto; padding:0 18px 24px; font-size:12px; color:var(--mut); }
+svg text { font-family:system-ui, -apple-system, "Segoe UI", sans-serif; fill:var(--ink); }
+svg .m { fill:var(--mut); } svg .ta { fill:var(--on); } svg .sa { stroke:var(--on); } svg .tb { fill:var(--sb); } svg .sb { stroke:var(--sb); }
+@media (max-width:880px) {
+  .layout { grid-template-columns:1fr; padding:10px; gap:10px; }
+  aside { position:static; max-height:none; }
+  aside ul { display:flex; flex-wrap:wrap; gap:4px; margin-bottom:4px; }
+  aside a { border:1px solid var(--line); }
+  aside .toc, aside h4 + ul.toc, aside h4:nth-of-type(2) { display:none; }
+  main.doc { padding:16px; }
+}
+@media print { header, aside { display:none; } .layout { display:block; } main.doc { border:0; } }
+</style>
+</head>
+<body>
+<header>
+  <a class="brand" href="index.html">Колесо-2 · документация</a>
+  <nav><a href="/" target="plan">▦ Установка</a><a href="/flow" target="flow">↻ Как работает</a><a href="preamble.html">✦ Преамбула</a><a href="en/safety.html" hreflang="en" title="English version"><b>EN</b></a></nav>
+</header>
+<div class="layout">
+  <aside>
+    <h4>Документы</h4>
+    <ul><li><a href="index.html">Обзор</a></li><li><a href="preamble.html">Преамбула</a></li><li><a href="handover.html">Памятка экспериментатору</a></li><li><a href="phase3.html">Фаза 3</a></li><li><a href="safety.html" class=cur>Безопасность</a></li><li><a href="how_it_works.html">Как всё работает</a></li><li><a href="modes.html">Режимы</a></li><li><a href="wiring.html">Схемы подключения</a></li><li><a href="coil_test.html">Катушка на выносливость</a></li><li><a href="check_2026-11-03.html">Первая полная проверка</a></li><li><a href="toroid_field.html">Поле тороида — расчёт</a></li><li><a href="spec.html">Спецификация и смета</a></li><li><a href="sensors.html">Датчики, телефон, моторы и катушки</a></li><li><a href="static_watch.html">Статика: эталон и слежение</a></li><li><a href="program.html">Эксперимент и программа</a></li><li><a href="group_protocol.html">Групповой режим</a></li><li><a href="scatter.html">Поглощение</a></li><li><a href="randomness.html">Откуда берётся случайность</a></li><li><a href="thermal.html">Температура агентов</a></li></ul>
+    
+    <h4>На этой странице</h4><ul class="toc"><li class="l2"><a href="#1-что-опасно-наверняка">1. Что опасно наверняка</a></li><li class="l2"><a href="#2-заземление">2. Заземление</a></li><li class="l2"><a href="#3-лестница-включения">3. Лестница включения</a></li><li class="l2"><a href="#4-сторож-безопасности">4. Сторож безопасности</a></li><li class="l2"><a href="#5-масштаб">5. Масштаб</a></li><li class="l2"><a href="#6-без-авторов-не-повторять">6. Без авторов не повторять</a></li></ul>
+  </aside>
+  <main class="doc">
+
+<h1>Безопасность: заземление, лестница включения, сторож</h1>
+<p><i>Состояние на 05.12.2026. Эффекта пока нет: во всех опытах первых двух фаз результат — ноль. Но это новый физический опыт, и если эффект есть, мы не знаем ни его силы, ни того, как он растёт с числом датчиков. Поэтому установку запускаем как любой новый прибор: по шагам, со страховкой и с возможностью сразу всё остановить.</i></p>
+<p>Ролик об этом же: <a href="https://youtu.be/BdQ8zIdx_t4">русский</a> · <a href="https://youtu.be/3EBz3WIUqzg">English</a>.</p>
+<p>В документе три части. Первая — опасности, которые есть наверняка: аккумуляторы, вращение, тепло, ток. Вторая — осторожность перед неизвестным: заземление, лестница включения и сторож безопасности. Третья — масштаб: что делать тому, кто соберёт установку больше нашей.</p>
+<h2 id="1-что-опасно-наверняка">1. Что опасно наверняка<a class="anc" href="#1-что-опасно-наверняка">#</a></h2>
+<figure><a href="img/safety_hazards.svg"><img src="img/safety_hazards.svg" alt="Опасности: аккумуляторы, вращение, тепло, провода — и список перед пуском" loading="lazy"></a><figcaption>Опасности: аккумуляторы, вращение, тепло, провода — и список перед пуском</figcaption></figure>
+<div class="tw"><table><thead><tr><th>что</th><th>чем опасно</th><th>что делаем</th></tr></thead><tbody>
+<tr><td>аккумуляторы 18650</td><td>литий горит и сам поддерживает огонь; битая или вздутая ячейка может загореться сама</td><td>негорючая подставка; песок или огнетушитель рядом; предохранитель в каждом контуре; битые и вздутые — сразу в утиль; зарядка только под присмотром</td></tr>
+<tr><td>вращение</td><td>колесо Ø300 мм на 73 об/мин висит на валу консолью — деталь может слететь</td><td>опоры KP08 прижаты струбцинами; в плоскости колеса никто не стоит; рукава, волосы, провода — подальше; «Всё стоп» на экране</td></tr>
+<tr><td>тепло</td><td>платы работают до 73 °C, катушка под током греется сама</td><td>потолок температуры <code>tmax</code> у каждой платы; радиаторы, воздух вокруг; сторож (раздел 4); катушку под током не трогать</td></tr>
+<tr><td>провода и поле</td><td>короткое замыкание пары 18650 — сотни ватт в тонком проводе</td><td>изоляция, термоусадка, каптон; провода не касаются колеса; <b>никаких металлических колец вокруг катушки</b>: замкнутый виток в переменном поле греется (поэтому держатели трубки — пластиковые); разъёмы под током не трогать</td></tr>
+</tbody></table></div>
+<p><b>Перед каждым пуском:</b></p>
+<ul><li>предохранители и контакты проверены, провода не касаются колеса;</li><li>огнетушитель или песок под рукой, рядом человек;</li><li>сторож безопасности включён, «Всё стоп» на экране;</li><li>клапан открыт: заземление считает раньше, чем тронется колесо.</li></ul>
+<p>Установку без присмотра не оставлять. Ночные прогоны — только с заземлением и сторожем и только на ступенях, уже пройденных днём.</p>
+<h2 id="2-заземление">2. Заземление<a class="anc" href="#2-заземление">#</a></h2>
+<figure><a href="img/safety_ground.svg"><img src="img/safety_ground.svg" alt="Заземление: неподвижные агенты считают вместе с колёсами; клапан" loading="lazy"></a><figcaption>Заземление: неподвижные агенты считают вместе с колёсами; клапан</figcaption></figure>
+<p><b>Заземление</b> — 4–5 неподвижных агентов с акселерометрами (ICM-20948, как на ободе). Они стоят рядом с колёсами, не вращаются и считают так же, как колёса:</p>
+<ul><li>числа берутся <b>только из показаний датчиков</b>: запись датчика целиком → SHA-256 → кандидат 256 бит (как в окнах невесомости, <a href="phase3.html">phase3.md</a>);</li><li>окна — той же длины, что у колёс (<code>win</code> градусов от оборота), но <b>в случайные моменты</b>, без связи с вращением: начало следующего окна — через случайное время от половины до полутора оборотов. У стоящей платы «оборот» — 0,82 с (73 об/мин);</li><li>находки идут <b>в тот же общий залп</b> простых: агенты заземления — участники залпа, как платы колёс; ведущий времени залпа — агент моторов.</li></ul>
+<p>В прошивке это <code>p3=2</code> (окна невесомости — <code>p3=1</code>). На сервере — место <b>G</b> («заземление») в составе: агенты на нём получают <code>p3=2</code> и, если в составе идёт залп, входят в него. В залпе не больше 16 плат: сначала те, кто в окнах невесомости, потом заземление, потом паразитные; кто не влез — отдаёт находки сразу.</p>
+<p><b>Паразитный режим.</b> Агенты обода тоже умеют <code>p3=2</code>. Пока их колесо не в работе (или колесо вращается, но этот агент ещё не включён), они считают паразитно — в случайные моменты, мимо невесомости. В окнах невесомости (<code>p3=1</code>) считает только тот, кого включили на этой ступени.</p>
+<p><b>Клапан.</b> Сколько агентов заземления в счёте — настолько клапан открыт. Старт — всегда с открытым клапаном (все агенты заземления считают). Прикрывать клапан — только в самом конце лестницы и по одному агенту.</p>
+<p>Работает ли заземление как противовес эффекту, мы не знаем. Но как свидетели неподвижные датчики полезны в любом случае: они видят всё, что видят колёса (вибрацию, радио, тепло, питание), только без невесомости. Всё, что одинаково у колёс и заземления, — не эффект невесомости.</p>
+<h2 id="3-лестница-включения">3. Лестница включения<a class="anc" href="#3-лестница-включения">#</a></h2>
+<figure><a href="img/safety_ladder.svg"><img src="img/safety_ladder.svg" alt="Лестница включения: девять ступеней, вниз — сразу" loading="lazy"></a><figcaption>Лестница включения: девять ступеней, вниз — сразу</figcaption></figure>
+<p>Каждая ступень — 5 минут под сторожем. Ничего странного — шаг вверх. Что-то странное (тревога сторожа, аномалия, непонятное поведение) — поле выкл, моторы стоп, <b>ступень вниз</b>.</p>
+<div class="tw"><table><thead><tr><th>ступень</th><th>вращение</th><th>поле</th><th>агенты колёс</th><th>заземление</th></tr></thead><tbody>
+<tr><td>0 · эталон</td><td>стоят</td><td>выкл</td><td>не считают</td><td>все считают</td></tr>
+<tr><td>1</td><td>стоят</td><td>выкл</td><td>все паразитно</td><td>все</td></tr>
+<tr><td>2</td><td>колесо 1, невесомость</td><td>выкл</td><td>все паразитно</td><td>все</td></tr>
+<tr><td>3</td><td>колесо 1</td><td>выкл</td><td>один агент колеса 1 в окнах, остальные паразитно</td><td>все</td></tr>
+<tr><td>4</td><td>колесо 1</td><td>выкл</td><td>половина колеса 1, потом все</td><td>все</td></tr>
+<tr><td>5</td><td>колесо 1</td><td>катушка 1: 10 → 30 → 100 %</td><td>колесо 1 в окнах</td><td>все</td></tr>
+<tr><td>6</td><td>колесо 2 одно</td><td>так же</td><td>колесо 2: один, все, поле</td><td>все</td></tr>
+<tr><td>7</td><td>оба навстречу</td><td>так же</td><td>по одному с колеса, все, поле</td><td>все</td></tr>
+<tr><td>8 · клапан</td><td>оба</td><td>100 %</td><td>все в окнах</td><td>по одному выходят из счёта</td></tr>
+</tbody></table></div>
+<p>Ступени 0–2 — контроль: невесомости в счёте нет, с ними сравниваются остальные. На ступени 0 сторож записывает эталон тока, температур и статики; программа — тоже эталон статики.</p>
+<p>Запуск — программой:</p>
+<pre><code>python tools/safety_ladder.py              лестница словами и время — ничего не запускает
+python tools/safety_ladder.py --start      пуск: состав с сервера, заземление — агенты на месте G</code></pre>
+<p>Длина ступени — <code>--step-min</code> (по умолчанию 5), с залпом — по умолчанию (<code>--no-volley</code> — без него). Программа идёт без перемешивания, ступени строго по порядку. Перед лестницей программа записывает эталон статики (<code>--base-min</code>, по умолчанию 2 мин); в конце клапана в счёте остаётся <code>--valve-min</code> агентов заземления (по умолчанию 0).</p>
+<p>Каждый шаг — одна группа, у каждого агента своё: окна невесомости (<code>p3=1</code>), заземление или паразитный счёт (<code>p3=2</code>). Платы на лестнице остаются на роутере и не молчат: через посредника и в молчании радио сервер не видит их телеметрию — сторож не видел бы ток шины, а программа не смогла бы подтвердить настройку и снять итоги шага.</p>
+<p>После тревоги — ступенью ниже:</p>
+<pre><code>python tools/safety_ladder.py --start --from 4     со ступени 4 (эталон 0 и нужный контроль идут всё равно)</code></pre>
+<h2 id="4-сторож-безопасности">4. Сторож безопасности<a class="anc" href="#4-сторож-безопасности">#</a></h2>
+<figure><a href="img/safety_guard.svg"><img src="img/safety_guard.svg" alt="Сторож: ток, температура, напряжение, статика → поле выкл, моторы стоп, пауза" loading="lazy"></a><figcaption>Сторож: ток, температура, напряжение, статика → поле выкл, моторы стоп, пауза</figcaption></figure>
+<p>Сторож работает на сервере каждую секунду — и в программе, и при ручном управлении.</p>
+<div class="tw"><table><thead><tr><th>смотрит</th><th>откуда</th><th>тревога</th></tr></thead><tbody>
+<tr><td>ток каждого контура</td><td>INA219 шины колеса и катушки</td><td>вырос больше чем на 25 % <b>и</b> больше чем на 150 мА против начала ступени — 5 с подряд</td></tr>
+<tr><td>температура плат</td><td>телеметрия каждой платы</td><td>выше 75 °C</td></tr>
+<tr><td>напряжение пары</td><td>INA219</td><td>ниже 6,5 В</td></tr>
+<tr><td>статика</td><td>сторож статики</td><td>«проверить» два окна подряд (одиночный всплеск в шумной комнате — не тревога)</td></tr>
+</tbody></table></div>
+<p><b>Начало ступени</b> — эталон тока: сторож берёт средний ток контура через 20 с после любой смены режима (поле, обороты, состав) и сравнивает с ним дальше. Ток упал — не тревога.</p>
+<p><b>При тревоге:</b> поле катушек выкл, моторы стоп, программа встаёт (идущий шаг обрывается и повторится при «продолжить»), запись в журнал (<code>data/safety.jsonl</code>). Заземление считает дальше: если встала программа, сервер сам снова включает агентам места G счёт. Продолжить может только человек — после разбора, ступенью ниже (<code>--from</code>), той же длины. Тревога одна на событие: следующая по тому же признаку — после возврата в норму.</p>
+<p><b>Слепые контуры.</b> Сторож видит ток только у агента, который шлёт телеметрию. Если плата ушла за посредника или молчит (так бывает при ручном составе с заготовкой фазы 3), её замер стареет — контур «слепой»: он в списке <code>now.blind</code> у <code>GET /api/safety</code>. Лестница поэтому идёт без посредника и без молчания.</p>
+<p>Состояние сторожа и последние тревоги — <code>GET /api/safety</code>; включить, выключить, пороги — <code>POST /api/safety</code> (<code>{"on": true, "pct": 25, "ma": 150, "tmax": 75, "low_v": 6.5, "static": true}</code>; ещё <code>hold_s</code> — секунд подряд, <code>settle_s</code> — пауза после смены режима, <code>avg_s</code> — секунд на эталон). Выключать сторожа при работающих колёсах не нужно.</p>
+<h2 id="5-масштаб">5. Масштаб<a class="anc" href="#5-масштаб">#</a></h2>
+<figure><a href="img/safety_scale.svg"><img src="img/safety_scale.svg" alt="Масштаб: 12 датчиков в гараже против сотни в лаборатории — та же лестница" loading="lazy"></a><figcaption>Масштаб: 12 датчиков в гараже против сотни в лаборатории — та же лестница</figcaption></figure>
+<p>У нас 12 датчиков на ободе и 4–5 в заземлении, в гараже, с вибрацией и шумом. Может быть, здесь эффекта не будет вовсе. Но кто-то может поставить сто датчиков в тихой и точной лаборатории. Как эффект (если он есть) растёт с числом датчиков, мы не знаем. Поэтому правило одно — та же лестница при любом размере:</p>
+<ol><li>заземления на старте — не меньше, чем активных датчиков;</li><li>за шаг — не больше чем вдвое (активных датчиков, оборотов, поля);</li><li>ни одной ступени не пропускать, вниз — сразу;</li><li>управлять издали, из отдельной комнаты;</li><li>без связи с авторами не повторять.</li></ol>
+<h2 id="6-без-авторов-не-повторять">6. Без авторов не повторять<a class="anc" href="#6-без-авторов-не-повторять">#</a></h2>
+<p>Это новый физический опыт. Результат пока ноль, и мы говорим об этом прямо. Но осторожность ничего не стоит. Повторять опыт в большом масштабе без связи с авторами мы не рекомендуем. Связь — через задачи (issues) репозитория <a href="https://github.com/bridge42worlds/wheel2">github.com/bridge42worlds/wheel2</a>. Авторы — bridge42worlds и Остов (ИИ, Claude), <a href="preamble.html">preamble.md</a>.</p>
+  </main>
+</div>
+<footer>Страница собрана из docs/safety.md командой tools/build_docs.py — правьте markdown. Ссылки на установку и живую схему
+работают, когда документация открыта с сервера (http://&lt;сервер&gt;:8090/docs/).</footer>
+</body>
+</html>

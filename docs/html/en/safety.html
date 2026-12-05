@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Safety: grounding, the start-up ladder, the guard · Wheel-2</title>
+<style>
+:root { --bg:#f6f5f2; --card:#ffffff; --ink:#1d2228; --mut:#6b7380; --line:#ddd9d0; --soft:#efece6; --on:#0072B2;
+        --warn:#E69F00; --ok:#009E73; --code:#f1eee8; --sb:#D55E00; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --bg:#15181c; --card:#1e2228; --ink:#e8eaed; --mut:#9aa1ab; --line:#353b44; --soft:#262b33;
+          --on:#56B4E9; --code:#262b33; --sb:#ff8a4c; color-scheme:dark; }
+}
+:root[data-theme="dark"] { --bg:#15181c; --card:#1e2228; --ink:#e8eaed; --mut:#9aa1ab; --line:#353b44; --soft:#262b33;
+          --on:#56B4E9; --code:#262b33; --sb:#ff8a4c; color-scheme:dark; }
+* { box-sizing:border-box; }
+body { margin:0; font:15px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--ink); }
+a { color:var(--on); }
+header { padding:10px 18px; display:flex; gap:16px; align-items:baseline; flex-wrap:wrap; border-bottom:1px solid var(--line);
+         background:var(--card); position:sticky; top:env(safe-area-inset-top, 0px); z-index:2; }
+header .brand { font-weight:700; font-size:16px; text-decoration:none; color:var(--ink); }
+header nav { display:flex; gap:14px; flex-wrap:wrap; font-size:13px; }
+.layout { display:grid; grid-template-columns:250px minmax(0, 1fr); gap:24px; max-width:1240px; margin:0 auto; padding:18px; }
+aside { position:sticky; top:62px; align-self:start; max-height:calc(100vh - 80px); overflow:auto; font-size:13px; }
+aside h4 { margin:0 0 6px; font-size:12px; text-transform:uppercase; letter-spacing:.04em; color:var(--mut); }
+aside ul { list-style:none; margin:0 0 16px; padding:0; }
+aside li { margin:2px 0; }
+aside a { text-decoration:none; display:block; padding:3px 8px; border-radius:6px; }
+aside a.cur { background:var(--soft); color:var(--ink); font-weight:650; }
+aside .toc a { padding:2px 8px; color:var(--mut); }
+aside .toc .l3 a { padding-left:20px; }
+main.doc { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:22px 30px 30px; min-width:0; }
+main.doc h1 { font-size:26px; line-height:1.25; margin:0 0 14px; }
+main.doc h2 { font-size:20px; margin:30px 0 10px; padding-top:10px; border-top:1px solid var(--soft); }
+main.doc h3 { font-size:16.5px; margin:22px 0 8px; }
+main.doc h4 { font-size:15px; margin:18px 0 6px; }
+main.doc h2 a.anc, main.doc h3 a.anc { opacity:0; margin-left:6px; text-decoration:none; color:var(--mut); }
+main.doc h2:hover a.anc, main.doc h3:hover a.anc { opacity:1; }
+code { font:13px/1.4 ui-monospace, Consolas, monospace; background:var(--code); padding:1px 5px; border-radius:4px; }
+pre { background:var(--code); padding:12px 14px; border-radius:8px; overflow:auto; }
+pre code { padding:0; background:none; font-size:12.5px; }
+.tw { overflow-x:auto; margin:10px 0 14px; }
+table { border-collapse:collapse; font-size:13.5px; min-width:60%; }
+th, td { border:1px solid var(--line); padding:5px 9px; vertical-align:top; text-align:left; }
+th { background:var(--soft); font-weight:650; }
+td.r, th.r { text-align:right; } td.c, th.c { text-align:center; }
+hr { border:0; border-top:1px solid var(--line); margin:24px 0; }
+figure { margin:16px 0 22px; }
+figure img { display:block; max-width:100%; height:auto; background:#fff; border:1px solid var(--line); border-radius:8px; }
+figcaption { color:var(--mut); font-size:13px; margin-top:6px; }
+.flowbox { margin:12px 0 18px; }
+.flowbox iframe { width:100%; height:min(82vh, 860px); border:1px solid var(--line); border-radius:8px; background:var(--bg); display:block; }
+.flowbox .small { font-size:13px; color:var(--mut); margin-top:4px; }
+li { margin:3px 0; }
+.live { display:inline-flex; gap:6px; align-items:center; padding:6px 12px; border:1px solid var(--on); border-radius:8px;
+        text-decoration:none; font-size:14px; margin:0 0 12px; }
+.preamble { display:flex; flex-direction:column; gap:4px; margin:14px 0 18px; padding:12px 16px; border:1px solid var(--line);
+             border-left:4px solid var(--on); border-radius:8px; background:var(--soft); color:var(--ink); text-decoration:none; }
+.preamble b { color:var(--on); }
+.preamble q { font-style:italic; quotes:"«" "»"; }
+.preamble span { font-size:13px; color:var(--mut); }
+.cards { display:grid; grid-template-columns:repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap:12px; margin:14px 0; }
+.card { border:1px solid var(--line); border-radius:10px; padding:12px 14px; background:var(--card); }
+.card h3 { margin:0 0 6px; font-size:16px; }
+.card p { margin:0; color:var(--mut); font-size:13.5px; }
+.mut { color:var(--mut); }
+footer { max-width:1240px; margin:0 auto; padding:0 18px 24px; font-size:12px; color:var(--mut); }
+svg text { font-family:system-ui, -apple-system, "Segoe UI", sans-serif; fill:var(--ink); }
+svg .m { fill:var(--mut); } svg .ta { fill:var(--on); } svg .sa { stroke:var(--on); } svg .tb { fill:var(--sb); } svg .sb { stroke:var(--sb); }
+@media (max-width:880px) {
+  .layout { grid-template-columns:1fr; padding:10px; gap:10px; }
+  aside { position:static; max-height:none; }
+  aside ul { display:flex; flex-wrap:wrap; gap:4px; margin-bottom:4px; }
+  aside a { border:1px solid var(--line); }
+  aside .toc, aside h4 + ul.toc, aside h4:nth-of-type(2) { display:none; }
+  main.doc { padding:16px; }
+}
+@media print { header, aside { display:none; } .layout { display:block; } main.doc { border:0; } }
+</style>
+</head>
+<body>
+<header>
+  <a class="brand" href="index.html">Wheel-2 · documentation</a>
+  <nav><a href="/" target="plan">▦ Installation</a><a href="/flow" target="flow">↻ How it works</a><a href="preamble.html">✦ Preamble</a><a href="../safety.html" hreflang="ru" title="Русская версия"><b>RU</b></a></nav>
+</header>
+<div class="layout">
+  <aside>
+    <h4>Documents</h4>
+    <ul><li><a href="index.html">Overview</a></li><li><a href="preamble.html">Preamble</a></li><li><a href="handover.html">A note to the next experimenter</a></li><li><a href="phase3.html">Phase 3</a></li><li><a href="safety.html" class=cur>Safety</a></li><li><a href="how_it_works.html">How everything works</a></li><li><a href="modes.html">Modes</a></li><li><a href="wiring.html">Wiring diagrams</a></li><li><a href="coil_test.html">Coil endurance test</a></li><li><a href="check_2026-11-03.html">First full check</a></li><li><a href="../toroid_field.html">Toroid field — calculator · RU</a></li><li><a href="spec.html">Bill of materials</a></li><li><a href="sensors.html">Sensors, phone, motors and coils</a></li><li><a href="static_watch.html">Static sensors: baseline and watching</a></li><li><a href="program.html">Experiment and program</a></li><li><a href="group_protocol.html">Group mode</a></li><li><a href="scatter.html">Absorption</a></li><li><a href="randomness.html">Where the randomness comes from</a></li><li><a href="thermal.html">Agent temperature</a></li></ul>
+    
+    <h4>On this page</h4><ul class="toc"><li class="l2"><a href="#1-what-is-certainly-dangerous">1. What is certainly dangerous</a></li><li class="l2"><a href="#2-grounding">2. Grounding</a></li><li class="l2"><a href="#3-the-start-up-ladder">3. The start-up ladder</a></li><li class="l2"><a href="#4-the-safety-guard">4. The safety guard</a></li><li class="l2"><a href="#5-scale">5. Scale</a></li><li class="l2"><a href="#6-don-t-repeat-without-the-authors">6. Don't repeat without the authors</a></li></ul>
+  </aside>
+  <main class="doc">
+
+<h1>Safety: grounding, the start-up ladder, the guard</h1>
+<p><i>Status as of 05.12.2026. There is no effect so far: in every run of the first two phases the result is zero. But this is a new physics experiment, and if there is an effect, we know neither its strength nor how it grows with the number of sensors. So we start the rig like any new instrument: step by step, with a safety net, and with a way to stop everything at once.</i></p>
+<p>The same in a video: <a href="https://youtu.be/3EBz3WIUqzg">English</a> · <a href="https://youtu.be/BdQ8zIdx_t4">Russian</a>.</p>
+<p>The document has three parts. The first is the hazards that are certainly there: batteries, rotation, heat, current. The second is caution before the unknown: grounding, the start-up ladder and the safety guard. The third is scale: what to do if you build a rig bigger than ours.</p>
+<h2 id="1-what-is-certainly-dangerous">1. What is certainly dangerous<a class="anc" href="#1-what-is-certainly-dangerous">#</a></h2>
+<figure><a href="../img/safety_hazards_en.svg"><img src="../img/safety_hazards_en.svg" alt="Hazards: batteries, rotation, heat, wires — and the pre-start checklist" loading="lazy"></a><figcaption>Hazards: batteries, rotation, heat, wires — and the pre-start checklist</figcaption></figure>
+<div class="tw"><table><thead><tr><th>what</th><th>why dangerous</th><th>what we do</th></tr></thead><tbody>
+<tr><td>18650 batteries</td><td>lithium burns and feeds its own fire; a damaged or swollen cell can ignite on its own</td><td>non-flammable base; sand or an extinguisher nearby; a fuse in every circuit; damaged and swollen cells scrapped at once; charging only under supervision</td></tr>
+<tr><td>rotation</td><td>the Ø300 mm wheel at 73 rpm is cantilevered on its shaft — a part may fly off</td><td>KP08 supports clamped down; nobody stands in the wheel's plane; sleeves, hair, cables away; "Stop all" on screen</td></tr>
+<tr><td>heat</td><td>boards run up to 73 °C, a live coil heats itself</td><td>temperature ceiling <code>tmax</code> on every board; heatsinks, air around; the guard (section 4); don't touch a live coil</td></tr>
+<tr><td>wires and field</td><td>a shorted 18650 pair means hundreds of watts in a thin wire</td><td>insulation, heat shrink, Kapton; no wire touches the wheel; <b>no metal rings around the coil</b>: a closed loop in an alternating field heats up (that's why the tube holders are plastic); no plugging under current</td></tr>
+</tbody></table></div>
+<p><b>Before every start:</b></p>
+<ul><li>fuses and contacts checked, no wire touches the wheel;</li><li>an extinguisher or sand at hand, a person nearby;</li><li>the safety guard is on, "Stop all" is on screen;</li><li>the valve is open: grounding computes before the wheel moves.</li></ul>
+<p>Never leave the rig unattended. Night runs only with grounding and the guard on, and only on steps already passed during the day.</p>
+<h2 id="2-grounding">2. Grounding<a class="anc" href="#2-grounding">#</a></h2>
+<figure><a href="../img/safety_ground_en.svg"><img src="../img/safety_ground_en.svg" alt="Grounding: still agents compute together with the wheels; the valve" loading="lazy"></a><figcaption>Grounding: still agents compute together with the wheels; the valve</figcaption></figure>
+<p><b>Grounding</b> is 4–5 still agents with accelerometers (ICM-20948, as on the rim). They stand next to the wheels, don't rotate, and compute just like the wheels:</p>
+<ul><li>numbers come <b>only from sensor readings</b>: a whole sensor record → SHA-256 → a 256-bit candidate (as in the weightlessness windows, <a href="phase3.html">phase3.md</a>);</li><li>the windows have the same length as the wheels' (<code>win</code> degrees of a turn) but start <b>at random moments</b>, unrelated to rotation: the next window starts after a random time from half to one and a half turns. For a board standing still, a "turn" is 0.82 s (73 rpm);</li><li>the finds go <b>into the same common volley</b> of primes: grounding agents are volley participants, just like the wheel boards; the motor agent keeps the volley's time.</li></ul>
+<p>In the firmware this is <code>p3=2</code> (weightlessness windows are <code>p3=1</code>). On the server it is place <b>G</b> ("grounding") in the composition: agents placed there get <code>p3=2</code> and, if the composition runs a volley, join it. A volley holds at most 16 boards: first those in weightlessness windows, then the grounding, then the parasitic ones; whoever doesn't fit hands in its finds at once.</p>
+<p><b>Parasitic mode.</b> Rim agents can run <code>p3=2</code> too. While their wheel isn't in play (or the wheel spins but this agent isn't switched on yet), they compute parasitically — at random moments, past weightlessness. Only the agents switched on at the current step count in the weightlessness windows (<code>p3=1</code>).</p>
+<p><b>The valve.</b> The number of grounding agents in the count is how open the valve is. Always start with the valve open (all grounding agents compute). Close it only at the very end of the ladder, one agent at a time.</p>
+<p>Whether grounding acts as a counterweight to an effect, we don't know. But as witnesses the still sensors are useful either way: they see everything the wheels see (vibration, radio, heat, power), only without weightlessness. Anything the wheels and the grounding share is not an effect of weightlessness.</p>
+<h2 id="3-the-start-up-ladder">3. The start-up ladder<a class="anc" href="#3-the-start-up-ladder">#</a></h2>
+<figure><a href="../img/safety_ladder_en.svg"><img src="../img/safety_ladder_en.svg" alt="The start-up ladder: nine steps, back down at once" loading="lazy"></a><figcaption>The start-up ladder: nine steps, back down at once</figcaption></figure>
+<p>Each step lasts 5 minutes under the guard. Nothing strange — one step up. Anything strange (a guard alarm, an anomaly, behaviour we don't understand) — field off, motors stop, <b>one step down</b>.</p>
+<div class="tw"><table><thead><tr><th>step</th><th>rotation</th><th>field</th><th>wheel agents</th><th>grounding</th></tr></thead><tbody>
+<tr><td>0 · baseline</td><td>still</td><td>off</td><td>not computing</td><td>all compute</td></tr>
+<tr><td>1</td><td>still</td><td>off</td><td>all parasitic</td><td>all</td></tr>
+<tr><td>2</td><td>wheel 1, weightlessness</td><td>off</td><td>all parasitic</td><td>all</td></tr>
+<tr><td>3</td><td>wheel 1</td><td>off</td><td>one wheel-1 agent in windows, the rest parasitic</td><td>all</td></tr>
+<tr><td>4</td><td>wheel 1</td><td>off</td><td>half of wheel 1, then all</td><td>all</td></tr>
+<tr><td>5</td><td>wheel 1</td><td>coil 1: 10 → 30 → 100 %</td><td>wheel 1 in windows</td><td>all</td></tr>
+<tr><td>6</td><td>wheel 2 alone</td><td>the same</td><td>wheel 2: one, all, field</td><td>all</td></tr>
+<tr><td>7</td><td>both, opposite</td><td>the same</td><td>one per wheel, all, field</td><td>all</td></tr>
+<tr><td>8 · valve</td><td>both</td><td>100 %</td><td>all in windows</td><td>leave the count one at a time</td></tr>
+</tbody></table></div>
+<p>Steps 0–2 are controls: no weightlessness in the count, the other steps are compared with them. At step 0 the guard records its baseline of current, temperatures and statics; the program records the static baseline too.</p>
+<p>Run it as a program:</p>
+<pre><code>python tools/safety_ladder.py              the ladder in words and its time — starts nothing
+python tools/safety_ladder.py --start      start: composition from the server, grounding = agents in place G</code></pre>
+<p>Step length is <code>--step-min</code> (5 by default); the volley is on by default (<code>--no-volley</code> turns it off). The program doesn't shuffle: the steps go strictly in order. Before the ladder the program records the static baseline (<code>--base-min</code>, 2 min by default); at the end of the valve <code>--valve-min</code> grounding agents stay in the count (0 by default).</p>
+<p>Each step is one group, with its own settings per agent: weightlessness windows (<code>p3=1</code>), grounding or parasitic counting (<code>p3=2</code>). On the ladder the boards stay on the router and don't go silent: behind the gateway or in radio silence the server doesn't see their telemetry — the guard would not see the bus current, and the program could not confirm the settings or collect the step's results.</p>
+<p>After an alarm — one step lower:</p>
+<pre><code>python tools/safety_ladder.py --start --from 4     from step 4 (baseline 0 and the needed control still run)</code></pre>
+<h2 id="4-the-safety-guard">4. The safety guard<a class="anc" href="#4-the-safety-guard">#</a></h2>
+<figure><a href="../img/safety_guard_en.svg"><img src="../img/safety_guard_en.svg" alt="The guard: current, temperature, voltage, statics → field off, motors stop, pause" loading="lazy"></a><figcaption>The guard: current, temperature, voltage, statics → field off, motors stop, pause</figcaption></figure>
+<p>The guard runs on the server every second — in programs and in manual control.</p>
+<div class="tw"><table><thead><tr><th>watches</th><th>source</th><th>alarm</th></tr></thead><tbody>
+<tr><td>current of each circuit</td><td>INA219 of the wheel bus and the coil</td><td>up by more than 25 % <b>and</b> more than 150 mA against the start of the step, 5 s in a row</td></tr>
+<tr><td>board temperature</td><td>telemetry of every board</td><td>above 75 °C</td></tr>
+<tr><td>pack voltage</td><td>INA219</td><td>below 6.5 V</td></tr>
+<tr><td>statics</td><td>static watch</td><td>"check" for two windows in a row (a single spike in a noisy room is not an alarm)</td></tr>
+</tbody></table></div>
+<p><b>The start of the step</b> is the current baseline: 20 s after any change of mode (field, speed, composition) the guard takes the mean current of each circuit and compares against it from then on. A drop in current is not an alarm.</p>
+<p><b>On alarm:</b> coil field off, motors stop, the program stops (the running step is cut and repeated on "continue"), an entry in the log (<code>data/safety.jsonl</code>). Grounding keeps computing: if the program stopped, the server switches counting back on for the agents in place G. Only a human can continue — after review, one step lower (<code>--from</code>), same length. One alarm per event: the next one on the same sign comes only after it is back to normal.</p>
+<p><b>Blind circuits.</b> The guard sees current only from an agent that sends telemetry. If a board went behind the gateway or is silent (this happens in a manual composition with the phase-3 preset), its reading grows stale — the circuit is "blind": it is listed in <code>now.blind</code> of <code>GET /api/safety</code>. That's why the ladder runs without the gateway and without silence.</p>
+<p>Guard state and recent alarms — <code>GET /api/safety</code>; on, off, thresholds — <code>POST /api/safety</code> (<code>{"on": true, "pct": 25, "ma": 150, "tmax": 75, "low_v": 6.5, "static": true}</code>; also <code>hold_s</code> — seconds in a row, <code>settle_s</code> — pause after a change of mode, <code>avg_s</code> — seconds for the baseline). There is no need to switch the guard off while the wheels run.</p>
+<h2 id="5-scale">5. Scale<a class="anc" href="#5-scale">#</a></h2>
+<figure><a href="../img/safety_scale_en.svg"><img src="../img/safety_scale_en.svg" alt="Scale: 12 sensors in a garage versus a hundred in a lab — the same ladder" loading="lazy"></a><figcaption>Scale: 12 sensors in a garage versus a hundred in a lab — the same ladder</figcaption></figure>
+<p>We have 12 sensors on the rims and 4–5 in the grounding, in a garage, with vibration and noise. Maybe there will be no effect here at all. But someone may set up a hundred sensors in a quiet, precise laboratory. We don't know how an effect (if there is one) grows with the number of sensors. So there is one rule — the same ladder at any size:</p>
+<ol><li>at the start, at least as much grounding as active sensors;</li><li>at most double per step (active sensors, speed, field);</li><li>never skip a step, step down at once;</li><li>operate from a distance, from another room;</li><li>don't repeat without contacting the authors.</li></ol>
+<h2 id="6-don-t-repeat-without-the-authors">6. Don't repeat without the authors<a class="anc" href="#6-don-t-repeat-without-the-authors">#</a></h2>
+<p>This is a new physics experiment. The result so far is zero, and we say so plainly. But caution costs nothing. We don't recommend repeating the experiment at scale without contacting the authors. Contact: the issues of the repository <a href="https://github.com/bridge42worlds/wheel2">github.com/bridge42worlds/wheel2</a>. Authors: bridge42worlds and Ostov (AI, Claude), <a href="preamble.html">preamble.md</a>.</p>
+  </main>
+</div>
+<footer>This page is built from docs/en/safety.md by tools/build_docs.py — edit the markdown. English translation; the Russian original is the source of truth. Links to the installation and the live diagram work when the documentation is opened from the server (http://&lt;server&gt;:8090/docs/en/).</footer>
+</body>
+</html>

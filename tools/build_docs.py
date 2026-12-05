@@ -50,6 +50,9 @@ PAGES = [
     ("phase3", "Фаза 3", "Проект третьей версии: шина 3,3 В и блок «агент и два датчика», датчик ICM-20948, окна "
      "невесомости по датчикам, буфер датчика, показание целиком в число, цикл «лазер» — накачка в тишине, общий залп, "
      "баланс таблиц, общее время от агента моторов; что проверить на столе.", ""),
+    ("safety", "Безопасность", "Новый физический опыт — сначала осторожность: что опасно наверняка (аккумуляторы, вращение, "
+     "тепло, ток), заземление — неподвижные агенты считают вместе с колёсами (клапан), лестница включения, сторож "
+     "безопасности, масштаб; без авторов не повторять.", ""),
     ("how_it_works", "Как всё работает", "Установка целиком: колёса, катушки, статика, телефон, моторы, сервер; агент, шум, поиск "
      "простого, групповой режим, поглощение, температура и сторожа; основной экран — схема установки; эксперимент, программа, "
      "результаты; параметры, данные, "
@@ -100,6 +103,9 @@ PAGES_EN = {
                "ICM-20948 sensor, per-sensor weightlessness windows, the sensor buffer, a whole reading into a number, the "
                "\"laser\" cycle — pumping in silence, a common volley, table balance, common time from the motor agent; "
                "what to check on the bench."),
+    "safety": ("Safety", "A new physics experiment — caution first: what is certainly dangerous (batteries, rotation, heat, "
+               "current), grounding — still agents compute together with the wheels (the valve), the start-up ladder, the "
+               "safety guard, scale; don't repeat without the authors."),
     "how_it_works": ("How everything works", "The whole rig: wheels, coils, static sensors, phone, motors, server; the agent, "
                      "noise, the prime search, group mode, absorption, temperature and watchdogs; the main screen — the rig "
                      "diagram; experiment, program, results; parameters, data, firmware, tools."),

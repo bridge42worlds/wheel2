@@ -224,7 +224,7 @@ bool parse_config(const char* line, const GenConfig& cur, GenConfig& out, char* 
   else if (det < 0 || det > 65535)         snprintf(err, errlen, "bad det=%ld", det);
   else if (det && role == ROLE_A && (mode != MODE_SOLO || dc || bits < 128))   // B, S, M кандидатов не делают
                                            snprintf(err, errlen, "det: solo, dc=0, bits>=128");
-  else if (p3 < 0 || p3 > 1)               snprintf(err, errlen, "bad p3=%ld", p3);
+  else if (p3 < 0 || p3 > 2)               snprintf(err, errlen, "bad p3=%ld", p3);
   else if (p3 && (role != ROLE_A || mode != MODE_SOLO || bits != 256 || det))   // окна: каждый сам, 256 бит
                                            snprintf(err, errlen, "p3: role A, solo, bits=256, det=0");
   else if (win < 5 || win > 120)           snprintf(err, errlen, "bad win=%ld (5..120)", win);

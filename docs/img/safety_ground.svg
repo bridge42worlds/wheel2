@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" width="1600" height="900" role="img">
+<title>Заземление · неподвижные агенты считают вместе с колёсами</title>
+<style>
+text{font-family:"Segoe UI",system-ui,sans-serif;fill:#1d2228}
+.h{font-size:30px;font-weight:600}.h2{font-size:22px;font-weight:600}.t{font-size:18px}.s{font-size:16px;fill:#4a535e}
+.x{font-size:14px;fill:#4a535e}.b{font-weight:600}
+.box{fill:#fff;stroke:#1d2228;stroke-width:1.6}.panel{fill:#f7f8fa;stroke:#c9d0d8;stroke-width:1.2}
+.lk{stroke:#7a828c;stroke-width:1.4;fill:none}
+</style>
+<rect width="1600" height="900" fill="#ffffff"/>
+<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#1d2228"/></marker><marker id="arR" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#D55E00"/></marker></defs>
+<text class="h" x="40" y="56" text-anchor="start">Заземление · неподвижные агенты считают вместе с колёсами</text>
+<text class="s" x="40" y="88" text-anchor="start">4–5 агентов с акселерометрами стоят рядом: числа — только из своих датчиков, в случайные моменты; находки — в общем залпе</text>
+<circle cx="260" cy="330" r="150" fill="#eef1f4" stroke="#1d2228" stroke-width="2"/>
+<circle cx="260" cy="330" r="12" fill="#7a828c"/>
+<text class="h2" x="260" y="158" text-anchor="middle">колесо 1</text>
+<rect x="238.0" y="168.0" width="44" height="32" rx="6" fill="#fdf3e1" stroke="#0072B2" stroke-width="2.4"/>
+<rect x="364.43970895252806" y="241.0" width="44" height="32" rx="6" fill="#fdf3e1" stroke="#4a535e" stroke-width="2.4" stroke-dasharray="5 3"/>
+<rect x="364.43970895252806" y="387.0" width="44" height="32" rx="6" fill="#fdf3e1" stroke="#4a535e" stroke-width="2.4" stroke-dasharray="5 3"/>
+<rect x="238.0" y="460.0" width="44" height="32" rx="6" fill="#fdf3e1" stroke="#4a535e" stroke-width="2.4" stroke-dasharray="5 3"/>
+<rect x="111.56029104747194" y="387.0" width="44" height="32" rx="6" fill="#fdf3e1" stroke="#4a535e" stroke-width="2.4" stroke-dasharray="5 3"/>
+<rect x="111.56029104747196" y="241.0" width="44" height="32" rx="6" fill="#fdf3e1" stroke="#4a535e" stroke-width="2.4" stroke-dasharray="5 3"/>
+<path d="M200,178 A150,150 0 0,1 320,178" stroke="#0072B2" stroke-width="6" fill="none"/>
+<circle cx="640" cy="330" r="150" fill="#eef1f4" stroke="#1d2228" stroke-width="2"/>
+<circle cx="640" cy="330" r="12" fill="#7a828c"/>
+<text class="h2" x="640" y="158" text-anchor="middle">колесо 2</text>
+<rect x="618.0" y="168.0" width="44" height="32" rx="6" fill="#fdf3e1" stroke="#4a535e" stroke-width="2.4" stroke-dasharray="5 3"/>
+<rect x="744.439708952528" y="241.0" width="44" height="32" rx="6" fill="#fdf3e1" stroke="#4a535e" stroke-width="2.4" stroke-dasharray="5 3"/>
+<rect x="744.439708952528" y="387.0" width="44" height="32" rx="6" fill="#fdf3e1" stroke="#4a535e" stroke-width="2.4" stroke-dasharray="5 3"/>
+<rect x="618.0" y="460.0" width="44" height="32" rx="6" fill="#fdf3e1" stroke="#4a535e" stroke-width="2.4" stroke-dasharray="5 3"/>
+<rect x="491.560291047472" y="387.0" width="44" height="32" rx="6" fill="#fdf3e1" stroke="#4a535e" stroke-width="2.4" stroke-dasharray="5 3"/>
+<rect x="491.560291047472" y="241.0" width="44" height="32" rx="6" fill="#fdf3e1" stroke="#4a535e" stroke-width="2.4" stroke-dasharray="5 3"/>
+<rect x="80" y="520" width="26" height="18" rx="4" fill="#fdf3e1" stroke="#0072B2" stroke-width="2.4"/>
+<text class="s" x="116" y="535" text-anchor="start">агенты обода: окна невесомости</text>
+<rect x="80" y="548" width="26" height="18" rx="4" fill="#fdf3e1" stroke="#4a535e" stroke-width="2.4" stroke-dasharray="5 3"/>
+<text class="s" x="116" y="563" text-anchor="start">агенты обода: паразитно — когда угодно</text>
+<rect x="60" y="610" width="780" height="180" rx="10" fill="#f2faf6" stroke="#009E73" stroke-width="2.4"/>
+<text class="h2" x="80" y="645" text-anchor="start" fill="#009E73">заземление: 4–5 агентов стоят</text>
+<rect x="105" y="670" width="90" height="60" rx="8" fill="#fdf3e1" stroke="#009E73" stroke-width="2.4"/>
+<text class="t" x="150" y="707" text-anchor="middle" font-weight="600">G1</text>
+<rect x="245" y="670" width="90" height="60" rx="8" fill="#fdf3e1" stroke="#009E73" stroke-width="2.4"/>
+<text class="t" x="290" y="707" text-anchor="middle" font-weight="600">G2</text>
+<rect x="385" y="670" width="90" height="60" rx="8" fill="#fdf3e1" stroke="#009E73" stroke-width="2.4"/>
+<text class="t" x="430" y="707" text-anchor="middle" font-weight="600">G3</text>
+<rect x="525" y="670" width="90" height="60" rx="8" fill="#fdf3e1" stroke="#009E73" stroke-width="2.4"/>
+<text class="t" x="570" y="707" text-anchor="middle" font-weight="600">G4</text>
+<rect x="665" y="670" width="90" height="60" rx="8" fill="#fdf3e1" stroke="#009E73" stroke-width="2.4"/>
+<text class="t" x="710" y="707" text-anchor="middle" font-weight="600">G5</text>
+<text class="s" x="80" y="770" text-anchor="start">акселерометр ICM-20948 · числа в случайные моменты (p3 = 2)</text>
+<rect x="960" y="250" width="560" height="80" rx="10" fill="#fff" stroke="#1d2228" stroke-width="1.6"/>
+<text class="t" x="1240" y="298" text-anchor="middle" font-weight="600">агент моторов: посредник и ведущий времени</text>
+<rect x="960" y="420" width="560" height="80" rx="10" fill="#fff" stroke="#1d2228" stroke-width="1.6"/>
+<text class="t" x="1240" y="468" text-anchor="middle" font-weight="600">сервер: залп, сторож, журнал</text>
+<line x1="1240" y1="330" x2="1240" y2="418" stroke="#1d2228" stroke-width="2" marker-end="url(#ar)"/>
+<line x1="410" y1="330" x2="958" y2="290" stroke="#0072B2" stroke-width="2.2" stroke-dasharray="8 5" marker-end="url(#ar)"/>
+<line x1="790" y1="330" x2="958" y2="290" stroke="#0072B2" stroke-width="2.2" stroke-dasharray="8 5" marker-end="url(#ar)"/>
+<line x1="840" y1="690" x2="958" y2="300" stroke="#009E73" stroke-width="2.2" stroke-dasharray="2 5" marker-end="url(#ar)"/>
+<text class="s" x="1040" y="380" text-anchor="start">один общий залп простых</text>
+<text class="h2" x="1240" y="560" text-anchor="middle">клапан</text>
+<text class="s" x="1240" y="588" text-anchor="middle">сколько агентов</text>
+<text class="s" x="1240" y="610" text-anchor="middle">заземления в счёте</text>
+<rect x="1020" y="650" width="440" height="40" rx="20" fill="#eef1f4" stroke="#1d2228" stroke-width="1.6"/>
+<rect x="1020" y="650" width="440" height="40" rx="20" fill="#009E73" opacity="0.85"/>
+<line x1="1040" y1="694" x2="1040" y2="710" stroke="#1d2228" stroke-width="2"/>
+<text class="x" x="1040" y="734" text-anchor="middle">открыт: все 5</text>
+<line x1="1240" y1="694" x2="1240" y2="710" stroke="#1d2228" stroke-width="2"/>
+<text class="x" x="1240" y="734" text-anchor="middle">приоткрыт</text>
+<line x1="1440" y1="694" x2="1440" y2="710" stroke="#1d2228" stroke-width="2"/>
+<text class="x" x="1440" y="734" text-anchor="middle">закрыт: 0</text>
+<rect x="40" y="812" width="1520" height="64" rx="10" fill="#fdf3e1" stroke="#E69F00" stroke-width="2"/>
+<text class="t" x="60" y="852" text-anchor="start" font-weight="600">Старт — с открытым клапаном: заземление считает, колёса стоят. Убирать агентов заземления — только в самом конце и по одному.</text>
+</svg>

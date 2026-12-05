@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" width="1600" height="900" role="img">
+<title>Лестница включения · по одной ступени, вниз — сразу</title>
+<style>
+text{font-family:"Segoe UI",system-ui,sans-serif;fill:#1d2228}
+.h{font-size:30px;font-weight:600}.h2{font-size:22px;font-weight:600}.t{font-size:18px}.s{font-size:16px;fill:#4a535e}
+.x{font-size:14px;fill:#4a535e}.b{font-weight:600}
+.box{fill:#fff;stroke:#1d2228;stroke-width:1.6}.panel{fill:#f7f8fa;stroke:#c9d0d8;stroke-width:1.2}
+.lk{stroke:#7a828c;stroke-width:1.4;fill:none}
+</style>
+<rect width="1600" height="900" fill="#ffffff"/>
+<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#1d2228"/></marker><marker id="arR" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#D55E00"/></marker></defs>
+<text class="h" x="40" y="56" text-anchor="start">Лестница включения · по одной ступени, вниз — сразу</text>
+<text class="s" x="40" y="88" text-anchor="start">каждая ступень — 5 минут под сторожем; ничего странного — шаг вверх; странное — поле выкл, моторы стоп, ступень вниз</text>
+<rect x="60" y="726" width="1380" height="64" rx="6" fill="#fff" stroke="#009E73" stroke-width="2.6"/>
+<rect x="60" y="726" width="14" height="64" rx="4" fill="#009E73" stroke="#009E73" stroke-width="2.6"/>
+<text class="t" x="86" y="766" text-anchor="start" font-weight="600">0 · только заземление: эталон тока, тепла, статики</text>
+<rect x="160" y="652" width="1280" height="64" rx="6" fill="#fff" stroke="#009E73" stroke-width="2.6"/>
+<rect x="160" y="652" width="14" height="64" rx="4" fill="#009E73" stroke="#009E73" stroke-width="2.6"/>
+<text class="t" x="186" y="692" text-anchor="start">1 · колёса стоят, их агенты — паразитно</text>
+<rect x="260" y="578" width="1180" height="64" rx="6" fill="#fff" stroke="#56B4E9" stroke-width="2.6"/>
+<rect x="260" y="578" width="14" height="64" rx="4" fill="#56B4E9" stroke="#56B4E9" stroke-width="2.6"/>
+<text class="t" x="286" y="618" text-anchor="start">2 · колесо 1 вращается, поле выкл</text>
+<rect x="360" y="504" width="1080" height="64" rx="6" fill="#fff" stroke="#56B4E9" stroke-width="2.6"/>
+<rect x="360" y="504" width="14" height="64" rx="4" fill="#56B4E9" stroke="#56B4E9" stroke-width="2.6"/>
+<text class="t" x="386" y="544" text-anchor="start">3 · колесо 1: один агент в невесомости</text>
+<rect x="460" y="430" width="980" height="64" rx="6" fill="#fff" stroke="#56B4E9" stroke-width="2.6"/>
+<rect x="460" y="430" width="14" height="64" rx="4" fill="#56B4E9" stroke="#56B4E9" stroke-width="2.6"/>
+<text class="t" x="486" y="470" text-anchor="start">4 · колесо 1: половина, потом все</text>
+<rect x="560" y="356" width="880" height="64" rx="6" fill="#fff" stroke="#0072B2" stroke-width="2.6"/>
+<rect x="560" y="356" width="14" height="64" rx="4" fill="#0072B2" stroke="#0072B2" stroke-width="2.6"/>
+<text class="t" x="586" y="396" text-anchor="start">5 · поле катушки 1: 10 → 30 → 100 %</text>
+<rect x="660" y="282" width="780" height="64" rx="6" fill="#fff" stroke="#0072B2" stroke-width="2.6"/>
+<rect x="660" y="282" width="14" height="64" rx="4" fill="#0072B2" stroke="#0072B2" stroke-width="2.6"/>
+<text class="t" x="686" y="322" text-anchor="start">6 · колесо 2 одно: так же — 1, все, поле</text>
+<rect x="760" y="208" width="680" height="64" rx="6" fill="#fff" stroke="#CC79A7" stroke-width="2.6"/>
+<rect x="760" y="208" width="14" height="64" rx="4" fill="#CC79A7" stroke="#CC79A7" stroke-width="2.6"/>
+<text class="t" x="786" y="248" text-anchor="start">7 · оба колеса: по одному, все, поле</text>
+<rect x="860" y="134" width="580" height="64" rx="6" fill="#fff" stroke="#E69F00" stroke-width="2.6"/>
+<rect x="860" y="134" width="14" height="64" rx="4" fill="#E69F00" stroke="#E69F00" stroke-width="2.6"/>
+<text class="t" x="886" y="174" text-anchor="start" font-weight="600">8 · клапан: по одному агенту заземления из счёта</text>
+<line x1="1510" y1="150" x2="1510" y2="760" stroke="#D55E00" stroke-width="4" marker-end="url(#arR)"/>
+<text class="t" x="1540" y="130" text-anchor="end" fill="#D55E00" font-weight="600">странное → ступень вниз</text>
+<line x1="70" y1="770" x2="70" y2="200" stroke="#009E73" stroke-width="3" stroke-dasharray="8 6" marker-end="url(#ar)"/>
+<text class="t" x="90" y="192" text-anchor="start" fill="#009E73" font-weight="600">тихо → выше</text>
+</svg>

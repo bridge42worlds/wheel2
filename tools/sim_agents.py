@@ -44,6 +44,8 @@ ap.add_argument("seconds", nargs="?", type=float, default=300)
 ap.add_argument("--port", type=int, default=5005)
 ap.add_argument("--gens", type=int, default=0, help="ещё N простых генераторов (№21…)")
 ap.add_argument("--mot", action="store_true", help="агент моторов №30 и агенты катушек №31, №32")
+ap.add_argument("--spike", type=float, default=0, help="через столько секунд ток пар вырастет на 60 %% на 20 с "
+                "(проверка сторожа безопасности, docs/safety.md § 4)")
 ARGS = ap.parse_args()
 DUR = ARGS.seconds
 SRV = ("127.0.0.1", ARGS.port)
@@ -141,6 +143,8 @@ class Agent:
         self.temp += ((63.0 if run else 46.0) - self.temp) * (1 - math.exp(-dt / 40))
         if self.bat is not None:                     # пара 18650 под нагрузкой: садится, ток — по делу агентов
             self.bat["i"] = (1400.0 if run else 600.0) * random.uniform(0.95, 1.05)
+            if ARGS.spike and ARGS.spike <= time.time() - T_START < ARGS.spike + 20:
+                self.bat["i"] *= 1.6                 # --spike: ток вырос — сторож должен поднять тревогу
             self.bat["v"] -= self.bat["i"] / 1000 * dt * 0.00012
             self.bat["q"] += self.bat["i"] * dt / 3600
             self.bat["n"] += 1
@@ -151,7 +155,8 @@ class Agent:
                 "up": ms // 1000, "ms": ms}
 
     def phase3(self, dt):
-        """Фаза 3, как в прошивке: пакет "p3" (два датчика ICM-20948, окна невесомости при 74 об/мин) и пакет "vl"
+        """Фаза 3, как в прошивке: пакет "p3" (два датчика ICM-20948, окна невесомости при 74 об/мин; p3=2 — заземление:
+        окна той же длины в случайные моменты, в среднем раз в оборот — счёт тот же, "on" = режим) и пакет "vl"
         (залп: общее время от ведущего, такты, баланс). Счётчики растут, пока run=1; сменился номер — с нуля."""
         c = self.cfg
         if c["cid"] != getattr(self, "p3_cid", None):
@@ -170,7 +175,7 @@ class Agent:
                     x["recs"] += r
                     x["cands"] += r
                     x["primes"] += r / 88.6 * random.uniform(0.6, 1.4)
-            self.send({**self.head("p3"), "on": 1 if run else 0, "win": c["win"], "wo": c["wo"], "fm": c["fm"], "free": 4,
+            self.send({**self.head("p3"), "on": c["p3"] if run else 0, "win": c["win"], "wo": c["wo"], "fm": c["fm"], "free": 4,
                        "finds": int(sum(x["primes"] for x in self.p3n)),
                        "s": [{"i": i, "bus": i, "addr": 104, "who": 234, "fifo": 4096, "mag": 1, "err": 0,
                               "cfg": [1, 2, 0, 1, 0, 1], "st": 0, "w": round(2 * math.pi / T, 3), "k": 1.0,

@@ -80,7 +80,7 @@ const ago2 = t => t ? fmtDur(Date.now() / 1000 - t) : "—";
 function agentsGen(d) { return d.agents.filter(a => d.gen[a.mac] || a.kind === "S" || a.kind === "A" || a.kind === "B"); }
 function slotOf(d, a) { return (d.compose.slot || {})[a.mac] || (a.kind === "S" ? "S" : "idle"); }
 function wheelOf(d, a) { return (d.compose.wheels || {})[a.mac] || ""; }
-function roleOf(sl) { return sl === "S" ? "S" : sl === "idle" ? "idle" : sl[1]; }
+function roleOf(sl) { return sl === "S" || sl === "G" ? sl : sl === "idle" || sl === "coil" ? "idle" : sl[1]; }
 
 // ---------- верхняя строка ----------
 function renderTop(d) {
@@ -119,9 +119,10 @@ function renderInst(d) {
   const ae = document.activeElement;
   if (ae && ae.tagName === "SELECT" && $("inst").contains(ae)) return;
   const ags = agentsGen(d).sort((x, y) => (x.id || 999) - (y.id || 999));
-  const by = { "1": [], "2": [], S: [], none: [] };
+  const by = { "1": [], "2": [], S: [], G: [], none: [] };
   for (const a of ags) {
     const sl = slotOf(d, a), w = wheelOf(d, a);
+    if (sl === "G") { by.G.push(a); continue; }      // заземление стоит рядом с колёсами, не на ободе
     if (sl === "S" && !w) by.S.push(a);
     else if (w === "1" || w === "2") by[w].push(a);
     else if (sl === "S") by.S.push(a);
@@ -136,6 +137,7 @@ function renderInst(d) {
       <div class="chips">${list.map(a => chip(d, a)).join("") || `<span class="small mut">—</span>`}</div></div>`;
   const newUsb = ((d.usb || {}).boards || []).filter(b => b.status === "new" || b.status === "unknown").length;
   setHTML($("inst"), block("Колесо 1", by["1"], "1") + block("Колесо 2", by["2"], "2") + block("Статические ◆", by.S, "") +
+    block("Заземление ⏚", by.G, "") +
     (by.none.length ? block("Без колеса", by.none, "") : "") +
     (newUsb ? `<div class="warn small">★ новых плат на USB: ${newUsb} — вкладка «Сервис»</div>` : ""));
   $("instSum").textContent = `${ags.length} из 36`;
@@ -144,7 +146,7 @@ function renderInst(d) {
 function renderAct(d) {
   const sel = [...pick].map(m => d.agents.find(a => a.mac === m)).filter(Boolean);
   if (!sel.length) { setHTML($("act"), `<span class="small mut">Нажмите фишки, чтобы выбрать агентов; двойное нажатие — карточка агента.</span>`); return; }
-  const slots = [["idle", "○ стоит"], ...[1, 2, 3, 4].flatMap(g => [[`${g}A`, `${g} ▲`], [`${g}B`, `${g} ▼`]]), ["S", "◆ статический"]];
+  const slots = [["idle", "○ стоит"], ...[1, 2, 3, 4].flatMap(g => [[`${g}A`, `${g} ▲`], [`${g}B`, `${g} ▼`]]), ["S", "◆ статический"], ["G", "⏚ заземление"]];
   setHTML($("act"), `<div class="small">Выбрано: <b>${sel.map(a => "№" + a.id).join(", ")}</b> <button class="btn" data-clear>снять</button></div>
     <div class="slots"><span class="small mut">место:</span>${slots.map(([k, n]) => `<button class="btn" data-slot="${k}">${n}</button>`).join("")}</div>
     <div class="slots"><span class="small mut">колесо:</span><button class="btn" data-wh="1">1</button><button class="btn" data-wh="2">2</button><button class="btn" data-wh="">без</button></div>`);

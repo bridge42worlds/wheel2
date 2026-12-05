@@ -156,7 +156,8 @@ secrets/                 wifi.ini, ota.key — НИКОГДА не в git и н�
    (иначе отклик смешается с механикой), лучше несколько разных T.
 
 Проект фазы 3 со схемами и расчётом цикла — [phase3.md](phase3.md) (23.11.2026: шина 3,3 В, по два датчика на агента,
-окна невесомости по датчикам, общий залп, общее время от агента моторов).
+окна невесомости по датчикам, общий залп, общее время от агента моторов). Безопасность перед первым пуском фазы 3 —
+заземление, лестница включения, сторож — [safety.md](safety.md) (05.12.2026).
 
 ## 9. Бюджет — сколько стоит и что на него можно сделать
 
@@ -176,7 +177,8 @@ secrets/                 wifi.ini, ota.key — НИКОГДА не в git и н�
 ## 10. Где что смотреть
 
 * Документация: [index](../README.md) · [preamble](preamble.md) · [how_it_works](how_it_works.md) · [wiring](wiring.md) ·
-  [sensors](sensors.md) · [static_watch](static_watch.md) · [program](program.md) · [modes](modes.md) · [thermal](thermal.md)
+  [sensors](sensors.md) · [static_watch](static_watch.md) · [program](program.md) · [modes](modes.md) · [thermal](thermal.md) ·
+  [phase3](phase3.md) · [safety](safety.md)
 * Открытая копия: https://github.com/bridge42worlds/wheel2
 * Журналы опытов: `docs/experiments_*.md`, проверка установки `docs/check_2026-11-03.md`
 

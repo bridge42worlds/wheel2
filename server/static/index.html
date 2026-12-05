@@ -1453,6 +1453,8 @@ const gnum = k => `<span class="gnum${k === "2" ? " g2" : ""}" style="background
 function slotName(x) {
   if (!x || x === "idle") return "стоит";
   if (x === "S") return "статический — только меряет";
+  if (x === "G") return "заземление — считает в случайные моменты";
+  if (x === "coil") return "катушка колеса";
   return `группа ${x[0]} · ${x[1] === "A" ? "генерация" : "рассеяние"}`;
 }
 function agentNow(d, a) {                              // что агент делает сейчас — словами

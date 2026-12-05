@@ -1113,7 +1113,7 @@ async function placeAgent(mac, dest, sub) {
   }
   const w = dest[0] === "w" ? dest[1] : dest.startsWith("coil") ? dest.slice(-1) : "";
   const curSlot = (d.compose.slot || {})[mac] || "idle";
-  const slot = dest.startsWith("coil") ? "coil" : dest === "static" ? "S" : curSlot === "S" || curSlot === "coil" ? "idle" : curSlot;
+  const slot = dest.startsWith("coil") ? "coil" : dest === "static" ? "S" : curSlot === "S" || curSlot === "coil" || curSlot === "G" ? "idle" : curSlot;   // заземление (G) на колесе — генератор колеса
   const body = { wheels: { [mac]: w }, slot: { [mac]: slot } };
   if (dest[0] === "w") body.sub = { [mac]: "а" };                 // колесо — одна группа (подгруппы на сервере остаются, в интерфейсе их нет)
   try {
@@ -1520,12 +1520,13 @@ function renderPic(d) {
       <text x="32" y="${ty - 3}" font-size="13.5" font-weight="700" fill="var(--${fDrop ? "on" : "ink"})">${fDrop ? "○ снять сюда" : "○ свободные"}</text>
       <text x="32" y="${ty + 14}" font-size="11" fill="var(--mut)">${free.length ? plural(free.length, "плата", "платы", "плат") + (SETUP.on ? "" : " · ⚙ Настройка — поставить") : "нет · новые — ⇪ прошить по USB"}</text></g>`;
     free.slice(0, room).forEach((a, i) => {
-      const x = 262 + i * 52, st2 = stateOf(d, a), off = st2.k === 3, v = a.values || {};
-      L8 += `<g data-act="agent" data-mac="${a.mac}" data-zone="free" data-pop="agent|${a.mac}" tabindex="0" role="button" aria-label="${esc(nameOf(d, a.mac) + ": свободна")}">
+      const x = 262 + i * 52, st2 = stateOf(d, a), off = st2.k === 3, v = a.values || {}, gnd = (d.compose.slot || {})[a.mac] === "G";
+      L8 += `<g data-act="agent" data-mac="${a.mac}" data-zone="free" data-pop="agent|${a.mac}" tabindex="0" role="button" aria-label="${esc(nameOf(d, a.mac) + (gnd ? ": заземление" : ": свободна"))}">
         <circle class="pa" cx="${x}" cy="${ty}" r="20" style="fill:var(--card);stroke:var(${off ? "--w-bad" : "--ink"})" stroke-width="1.6" ${off ? 'stroke-dasharray="3 2"' : ""}/>
         <text x="${x}" y="${ty + 1}" text-anchor="middle" font-size="14" font-weight="700" fill="var(--ink)">${a.id || "?"}</text>
         <text x="${x}" y="${ty + 13}" text-anchor="middle" font-size="9.5" fill="var(--${off ? "bad" : "mut"})">${st2.icon} ${off ? agoShort(a.age) : v.temp != null ? Math.round(v.temp) + "°" : ""}</text>
         ${sensBadges(a).length ? `<text x="${x + 14}" y="${ty - 12}" font-size="9" font-weight="700" fill="var(--ink)">${sensBadges(a).join("")}</text>` : ""}
+        ${gnd ? `<text x="${x - 22}" y="${ty - 12}" font-size="12" font-weight="700" fill="var(--ink)">⏚</text>` : ""}
         ${a.mac === pick ? `<circle cx="${x}" cy="${ty}" r="25" fill="none" style="stroke:var(--on)" stroke-width="3.5" stroke-dasharray="6 3"/>` : ""}</g>`;
     });
     if (free.length > room) L8 += T(W - 316, ty + 4, 12, `+${free.length - room}`, 'fill="var(--mut)"');

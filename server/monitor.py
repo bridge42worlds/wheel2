@@ -40,6 +40,7 @@ from agent_rating import Ratings
 from motors import Motors
 from coils import Coils, ac_word as coils_ac_word
 from battery import Batteries
+from safety import Guard
 from rimcal import RimCal
 from analysis import G as G_STD, gyro_eps, rim_fit
 from primecheck import BASES, is_probable_prime, Pool as PrimePool
@@ -669,7 +670,7 @@ def ingest_mag(a, mac, p, tt):
             put(mac, "m_" + key, tt, p[key])
     if p.get("bmin") is not None and p.get("bmax") is not None and b[0] is not None:   # MLX90393 на колесе — поле катушки по датчику
         c = compose_state()
-        if c["wheels"].get(mac) and c["slot"].get(mac) not in ("S", "coil"):
+        if c["wheels"].get(mac) and c["slot"].get(mac) not in ("S", "coil", "G"):
             coils.field_sample(c["wheels"][mac], mac, b, p["bmax"] - p["bmin"], tt)
     s_ = p.get("s") or []                # мкТл × div
     keep = int(hz * MAG_KEEP_S)
@@ -1395,7 +1396,7 @@ def validate_cfg(c):
     if out["avg"] not in (1, 2, 4, 8):
         raise ValueError("усреднение статического акселерометра: 1, 2, 4 или 8 отсчётов")
     try:                                                            # фаза 3
-        out.update({"p3": 1 if c.get("p3") else 0, "win": int(c.get("win", 30)), "wo": int(c.get("wo", 0)),
+        out.update({"p3": min(2, max(0, int(c.get("p3") or 0))), "win": int(c.get("win", 30)), "wo": int(c.get("wo", 0)),
                     "fm": 1 if c.get("fm") else 0, "vl": 1 if c.get("vl") else 0, "vm": 1 if c.get("vm") else 0,
                     "vn": int(c.get("vn", 5)), "vj": int(c.get("vj", 40)), "vr": int(c.get("vr", 1)),
                     "vs": int(c.get("vs", 80)), "vc": int(c.get("vc", 0)),
@@ -1678,7 +1679,10 @@ PRESET_BY_KEY = {p["key"]: p for p in PRESETS}
 P3_OFF = {"p3": 0, "vl": 0, "gw": 0, "ve": 0}      # фаза 3 включается только набором или своим параметром группы
 QUENCH_CFG = {"mode": 0, "gv": 0, "dc": 0, "sm": 1, "sh": 1, "bgr": 50, "run": 1}   # все — рассеяние: свой шум в эфир
 STANDBY_CFG = {"run": 0, "cpu": 80, "led": 0}                                         # стоять и остывать
-SLOTS = ["idle"] + [f"{g}{r}" for g in "1234" for r in "AB"] + ["S", "coil"]   # coil — агент M катушки колеса (wheels)
+SLOTS = ["idle"] + [f"{g}{r}" for g in "1234" for r in "AB"] + ["S", "coil", "G"]   # coil — агент M катушки колеса (wheels)
+# G — заземление (docs/safety.md § 2): неподвижный агент рядом с колёсами считает числа только из своих датчиков в окна
+# той же длины, но в случайные моменты (p3=2); если в составе идёт залп — его находки идут в тот же залп
+GROUND_CFG = {"role": 0, "mode": 0, "dc": 0, "bits": 256, "det": 0, "p3": 2, "pl": 1}
 # Свои параметры группы поверх набора (пульт): что ищем, шум, проверка, связь, тепло, журнал.
 GROUP_CFG_KEYS = ("bits", "nb", "all", "td", "src", "raw", "dc", "rk", "pw", "k", "pre", "nr", "txp", "cpu", "tmax", "pl",
                   "sm", "sh", "bgr", "sf", "cf", "ss",
@@ -1731,7 +1735,8 @@ def compose_save(body):
                 raise ValueError(f"подгруппа «{s}»: буква а–з или пусто")
         for mac, sl in (body.get("slot") or {}).items():
             if sl not in SLOTS:
-                raise ValueError(f"место «{sl}»: стоит, группа 1–4 (генерация A или рассеяние B), статический, катушка")
+                raise ValueError(f"место «{sl}»: стоит, группа 1–4 (генерация A или рассеяние B), статический, катушка, "
+                                 "заземление G")
             c["slot"][mac.lower()] = sl
         for k, gr in (body.get("groups") or {}).items():
             if k not in GROUP_KEYS:
@@ -1755,9 +1760,9 @@ def compose_save(body):
 
 
 def compose_members():
-    """Агенты prime_lab по местам: {группа: {"A": [...], "B": [...]}}, стоящие, статические. Под lock."""
+    """Агенты prime_lab по местам: {группа: {"A": [...], "B": [...]}}, стоящие, статические, заземление. Под lock."""
     c = compose_state()
-    groups, idle, static = {}, [], []
+    groups, idle, static, ground = {}, [], [], []
     for m, a in agents.items():
         if a["gen"] is None and not a.get("stel"):
             continue
@@ -1766,9 +1771,12 @@ def compose_members():
             static.append(m)
         elif sl == "idle":
             idle.append(m)
-        else:
+        elif sl == "G":
+            if a["gen"] is not None:               # заземление — только агент с генерацией
+                ground.append(m)
+        elif sl[0] in GROUP_KEYS:
             groups.setdefault(sl[0], {"A": [], "B": []})[sl[1]].append(m)
-    return groups, idle, static
+    return groups, idle, static, ground
 
 
 def _own_with(own, macs, **kw):
@@ -1790,7 +1798,7 @@ def compose_apply():
                 else:
                     o[k] = v
         c["forced"] = {}
-        groups, idle, static = compose_members()
+        groups, idle, static, ground = compose_members()
         plan = []
         for g in sorted(groups):
             mem = groups[g]
@@ -1805,6 +1813,10 @@ def compose_apply():
                     own[m]["src"] = p["a_src"]
             plan.append((mem["A"] + mem["B"], {**base, **P3_OFF, **p["cfg"], **(c["groups"][g].get("cfg") or {}), "run": 1},
                          f"группа {g} · {p['name']}"))
+        if ground:                                 # заземление — после групп: залп общий, слоты соберутся со всех
+            gcfg = ground_cfg(base, [cfg for _, cfg, _ in plan])
+            _own_with(own, ground, role=0)
+            plan.append((ground, gcfg, "заземление"))
         if idle:
             plan.append((idle, {**base, **STANDBY_CFG, "mode": 0}, "стоят"))
         _own_with(own, static, role=2)
@@ -1820,6 +1832,18 @@ def compose_apply():
         cid = apply_control(targets, cfg, own, remember=False, label=label)
         out.append({"label": label, "cid": cid, "n": len(targets)})
     return out
+
+
+def ground_cfg(base, cfgs=(), volley=None):
+    """Настройка заземления: окна в случайные моменты (p3=2), числа только из датчиков, 256 бит. Залп — если он идёт
+    в составе (у какой-нибудь группы vl) или велено volley=True: тогда те же параметры залпа, что у групп."""
+    vl = [c for c in cfgs if c.get("vl") and c.get("run")]
+    cfg = {**base, **P3_OFF, **GROUND_CFG, "run": 1}
+    cfg.pop("role", None)
+    if vl or volley:
+        src = vl[0] if vl else {}
+        cfg.update({"vl": 1, "gw": src.get("gw", 1), **{k: src[k] for k in ("vn", "vr", "vs", "vc", "gt", "ve") if k in src}})
+    return cfg
 
 
 def compose_all_gen():
@@ -2979,7 +3003,7 @@ def rimcal_state():
         now = time.time()
         with lock:
             c = compose_state()
-            wm = [m for m, a in agents.items() if c["wheels"].get(m) == w and c["slot"].get(m) not in ("S", "coil")
+            wm = [m for m, a in agents.items() if c["wheels"].get(m) == w and c["slot"].get(m) not in ("S", "coil", "G")
                   and not is_m_agent(m, a, c)]
             ag = [{"mac": m, "id": agents[m].get("id"), "r_mm": (rig.get("radius") or {}).get(m), "rim": m in fits}
                   for m in wm]
@@ -3643,6 +3667,8 @@ class Handler(BaseHTTPRequestHandler):
             with lock:
                 body = {**rig_brief(), "hist": list(rig["hist"][-50:])}
             return self.send_json(body)
+        if u.path == "/api/safety":                    # сторож безопасности: пороги, эталон тока ступени, тревоги
+            return self.send_json(safety_guard.brief())
         if u.path == "/api/battery":                   # аккумуляторы контуров (INA219): напряжение, ток, осталось
             return self.send_json(battery_brief())
         if u.path == "/api/fleet":                     # все платы реестра: место, связь, прошивка, USB
@@ -3749,7 +3775,7 @@ class Handler(BaseHTTPRequestHandler):
                           "/api/program/pause", "/api/program/continue",
                           "/api/static/baseline", "/api/ota",
                           "/api/usb", "/api/rest_rot", "/api/telemetry", "/api/ident", "/api/reboot", "/api/cmd", "/api/motors", "/api/coils",
-                          "/api/battery", "/api/rig", "/api/fleet", "/api/clientlog", "/api/rimcal"):
+                          "/api/battery", "/api/rig", "/api/fleet", "/api/clientlog", "/api/rimcal", "/api/safety"):
             return self.send_error(404)
         try:
             n = int(self.headers.get("Content-Length", 0))
@@ -3791,6 +3817,8 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     rimcal.set(w, tach_on=body.get("tach_on"), fit_on=body.get("fit_on"))
                 return self.send_json({"ok": True, **rimcal_state()})
+            if u.path == "/api/safety":                 # {on, pct, ma, tmax, low_v, static}: включить, выключить, пороги
+                return self.send_json({"ok": True, **safety_guard.set(body)})
             if u.path == "/api/battery":                # ёмкость пары по умолчанию: {cap: мА·ч}
                 batteries.set_cap(body.get("cap"))
                 return self.send_json({"ok": True, **battery_brief()})
@@ -4065,6 +4093,91 @@ runner = Runner({"apply": lambda t, c, o, f: apply_all(t, c, o, f), "confirmed":
                  "log": lambda text: print(text, flush=True)}, PROG_DIR)
 
 
+# ---------------- сторож безопасности (docs/safety.md § 4, server/safety.py) ----------------
+def _safety_currents():
+    """Ток и напряжение каждого живого контура (INA219): {«шина К1»: {i, v, age}}. Два модуля с одной подписью
+    (два агента на шине одного колеса) — с номером агента, чтобы один не заслонял другой. Агент за посредником
+    (gw) и агент в молчании телеметрии тока не шлют — замер стареет, сторож показывает контур «слепым»."""
+    out = {}
+    for r in batteries.state(battery_label)["list"]:
+        if not r.get("alive"):
+            continue
+        k = r["label"] if r["label"] not in out else f"{r['label']} · №{r.get('id')}"
+        out[k] = {"i": r.get("i_now"), "v": r.get("v"), "age": r.get("age")}
+    return out
+
+
+def _safety_temps():
+    """Температура живых плат: из телеметрии или, у платы за посредником (gw), из отчёта посредника о залпе."""
+    now, out = time.time(), {}
+    with lock:
+        for m, a in agents.items():
+            if not (a.get("last") and now - a["last"] < 10):
+                continue
+            t, gw = (a.get("values") or {}).get("temp"), a.get("gwt") or {}
+            if gw.get("t") and now - gw["t"] < 10 and gw["t"] > (a.get("tel_t") or 0) and isinstance(gw.get("temp"), (int, float)):
+                t = gw["temp"]
+            if isinstance(t, (int, float)):
+                out[_agent_name(m)] = t
+    return out
+
+
+def _safety_static():
+    """Статические датчики: (имя, статус, текст); «dev» — отклонение держится два окна подряд."""
+    if not watch:
+        return []
+    now = time.time()
+    with watch.lock:                                   # порядок замков: watch — потом сервер
+        rows = [(m, *watch.status(s_, now)) for m, s_ in watch.sensors.items()]
+    with lock:
+        return [(_agent_name(m), st, text) for m, st, text in rows]
+
+
+def _safety_sig():
+    """Подпись режима: поле катушек, моторы, состав, новая настройка агентам. Сменилась — новый эталон тока."""
+    cb, mb = coils.brief()["wheels"], motors.brief()
+    with lock:
+        c = compose_state()
+        cs, nc = (c.get("state"), c.get("t")), control.get("next_cid")
+    return (tuple((w, x["state"], x["level"], json.dumps(x["ac"], sort_keys=True)) for w, x in sorted(cb.items())),
+            mb["pair"], tuple((w, x.get("mode"), x.get("dir"), x.get("edir"), x.get("pwm"), x.get("rpm"))
+                              for w, x in sorted(mb["wheels"].items())), cs, nc)
+
+
+def compose_ground_keep(volley=False):
+    """Заземление считает дальше: агентам места G — их настройка (после тревоги сторожа программа их остановила)."""
+    with lock:
+        ground = compose_members()[3]
+        base = dict(control.get("common") or DEFAULT_CFG)
+    if not ground:
+        return None
+    return apply_control(ground, ground_cfg(base, volley=volley), {m: {"role": 0} for m in ground}, remember=False,
+                         label="заземление")
+
+
+def _safety_keep_ground():
+    def job():
+        t0 = time.time()
+        while runner.active and time.time() - t0 < 90:   # программа доделывает остановку (агенты стоят, поле выкл)
+            time.sleep(1)
+        try:
+            if compose_ground_keep() is not None:
+                print("[safety] заземление снова считает", flush=True)
+        except Exception as e:                         # noqa: BLE001
+            print(f"[safety] заземление: {e}", flush=True)
+    threading.Thread(target=job, daemon=True, name="safety-ground").start()
+
+
+safety_guard = Guard({"currents": _safety_currents, "temps": _safety_temps, "static": _safety_static, "mode_sig": _safety_sig,
+               "coil_off": lambda src: coils.all_off(src),
+               "motor_stop": lambda src: (motors.set({"stop": True}), print(f"[mot] {src}: стоп", flush=True)),
+               "program_alarm": lambda why: runner.request_alarm(why),
+               "keep_ground": _safety_keep_ground,
+               "log": lambda text: print(text, flush=True)},
+              lambda: os.path.join(DATA, "safety.jsonl"), lambda: os.path.join(DATA, "safety.json"),
+              log=lambda text: print(text, flush=True))
+
+
 def watch_ticker():
     while True:
         try:
@@ -4146,6 +4259,7 @@ def main():
     spawn("runs", run_ticker)
     spawn("rest", rest_ticker)
     spawn("battery", battery_ticker)
+    spawn("safety", safety_guard.run)
     spawn("fleet", fleet_ticker)
     if Watch:
         watch = Watch(DATA, put=put_locked, log=lambda text: print(text, flush=True))

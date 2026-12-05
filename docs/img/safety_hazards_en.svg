@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" width="1600" height="900" role="img">
+<title>Safety · what is certainly dangerous: fire, rotation, heat, current</title>
+<style>
+text{font-family:"Segoe UI",system-ui,sans-serif;fill:#1d2228}
+.h{font-size:30px;font-weight:600}.h2{font-size:22px;font-weight:600}.t{font-size:18px}.s{font-size:16px;fill:#4a535e}
+.x{font-size:14px;fill:#4a535e}.b{font-weight:600}
+.box{fill:#fff;stroke:#1d2228;stroke-width:1.6}.panel{fill:#f7f8fa;stroke:#c9d0d8;stroke-width:1.2}
+.lk{stroke:#7a828c;stroke-width:1.4;fill:none}
+</style>
+<rect width="1600" height="900" fill="#ffffff"/>
+<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#1d2228"/></marker><marker id="arR" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#D55E00"/></marker></defs>
+<text class="h" x="40" y="56" text-anchor="start">Safety · what is certainly dangerous: fire, rotation, heat, current</text>
+<text class="s" x="40" y="88" text-anchor="start">no effect so far — but the batteries, the motor and the coils are real; these measures apply to every run</text>
+<rect x="40" y="116" width="360" height="400" rx="10" fill="#fff" stroke="#E69F00" stroke-width="3"/>
+<rect x="40" y="116" width="360" height="64" rx="10" fill="#E69F00" stroke="#E69F00" stroke-width="3"/>
+<text class="h2" x="58" y="158" text-anchor="start" fill="#1d2228">18650 batteries</text>
+<text class="t" x="382" y="158" text-anchor="end" fill="#1d2228" font-weight="600">fire</text>
+<text class="t" x="60" y="222" text-anchor="start">lithium burns and feeds its own fire</text>
+<text class="t" x="60" y="256" text-anchor="start"></text>
+<text class="t" x="60" y="290" text-anchor="start">• non-flammable base, sand or</text>
+<text class="t" x="60" y="324" text-anchor="start">    an extinguisher nearby</text>
+<text class="t" x="60" y="358" text-anchor="start">• a fuse in every circuit</text>
+<text class="t" x="60" y="392" text-anchor="start">• damaged or swollen — scrap at once</text>
+<text class="t" x="60" y="426" text-anchor="start">• charge only under supervision</text>
+<rect x="425" y="116" width="360" height="400" rx="10" fill="#fff" stroke="#0072B2" stroke-width="3"/>
+<rect x="425" y="116" width="360" height="64" rx="10" fill="#0072B2" stroke="#0072B2" stroke-width="3"/>
+<text class="h2" x="443" y="158" text-anchor="start" fill="#ffffff">Rotation</text>
+<text class="t" x="767" y="158" text-anchor="end" fill="#ffffff" font-weight="600">impact</text>
+<text class="t" x="445" y="222" text-anchor="start">300 mm wheel at 73 rpm, cantilevered</text>
+<text class="t" x="445" y="256" text-anchor="start">on the shaft — a part may fly off</text>
+<text class="t" x="445" y="290" text-anchor="start"></text>
+<text class="t" x="445" y="324" text-anchor="start">• supports clamped down</text>
+<text class="t" x="445" y="358" text-anchor="start">• never stand in the wheel's plane</text>
+<text class="t" x="445" y="392" text-anchor="start">• sleeves, hair, cables — away</text>
+<text class="t" x="445" y="426" text-anchor="start">• one command stops all: “Stop all”</text>
+<rect x="810" y="116" width="360" height="400" rx="10" fill="#fff" stroke="#D55E00" stroke-width="3"/>
+<rect x="810" y="116" width="360" height="64" rx="10" fill="#D55E00" stroke="#D55E00" stroke-width="3"/>
+<text class="h2" x="828" y="158" text-anchor="start" fill="#ffffff">Heat</text>
+<text class="t" x="1152" y="158" text-anchor="end" fill="#ffffff" font-weight="600">burns</text>
+<text class="t" x="830" y="222" text-anchor="start">boards run up to 73 °C, a coil</text>
+<text class="t" x="830" y="256" text-anchor="start">under current heats itself</text>
+<text class="t" x="830" y="290" text-anchor="start"></text>
+<text class="t" x="830" y="324" text-anchor="start">• temperature ceiling on every board</text>
+<text class="t" x="830" y="358" text-anchor="start">• heatsinks, air around</text>
+<text class="t" x="830" y="392" text-anchor="start">• guard: overheating — field off</text>
+<text class="t" x="830" y="426" text-anchor="start">• don't touch a live coil</text>
+<rect x="1195" y="116" width="360" height="400" rx="10" fill="#fff" stroke="#009E73" stroke-width="3"/>
+<rect x="1195" y="116" width="360" height="64" rx="10" fill="#009E73" stroke="#009E73" stroke-width="3"/>
+<text class="h2" x="1213" y="158" text-anchor="start" fill="#ffffff">Wires and field</text>
+<text class="t" x="1537" y="158" text-anchor="end" fill="#ffffff" font-weight="600">short</text>
+<text class="t" x="1215" y="222" text-anchor="start">a shorted 18650 pair — hundreds</text>
+<text class="t" x="1215" y="256" text-anchor="start">of watts in a thin wire</text>
+<text class="t" x="1215" y="290" text-anchor="start"></text>
+<text class="t" x="1215" y="324" text-anchor="start">• insulation, heat shrink, Kapton</text>
+<text class="t" x="1215" y="358" text-anchor="start">• no metal rings around the coil</text>
+<text class="t" x="1215" y="392" text-anchor="start">    — a closed loop heats up</text>
+<text class="t" x="1215" y="426" text-anchor="start">• no plugging under load</text>
+<rect x="40" y="540" width="1520" height="230" rx="10" fill="#f7f8fa" stroke="#c9d0d8" stroke-width="1.2"/>
+<text class="h2" x="64" y="582" text-anchor="start">Before every start</text>
+<text class="t" x="64" y="630" text-anchor="start">☐  fuses and contacts checked, no wire touches the wheel</text>
+<text class="t" x="824" y="630" text-anchor="start">☐  an extinguisher or sand at hand; a person nearby</text>
+<text class="t" x="64" y="694" text-anchor="start">☐  the safety guard is on, “Stop all” is on screen</text>
+<text class="t" x="824" y="694" text-anchor="start">☐  the valve is open: grounding computes before the wheel moves</text>
+<rect x="40" y="790" width="1520" height="70" rx="10" fill="#fdf3e1" stroke="#E69F00" stroke-width="2"/>
+<text class="t" x="60" y="833" text-anchor="start" font-weight="600">Never leave the rig unattended. First start-up — only by the start-up ladder and with the guard on (docs/en/safety.md).</text>
+</svg>
