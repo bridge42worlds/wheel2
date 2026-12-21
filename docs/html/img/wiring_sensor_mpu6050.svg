@@ -1,0 +1,145 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1140" width="1000" height="1140" role="img">
+<title>Агент фазы 3: два датчика GY-521 (MPU-6050) — питание от шины 3,35 В и подключение по I²C</title>
+<desc>Плата агента XIAO ESP32-S3 и два модуля GY-521 с чипом MPU-6050, каждый на своей шине I2C. Питание агента и обоих модулей — от шины 3,35 В (DC-DC LM2596), каждый своим отводом через тройник: плюс шины на вывод 3V3 агента (мимо его стабилизатора) и на VCC модулей, минус шины на GND агента и модулей. Датчик 1: D5 (GPIO6) на SCL, D4 (GPIO5) на SDA. Датчик 2: D9 (GPIO8) на SCL, D8 (GPIO7) на SDA. На каждом модуле AD0 перемычкой на GND модуля — адрес 0x68. XDA, XCL и INT не подключаются. На модуле уже есть стабилизатор 3,3 В, подтяжки SCL и SDA, резистор AD0 на GND и светодиод. У GY-521 порядок выводов: VCC, GND, SCL, SDA, XDA, XCL, AD0, INT — SCL раньше SDA. Настоящий MPU-6050 отвечает WHO_AM_I 0x68.</desc>
+<style>
+text{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;fill:#1d2228}
+.h{font-size:15px;font-weight:600}.t{font-size:13px}.s{font-size:12px;fill:#4a535e}.b{font-weight:600}
+.box{fill:#fff;stroke:#1d2228;stroke-width:1.3}.mod{fill:#f2f6fb;stroke:#0072B2;stroke-width:1.4}
+.v3{stroke:#CC79A7;stroke-width:2.6;fill:none}.g{stroke:#1d2228;stroke-width:2.2;fill:none}
+.sda{stroke:#0072B2;stroke-width:2;fill:none;stroke-dasharray:7 4}
+.scl{stroke:#0072B2;stroke-width:2;fill:none;stroke-dasharray:2 3}
+.nc{stroke:#4a535e;stroke-width:1.4;fill:none}
+</style>
+<rect width="1000" height="1140" fill="#ffffff"/>
+<text class="h" x="16" y="28">Агент фазы 3: два датчика GY-521 (MPU-6050), каждый на своей шине I²C</text>
+<text class="s" x="16" y="48">Питание агента и обоих модулей — от шины 3,35 В (DC-DC), каждый своим отводом. Датчик 1 — D4 (SDA), D5 (SCL);</text>
+<text class="s" x="16" y="64">датчик 2 — D8 (SDA), D9 (SCL). AD0 → GND на каждом модуле (0x68); XDA, XCL, INT — не подключать. Точка — соединение.</text>
+<rect class="box" x="60" y="140" width="190" height="540" rx="6"/>
+<text class="t b" x="72" y="360">XIAO ESP32-S3</text>
+<text class="s" x="72" y="378">агент окон</text>
+<text class="s" x="72" y="394">шина — на вывод 3V3,</text>
+<text class="s" x="72" y="410">мимо стабилизатора платы</text>
+<text class="s b" x="322" y="100" text-anchor="end">+ шины 3,35 В</text>
+<text class="s" x="322" y="116" text-anchor="end">от DC-DC LM2596</text>
+<text class="s b" x="368" y="100">− шины (GND)</text>
+<path class="v3" d="M330 124 V520"/>
+<path class="g" d="M360 124 V550"/>
+<text class="s" x="244" y="174" text-anchor="end">3V3</text>
+<text class="s" x="244" y="200" text-anchor="end">GND</text>
+<line class="v3" x1="250" y1="170" x2="330" y2="170"/>
+<circle cx="330" cy="170" r="3.5" fill="#1d2228"/>
+<line class="g" x1="250" y1="196" x2="360" y2="196"/>
+<circle cx="360" cy="196" r="3.5" fill="#1d2228"/>
+<rect class="mod" x="640" y="180" width="320" height="280" rx="6"/>
+<text class="t b" x="652" y="202">Датчик 1: GY-521 (HW-123) · MPU-6050</text>
+<circle cx="640" cy="220" r="4" fill="#fff" stroke="#1d2228" stroke-width="1.3"/>
+<text class="t" x="652" y="224">VCC</text>
+<circle cx="640" cy="250" r="4" fill="#fff" stroke="#1d2228" stroke-width="1.3"/>
+<text class="t" x="652" y="254">GND</text>
+<circle cx="640" cy="280" r="4" fill="#fff" stroke="#1d2228" stroke-width="1.3"/>
+<text class="t" x="652" y="284">SCL</text>
+<circle cx="640" cy="310" r="4" fill="#fff" stroke="#1d2228" stroke-width="1.3"/>
+<text class="t" x="652" y="314">SDA</text>
+<circle cx="640" cy="340" r="4" fill="#fff" stroke="#1d2228" stroke-width="1.3"/>
+<text class="t" x="652" y="344">XDA</text>
+<circle cx="640" cy="370" r="4" fill="#fff" stroke="#1d2228" stroke-width="1.3"/>
+<text class="t" x="652" y="374">XCL</text>
+<circle cx="640" cy="400" r="4" fill="#fff" stroke="#1d2228" stroke-width="1.3"/>
+<text class="t" x="652" y="404">AD0</text>
+<circle cx="640" cy="430" r="4" fill="#fff" stroke="#1d2228" stroke-width="1.3"/>
+<text class="t" x="652" y="434">INT</text>
+<text class="s" x="710" y="284">на модуле уже есть:</text>
+<text class="s" x="710" y="314">· стабилизатор 3,3 В (662K)</text>
+<text class="s" x="710" y="344">· подтяжки SCL, SDA 2,2–4,7 кОм</text>
+<text class="s" x="710" y="374">· AD0 через 4,7 кОм на GND</text>
+<text class="s" x="710" y="434">· светодиод питания</text>
+<line class="v3" x1="330" y1="220" x2="640" y2="220"/>
+<circle cx="330" cy="220" r="3.5" fill="#1d2228"/>
+<line class="g" x1="360" y1="250" x2="640" y2="250"/>
+<circle cx="360" cy="250" r="3.5" fill="#1d2228"/>
+<text class="s" x="632" y="214" text-anchor="end">+ шины → VCC (отвод)</text>
+<text class="s" x="632" y="244" text-anchor="end">− шины → GND (отвод)</text>
+<text class="s" x="244" y="284" text-anchor="end">D5 <tspan style="font-size:10px">· GPIO6</tspan></text>
+<text class="s" x="244" y="314" text-anchor="end">D4 <tspan style="font-size:10px">· GPIO5</tspan></text>
+<line class="scl" x1="250" y1="280" x2="640" y2="280"/>
+<line class="sda" x1="250" y1="310" x2="640" y2="310"/>
+<text class="s" x="632" y="274" text-anchor="end">D5 → SCL (такт, точки)</text>
+<text class="s" x="632" y="304" text-anchor="end">D4 → SDA (данные, штрих)</text>
+<path class="g" d="M640 400 H600 V412"/>
+<line class="g" x1="590" y1="412" x2="610" y2="412"/>
+<line class="g" x1="594" y1="416" x2="606" y2="416"/>
+<line class="g" x1="598" y1="420" x2="602" y2="420"/>
+<text class="s" x="584" y="404" text-anchor="end">AD0 → GND модуля (0x68)</text>
+<path class="nc" d="M640 340 H618"/>
+<path class="nc" d="M612 335 l10 10 M612 345 l10 -10"/>
+<text class="s" x="604" y="344" text-anchor="end">XDA — не подключать</text>
+<path class="nc" d="M640 370 H618"/>
+<path class="nc" d="M612 365 l10 10 M612 375 l10 -10"/>
+<text class="s" x="604" y="374" text-anchor="end">XCL — не подключать</text>
+<path class="nc" d="M640 430 H618"/>
+<path class="nc" d="M612 425 l10 10 M612 435 l10 -10"/>
+<text class="s" x="604" y="434" text-anchor="end">INT — не подключать</text>
+<rect class="mod" x="640" y="480" width="320" height="280" rx="6"/>
+<text class="t b" x="652" y="502">Датчик 2: GY-521 (HW-123) · MPU-6050</text>
+<circle cx="640" cy="520" r="4" fill="#fff" stroke="#1d2228" stroke-width="1.3"/>
+<text class="t" x="652" y="524">VCC</text>
+<circle cx="640" cy="550" r="4" fill="#fff" stroke="#1d2228" stroke-width="1.3"/>
+<text class="t" x="652" y="554">GND</text>
+<circle cx="640" cy="580" r="4" fill="#fff" stroke="#1d2228" stroke-width="1.3"/>
+<text class="t" x="652" y="584">SCL</text>
+<circle cx="640" cy="610" r="4" fill="#fff" stroke="#1d2228" stroke-width="1.3"/>
+<text class="t" x="652" y="614">SDA</text>
+<circle cx="640" cy="640" r="4" fill="#fff" stroke="#1d2228" stroke-width="1.3"/>
+<text class="t" x="652" y="644">XDA</text>
+<circle cx="640" cy="670" r="4" fill="#fff" stroke="#1d2228" stroke-width="1.3"/>
+<text class="t" x="652" y="674">XCL</text>
+<circle cx="640" cy="700" r="4" fill="#fff" stroke="#1d2228" stroke-width="1.3"/>
+<text class="t" x="652" y="704">AD0</text>
+<circle cx="640" cy="730" r="4" fill="#fff" stroke="#1d2228" stroke-width="1.3"/>
+<text class="t" x="652" y="734">INT</text>
+<text class="s" x="710" y="584">на модуле уже есть:</text>
+<text class="s" x="710" y="614">· стабилизатор 3,3 В (662K)</text>
+<text class="s" x="710" y="644">· подтяжки SCL, SDA 2,2–4,7 кОм</text>
+<text class="s" x="710" y="674">· AD0 через 4,7 кОм на GND</text>
+<text class="s" x="710" y="734">· светодиод питания</text>
+<line class="v3" x1="330" y1="520" x2="640" y2="520"/>
+<line class="g" x1="360" y1="550" x2="640" y2="550"/>
+<text class="s" x="632" y="514" text-anchor="end">+ шины → VCC (отвод)</text>
+<text class="s" x="632" y="544" text-anchor="end">− шины → GND (отвод)</text>
+<text class="s" x="244" y="584" text-anchor="end">D9 <tspan style="font-size:10px">· GPIO8</tspan></text>
+<text class="s" x="244" y="614" text-anchor="end">D8 <tspan style="font-size:10px">· GPIO7</tspan></text>
+<line class="scl" x1="250" y1="580" x2="640" y2="580"/>
+<line class="sda" x1="250" y1="610" x2="640" y2="610"/>
+<text class="s" x="632" y="574" text-anchor="end">D9 → SCL (такт, точки)</text>
+<text class="s" x="632" y="604" text-anchor="end">D8 → SDA (данные, штрих)</text>
+<path class="g" d="M640 700 H600 V712"/>
+<line class="g" x1="590" y1="712" x2="610" y2="712"/>
+<line class="g" x1="594" y1="716" x2="606" y2="716"/>
+<line class="g" x1="598" y1="720" x2="602" y2="720"/>
+<text class="s" x="584" y="704" text-anchor="end">AD0 → GND модуля (0x68)</text>
+<path class="nc" d="M640 640 H618"/>
+<path class="nc" d="M612 635 l10 10 M612 645 l10 -10"/>
+<text class="s" x="604" y="644" text-anchor="end">XDA — не подключать</text>
+<path class="nc" d="M640 670 H618"/>
+<path class="nc" d="M612 665 l10 10 M612 675 l10 -10"/>
+<text class="s" x="604" y="674" text-anchor="end">XCL — не подключать</text>
+<path class="nc" d="M640 730 H618"/>
+<path class="nc" d="M612 725 l10 10 M612 735 l10 -10"/>
+<text class="s" x="604" y="734" text-anchor="end">INT — не подключать</text>
+<line class="v3" x1="16" y1="830" x2="56" y2="830"/><text class="s" x="64" y="834">+ шины 3,35 В, сплошная</text>
+<line class="g" x1="220" y1="830" x2="260" y2="830"/><text class="s" x="268" y="834">− шины (GND), сплошная</text>
+<line class="sda" x1="430" y1="830" x2="470" y2="830"/><text class="s" x="478" y="834">SDA, штрих</text>
+<line class="scl" x1="570" y1="830" x2="610" y2="830"/><text class="s" x="618" y="834">SCL, точки</text>
+<path class="nc" d="M720 825 l10 10 M720 835 l10 -10"/><text class="s" x="738" y="834">не подключать</text>
+<text class="t b" x="16" y="870">Питание</text>
+<text class="s" x="16" y="892">Шина 3,35–3,4 В под нагрузкой; выше 3,6 В гибнет XIAO. Агент и каждый модуль — своим отводом (тройник T2), не цепочкой через агента.</text>
+<text class="s" x="16" y="914">Модуль от шины: его стабилизатор отдаёт чипу ~3,2–3,3 В (чипу можно 2,4–3,46 В) — так датчик защищён даже при скачке шины.</text>
+<text class="t b" x="16" y="944">Выводы на XIAO (USB сверху) и у GY-521</text>
+<text class="s" x="16" y="966">слева: D0 D1 D2 D3 D4 D5 D6 — D4, D5 пятый и шестой; справа: 5V GND 3V3 D10 D9 D8 D7 — GND второй, 3V3 третий, D9 пятый, D8 шестой.</text>
+<text class="s" x="16" y="988">Внимание: у GY-521 SCL стоит раньше SDA (VCC, GND, SCL, SDA…). Паять по надписям на плате.</text>
+<text class="t b" x="16" y="1018">Проверка</text>
+<text class="s" x="16" y="1040">1. Без питания: + и − шины не звенят; SDA–SCL, SDA–GND, SCL–GND не звенят; AD0–GND звенит.</text>
+<text class="s" x="16" y="1062">2. С питанием: VCC–GND на модуле 3,35–3,4 В; SDA и SCL в покое ≈ 3,2–3,3 В; AD0 0 В; горит светодиод.</text>
+<text class="s" x="16" y="1084">3. Журнал: P3 MPU-6050 bus 0 at 0x68 who=0x68 fifo=1024 … и то же для bus 1. (clone) — чип не оригинальный.</text>
+<text class="s" x="16" y="1106">4. Телеметрия p3.s: "chip":1, "who":104, "fifo":1024, "err":0, "ovf":0, "recov":0; в покое ускорение ≈ 1,00 g.</text>
+</svg>

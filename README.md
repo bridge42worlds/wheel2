@@ -4,6 +4,15 @@
 
 ## English
 
+## Project status · December 2026
+
+The two December 19 runs yielded 464 usable intervals out of 468 cycles. The central accelerometer reading differed by −5.13 parts per million of g between fresh prime computation and replay (p = 0.620). No statistically significant decrease was detected. An accelerometer on a support alone cannot establish a change in gravity.
+
+[Protocol and results in Russian](docs/protocol19e.md) · [Turn settings and bench tests](docs/en/phase3_cycles.md) · [Mounting plan in Russian](docs/phase3_mount.md)
+
+Tests with simulated sensors passed. Actual loss-free throughput with two and four MPU-6050 boards remains unmeasured. Synchronized computation with two independent six-agent tables is a Phase 3 goal.
+
+
 **An experimental rig that looks for information anomalies in the generation of prime numbers.**
 Seeed XIAO ESP32-S3 boards ("agents") ride on two rotating wheels that face each other; each wheel's
 rim is a tube wound with a coil, and six agents inside it run on their own battery bus. The agents
@@ -74,6 +83,15 @@ about 277 KWD (≈ 900 USD) for the whole rig without tools.
 Licence: MIT ([LICENSE](LICENSE)).
 
 ## Русский
+
+## Состояние проекта · декабрь 2026
+
+В двух контрольных сериях 19 декабря из 468 циклов для основного сравнения пригодны 464 интервала. Средняя разность показаний центрального акселерометра между вычислением простых и передачей подготовленных чисел составила −5,13 миллионных долей g (p = 0,620). Статистически значимого снижения не обнаружено. Датчик измеряет ускорение опоры, сам по себе он не подтверждает изменение гравитации.
+
+[Протокол и результаты](docs/protocol19e.md) · [Сбор по оборотам и проверка №24](docs/phase3_cycles.md) · [План монтажа](docs/phase3_mount.md)
+
+Сейчас проверяем пропускную способность одного агента с двумя и четырьмя MPU-6050. Проверка программной модели прошла. Реальная скорость без потерь ещё не измерена. Синхронная работа двух групп по шесть агентов с отдельными таблицами остаётся целью третьей фазы.
+
 
 Экспериментальная установка: платы Seeed XIAO ESP32-S3 («агенты») на двух вращающихся колёсах,
 стоящих друг напротив друга; обод каждого — труба с обмоткой катушки, внутри — шесть агентов на шине

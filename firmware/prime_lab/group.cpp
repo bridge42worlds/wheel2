@@ -266,13 +266,15 @@ static int rsv_cap() {                          // сколько запаса �
 
 // ---------- отправка ----------
 // Скорость ESP-NOW: настройка nr (0 — скорость по умолчанию, 1 Мбит/с;
-// 1 — 802.11g 24 Мбит/с).
+// 1 — 802.11g 24 Мбит/с). По попаданиям (vl=2) — всегда 24 Мбит/с: находка и излучение таблиц всеми должны
+// уложиться в щель между окнами (~11 мс), а 12 таблиц на 1 Мбит/с — это 15 мс.
 static void set_rate(const uint8_t* mac) {
+  const uint8_t nr = s_cfg.vl == 2 ? 1 : s_cfg.nrate;
   esp_now_rate_config_t rc = {};
-  rc.phymode = s_cfg.nrate ? WIFI_PHY_MODE_11G : WIFI_PHY_MODE_11B;
-  rc.rate = s_cfg.nrate == 1 ? WIFI_PHY_RATE_24M     // кадр 250 байт ~0.1 мс
-          : s_cfg.nrate == 2 ? WIFI_PHY_RATE_6M      // ~0.4 мс, берёт слабее сигнал
-                             : WIFI_PHY_RATE_1M_L;   // ~2 мс
+  rc.phymode = nr ? WIFI_PHY_MODE_11G : WIFI_PHY_MODE_11B;
+  rc.rate = nr == 1 ? WIFI_PHY_RATE_24M     // кадр 250 байт ~0.1 мс
+          : nr == 2 ? WIFI_PHY_RATE_6M      // ~0.4 мс, берёт слабее сигнал
+                    : WIFI_PHY_RATE_1M_L;   // ~2 мс
   esp_now_set_peer_rate_config(mac, &rc);
 }
 
@@ -2220,7 +2222,9 @@ static void ws_on_rx(const uint8_t* d, size_t len) {
 // Все принятые кадры: рассеяние — здесь, протокол группы A — в on_msg.
 static void on_rx(const uint8_t* mac, int8_t rssi, const uint8_t* d, size_t len, int64_t t_rx) {
   const Hdr& h = *(const Hdr*)d;
-  if (h.type == vl::M_SYNC || h.type == vl::M_VOL) {   // фаза 3: метка времени и кадры залпа
+  // Фаза 3: метка времени, кадры залпа, команда посредника, находка и таблица по попаданиям. 10.12: M_RLY сюда не
+  // пропускался — настройка плате без роутера не доходила (имитатор этого не видел: у него эфира нет)
+  if (h.type >= vl::M_SYNC && h.type <= vl::M_CTAB) {
     vl::on_rx(h.type, d, len, rssi, t_rx);
     return;
   }
@@ -2677,6 +2681,9 @@ static void task(void*) {
         rest_cmd(ev.len);
       }
     }
+#ifdef DBG_HANG
+    { static uint32_t t = 0, n = 0; ++n; if (millis() - t > 2000) { t = millis(); Serial.printf("DBG group alive n=%lu\n", (unsigned long)n); } }
+#endif
     vl::tick(now_us());                // фаза 3: общее время и залп
     alive_tick();                      // пульс — в любом режиме
     ws_tick();                         // раздача шума колеса — в любом режиме
@@ -2866,6 +2873,13 @@ bool vl_tx_idle() {
   tx_kick();
   return s_txq_n == 0 && !s_tx_busy;
 }
+
+void vl_tx_counts(uint32_t& cb, uint32_t& fail) {
+  cb = s_tx_cb;
+  fail = s_tx_fail;
+}
+
+int vl_tx_queued() { return s_txq_n; }
 
 void vl_send(uint8_t type, uint8_t* frame, size_t len) {
   Hdr& h = *(Hdr*)frame;

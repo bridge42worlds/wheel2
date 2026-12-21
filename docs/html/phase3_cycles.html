@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Фаза 3. Обязательные требования к обороту и сбору · Колесо-2</title>
+<style>
+:root { --bg:#f6f5f2; --card:#ffffff; --ink:#1d2228; --mut:#6b7380; --line:#ddd9d0; --soft:#efece6; --on:#0072B2;
+        --warn:#E69F00; --ok:#009E73; --code:#f1eee8; --sb:#D55E00; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --bg:#15181c; --card:#1e2228; --ink:#e8eaed; --mut:#9aa1ab; --line:#353b44; --soft:#262b33;
+          --on:#56B4E9; --code:#262b33; --sb:#ff8a4c; color-scheme:dark; }
+}
+:root[data-theme="dark"] { --bg:#15181c; --card:#1e2228; --ink:#e8eaed; --mut:#9aa1ab; --line:#353b44; --soft:#262b33;
+          --on:#56B4E9; --code:#262b33; --sb:#ff8a4c; color-scheme:dark; }
+* { box-sizing:border-box; }
+body { margin:0; font:15px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--ink); }
+a { color:var(--on); }
+header { padding:10px 18px; display:flex; gap:16px; align-items:baseline; flex-wrap:wrap; border-bottom:1px solid var(--line);
+         background:var(--card); position:sticky; top:env(safe-area-inset-top, 0px); z-index:2; }
+header .brand { font-weight:700; font-size:16px; text-decoration:none; color:var(--ink); }
+header nav { display:flex; gap:14px; flex-wrap:wrap; font-size:13px; }
+.layout { display:grid; grid-template-columns:250px minmax(0, 1fr); gap:24px; max-width:1240px; margin:0 auto; padding:18px; }
+aside { position:sticky; top:62px; align-self:start; max-height:calc(100vh - 80px); overflow:auto; font-size:13px; }
+aside h4 { margin:0 0 6px; font-size:12px; text-transform:uppercase; letter-spacing:.04em; color:var(--mut); }
+aside ul { list-style:none; margin:0 0 16px; padding:0; }
+aside li { margin:2px 0; }
+aside a { text-decoration:none; display:block; padding:3px 8px; border-radius:6px; }
+aside a.cur { background:var(--soft); color:var(--ink); font-weight:650; }
+aside .toc a { padding:2px 8px; color:var(--mut); }
+aside .toc .l3 a { padding-left:20px; }
+main.doc { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:22px 30px 30px; min-width:0; }
+main.doc h1 { font-size:26px; line-height:1.25; margin:0 0 14px; }
+main.doc h2 { font-size:20px; margin:30px 0 10px; padding-top:10px; border-top:1px solid var(--soft); }
+main.doc h3 { font-size:16.5px; margin:22px 0 8px; }
+main.doc h4 { font-size:15px; margin:18px 0 6px; }
+main.doc h2 a.anc, main.doc h3 a.anc { opacity:0; margin-left:6px; text-decoration:none; color:var(--mut); }
+main.doc h2:hover a.anc, main.doc h3:hover a.anc { opacity:1; }
+code { font:13px/1.4 ui-monospace, Consolas, monospace; background:var(--code); padding:1px 5px; border-radius:4px; }
+pre { background:var(--code); padding:12px 14px; border-radius:8px; overflow:auto; }
+pre code { padding:0; background:none; font-size:12.5px; }
+.tw { overflow-x:auto; margin:10px 0 14px; }
+table { border-collapse:collapse; font-size:13.5px; min-width:60%; }
+th, td { border:1px solid var(--line); padding:5px 9px; vertical-align:top; text-align:left; }
+th { background:var(--soft); font-weight:650; }
+td.r, th.r { text-align:right; } td.c, th.c { text-align:center; }
+hr { border:0; border-top:1px solid var(--line); margin:24px 0; }
+figure { margin:16px 0 22px; }
+figure img { display:block; max-width:100%; height:auto; background:#fff; border:1px solid var(--line); border-radius:8px; }
+figcaption { color:var(--mut); font-size:13px; margin-top:6px; }
+.flowbox { margin:12px 0 18px; }
+.flowbox iframe { width:100%; height:min(82vh, 860px); border:1px solid var(--line); border-radius:8px; background:var(--bg); display:block; }
+.flowbox .small { font-size:13px; color:var(--mut); margin-top:4px; }
+li { margin:3px 0; }
+.live { display:inline-flex; gap:6px; align-items:center; padding:6px 12px; border:1px solid var(--on); border-radius:8px;
+        text-decoration:none; font-size:14px; margin:0 0 12px; }
+.preamble { display:flex; flex-direction:column; gap:4px; margin:14px 0 18px; padding:12px 16px; border:1px solid var(--line);
+             border-left:4px solid var(--on); border-radius:8px; background:var(--soft); color:var(--ink); text-decoration:none; }
+.preamble b { color:var(--on); }
+.preamble q { font-style:italic; quotes:"«" "»"; }
+.preamble span { font-size:13px; color:var(--mut); }
+.cards { display:grid; grid-template-columns:repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap:12px; margin:14px 0; }
+.card { border:1px solid var(--line); border-radius:10px; padding:12px 14px; background:var(--card); }
+.card h3 { margin:0 0 6px; font-size:16px; }
+.card p { margin:0; color:var(--mut); font-size:13.5px; }
+.mut { color:var(--mut); }
+footer { max-width:1240px; margin:0 auto; padding:0 18px 24px; font-size:12px; color:var(--mut); }
+svg text { font-family:system-ui, -apple-system, "Segoe UI", sans-serif; fill:var(--ink); }
+svg .m { fill:var(--mut); } svg .ta { fill:var(--on); } svg .sa { stroke:var(--on); } svg .tb { fill:var(--sb); } svg .sb { stroke:var(--sb); }
+@media (max-width:880px) {
+  .layout { grid-template-columns:1fr; padding:10px; gap:10px; }
+  aside { position:static; max-height:none; }
+  aside ul { display:flex; flex-wrap:wrap; gap:4px; margin-bottom:4px; }
+  aside a { border:1px solid var(--line); }
+  aside .toc, aside h4 + ul.toc, aside h4:nth-of-type(2) { display:none; }
+  main.doc { padding:16px; }
+}
+@media print { header, aside { display:none; } .layout { display:block; } main.doc { border:0; } }
+</style>
+</head>
+<body>
+<header>
+  <a class="brand" href="index.html">Колесо-2 · документация</a>
+  <nav><a href="/" target="plan">▦ Установка</a><a href="/flow" target="flow">↻ Как работает</a><a href="preamble.html">✦ Преамбула</a><a href="en/phase3_cycles.html" hreflang="en" title="English version"><b>EN</b></a></nav>
+</header>
+<div class="layout">
+  <aside>
+    <h4>Документы</h4>
+    <ul><li><a href="index.html">Обзор</a></li><li><a href="preamble.html">Преамбула</a></li><li><a href="handover.html">Памятка экспериментатору</a></li><li><a href="phase3_cycles.html" class=cur>Сбор по оборотам</a></li><li><a href="phase3.html">Фаза 3</a></li><li><a href="safety.html">Безопасность</a></li><li><a href="pair.html">Пара колёс на старой установке</a></li><li><a href="p3cal.html">Калибровка датчиков окон</a></li><li><a href="how_it_works.html">Как всё работает</a></li><li><a href="modes.html">Режимы</a></li><li><a href="wiring.html">Схемы подключения</a></li><li><a href="coil_test.html">Катушка на выносливость</a></li><li><a href="check_2026-11-03.html">Первая полная проверка</a></li><li><a href="toroid_field.html">Поле тороида — расчёт</a></li><li><a href="spec.html">Спецификация и смета</a></li><li><a href="sensors.html">Датчики, телефон, моторы и катушки</a></li><li><a href="static_watch.html">Статика: эталон и слежение</a></li><li><a href="program.html">Эксперимент и программа</a></li><li><a href="group_protocol.html">Групповой режим</a></li><li><a href="scatter.html">Поглощение</a></li><li><a href="randomness.html">Откуда берётся случайность</a></li><li><a href="thermal.html">Температура агентов</a></li></ul>
+
+    <h4>На этой странице</h4><ul class="toc"><li class="l2"><a href="#где-мы-остановились">Где мы остановились</a></li><li class="l2"><a href="#сервер-под-windows">Сервер под Windows</a></li><li class="l2"><a href="#настройки-перед-запуском">Настройки перед запуском</a></li><li class="l2"><a href="#реализовано-в-turns3-v1-локальный-режим-icm-42688">Реализовано в turns3-v1 · локальный режим ICM-42688</a></li><li class="l2"><a href="#непрерывный-сбор">Непрерывный сбор</a></li><li class="l2"><a href="#первый-стендовый-тест-24">Первый стендовый тест №24</a></li><li class="l3"><a href="#mpu24-v2">MPU24-v2</a></li></ul>
+  </aside>
+  <main class="doc">
+
+<h1>Фаза 3. Обязательные требования к обороту и сбору</h1>
+<h2 id="где-мы-остановились">Где мы остановились<a class="anc" href="#где-мы-остановились">#</a></h2>
+<p>Две сборки решают разные задачи. Для №24 с MPU-6050 используем mpu24, для проверки углового окна на одном ICM-42688 — prime_lab с флагами turns3-v1. Сборки скомпилированы. На имитаторе проверены сохранность байтов XYZ, обнаружение пропуска блока, отсутствующего датчика и переполнения FIFO. Измерений на физическом стенде №24 пока нет. Далее описаны требования к многоплатному протоколу и уже доступные локальные режимы.</p>
+<h2 id="сервер-под-windows">Сервер под Windows<a class="anc" href="#сервер-под-windows">#</a></h2>
+<p>Запуск из корня проекта — <code>tools\monitor.cmd</code>. Для штатного локального перезапуска выполнить <code>python tools/monitor_service.py restart</code>. Управляющая программа ждёт выхода текущего экземпляра и запускает следующий только после подтверждённого запроса. Прямой запуск <code>python server/monitor.py</code> остаётся доступным без этой функции. Второй экземпляр на порту 8090 не запускается.</p>
+<p>Перед перезапуском проверить физическое состояние установки и свежесть связи. Сервер отклоняет запрос во время сессии, программы, записи эталона, работы генераторов, привода или катушки, прошивки по USB и в течение двух минут после команды OTA. Отсутствие телеметрии не подтверждает остановку оборудования. После запуска проверить <code>/api/control</code> и поля rb, rr, wa, ohz в default. Перезапуск сервера не обновляет прошивки агентов.</p>
+<p>Этот раздел имеет приоритет над прежними проектными оценками в <a href="phase3.html">плане</a>.</p>
+<p><a href="https://github.com/bridge42worlds/wheel2/blob/main/docs/phase3_flow.png">Диаграмма цикла</a> · <a href="https://github.com/bridge42worlds/wheel2/blob/main/docs/phase3_flow.pdf">Версия для печати</a></p>
+<h2 id="настройки-перед-запуском">Настройки перед запуском<a class="anc" href="#настройки-перед-запуском">#</a></h2>
+<div class="tw"><table><thead><tr><th>Параметр</th><th>Смысл</th><th>Начальное значение</th></tr></thead><tbody>
+<tr><td>N, оборотов до расчёта</td><td>Минимум новых полных оборотов каждого колеса для одной группы</td><td>1, затем 10</td></tr>
+<tr><td>R, оборотов за опыт</td><td>Независимый порог завершения для каждого колеса</td><td>Задаётся для опыта либо используется таймер</td></tr>
+<tr><td>W, градусы</td><td>Полная ширина симметричного окна вокруг верхней точки</td><td>21,6° = 6 % = ±10,8°</td></tr>
+</tbody></table></div>
+<p>N и R — положительные целые. Ширина 0 &lt; W ≤ 360°. Проценты показываем как 100 × W / 360. Перед запуском проверяем память и пропускную способность, сохраняем параметры в журнале и сверяем настройки всех 12 агентов. Одинаковые настройки действуют до конца прогона.</p>
+<p>Предлагаемое правило завершения по R — когда оба колеса закрыли минимум R оборотов, включаем все готовые обороты быстрого колеса. Остаток меньше N вычисляем отдельной последней группой с отметкой в журнале. Для единственного залпа задаём N = R. Группировка двух колёс пока проверена в модели.</p>
+<h2 id="реализовано-в-turns3-v1-локальный-режим-icm-42688">Реализовано в turns3-v1 · локальный режим ICM-42688<a class="anc" href="#реализовано-в-turns3-v1-локальный-режим-icm-42688">#</a></h2>
+<p><a href="http://localhost:8090/old#turns3">Панель управления генератором</a> → «Фаза 3 · Сбор по оборотам». Выберите агента turns3-v1 с ICM-42688 и PSRAM. Включите сбор по оборотам. Нажмите «Применить». Повтор того же опыта требует нового номера настройки. При старой версии сервера переключатель заблокирован.</p>
+<div class="tw"><table><thead><tr><th>Параметр</th><th>Диапазон</th><th>Поле команды CFG</th></tr></thead><tbody>
+<tr><td>Обороты за опыт</td><td>1–1 000 000, исходно 100</td><td>rr</td></tr>
+<tr><td>Обороты до локальной проверки XYZ</td><td>1–200, исходно 1</td><td>rb, 0 возвращает прежний режим</td></tr>
+<tr><td>Полная ширина</td><td>0,1–360° с шагом 0,1°</td><td>wa, десятые доли градуса</td></tr>
+<tr><td>Сдвиг центра</td><td>−60…+60° с шагом 1° по времени вращения</td><td>wo</td></tr>
+<tr><td>Частота FIFO</td><td>200, 500, 1000 Гц</td><td>ohz</td></tr>
+</tbody></table></div>
+<p>Команда меняет настройки измерения. Двигателями и обмотками она не управляет. Достижение R завершает локальный сбор и расчёт, механического останова нет. Режим рассчитан на один ICM-42688 на плату. Для него центр определяется по трём последовательным оценкам верхней точки со штатного трекера. Первые метки нужны для привязки, после последнего окна нужна следующая метка. Сырые XYZ отбираются по времени в полуоткрытом интервале. Считаются все три 18-битных кода ускорения. Если R не кратно N, остаток образует последнюю группу. Например, при 103 и 10 получаются 10 полных групп и одна из 3 оборотов. Синхронизация 12 плат, общие таблицы и радиозалпы в этот режим пока не входят. Частота 1600 Гц для BMI160 требует другого драйвера.</p>
+<p>Проверка ёмкости допускает N × W / 360 × частота ≤ 90 000 кадров за номинальные односекундные обороты. PSRAM хранит до 200 000 троек XYZ и 16 384 записей истории. Режим отклоняет интервалы верхних меток более 2 с. На панели показаны закрытые окна, число расчётов, отобранные числа, проверки и находки. Поле p3.turns в телеметрии содержит номер настройки и результаты. Коды остановки сбора — 1 переполнение очереди, 2 неверные младшие биты, 3 разрыв оценки периода, 4 нет полного покрытия окна, 5 исчерпан буфер группы, 6 пустое окно, 7 исчерпана история, 8 настройка частоты, 9 ошибка FIFO, 10 нарушение временной последовательности. Ноль ошибок не заменяет независимую сверку числа оборотов.</p>
+<p>Сборка prime_lab для XIAO ESP32-S3 с PSRAM=opi, LoopCore=0, EventsCore=0 и флагами компилятора C++ <code>-DWHEEL_BATCH_HZ=1000 -DWHEEL_TURNS=1</code>. Тест <code>tools/test_turns3.py</code> использует хостовую сборку <code>tools/turns_host/test.cpp</code> с <code>config.cpp</code> и <code>turns.cpp</code>, имитацией очереди и подставной проверкой трёх известных чисел. Физическая частота, потери и точность привязки требуют проверки на стенде.</p>
+<h2 id="непрерывный-сбор">Непрерывный сбор<a class="anc" href="#непрерывный-сбор">#</a></h2>
+<p>Агент уточняет период и фазу каждого датчика. При равномерном вращении длительность окна равна W / 360 периода. FIFO читаем регулярно, а принадлежность XYZ окну определяем по времени измерения. Окно закрываем после извлечения последних относящихся к нему отсчётов. Параллельно обслуживаем другие датчики. При 16 равноудалённых позициях шаг 22,5°, при W = 21,6° запас между окнами всего 0,9°. Не полагаемся на порядок без перекрытия.</p>
+<ol><li>Каждое физическое прохождение каждого датчика через верхнее окно должно быть захвачено и обработано ровно один раз. Исходная ширина 6 % оборота (±10,8°). Сбор продолжается во время вычислений, обмена и повторных передач. Приёмка требует независимой отметки оборота, сверки ожидаемых и фактических окон по каждому датчику, нуля пропусков, дублей, переполнений и необъяснённых разрывов.</li><li>Один полный оборот каждого колеса даёт один локальный набор. Привязываем окно целиком к обороту по времени центра, включая окно на границе. Используем полуоткрытые интервалы между метками. Ключ окна состоит из номера запуска, колеса, оборота, агента и датчика. Повторяющиеся значения простых сохраняем.</li><li>Колёса вращаются независимо. Сначала испытываем порог N = 1 полный оборот каждого колеса, затем N = 10. Накапливаем только сырые XYZ акселерометра без хеширования и без проверки на простоту. Гироскоп остаётся диагностическим. На каждом колесе шесть агентов.</li><li>Готовность колеса означает, что все шесть агентов подтвердили полный непрерывный диапазон новых оборотов, включая закрытие всех окон. Когда обе стороны накопили минимум N, фиксируем для каждого колеса свой диапазон всех готовых оборотов на момент отсечки. Допустимы 11 и 10. Неполный оборот и всё поступившее после отсечки остаются в очереди следующей группы. При пропуске окна не подменяем его следующим.</li><li>Все 12 подтверждают номер группы и свои диапазоны. Назначаем единое будущее время начала вычисления по синхронизированным часам. Каждый агент проверяет все свои сырые XYZ из зафиксированного диапазона один раз. Записываем фактические старты, финиши, разброс и погрешность часов. Поздний старт или отсутствие подтверждения отмечаем как сбой синхронизации.</li><li>После завершения вычислений всеми 12 внутри каждого колеса формируем одну таблицу за всю группу. Обмен результатами ограничен своим колесом. Ключ таблицы включает запуск, группу, колесо и диапазон оборотов. Ноль находок допустим при полном числе проверок. После сверки таблиц внутри обеих шестёрок назначаем второй общий момент для начала двух залпов. Все шесть агентов каждого колеса переизлучают только свою таблицу. Измеряем фактический разброс первых передач и коллизии. Повтор передачи использует тот же идентификатор без повторного вычисления. Закрываем таблицы после подтверждений 6 из 6 на каждой стороне или явно зарегистрированного отказа. Результаты в следующую группу не переносим.</li><li>Сбор непрерывен во всех фазах. Зафиксированные массивы защищены от перезаписи. Проверяем запас памяти под очередь, включая дополнительные обороты и задержки радио. При таймауте или переполнении регистрируем отказ. В конце отдельно учитываем необработанный остаток очереди. Приёмка на колёсах включает минимум 10 минут под нагрузкой с радио для каждого режима. Сверяем окна, проверки XYZ, глубину очереди и подтверждения по каждому колесу.</li></ol>
+<p><a href="https://github.com/bridge42worlds/wheel2/blob/main/tools/phase3_groups.py">Модель группировки</a> проверяет учёт оборотов при разных скоростях. Это проект протокола. Стендовая прошивка №24 пока измеряет только сбор данных.</p>
+<h2 id="первый-стендовый-тест-24">Первый стендовый тест №24<a class="anc" href="#первый-стендовый-тест-24">#</a></h2>
+<p><a href="https://github.com/bridge42worlds/wheel2/blob/main/firmware/mpu24/mpu24.ino">Прошивка</a> только для XIAO ESP32-S3, USB CDC, без Wi-Fi. <a href="https://github.com/bridge42worlds/wheel2/blob/main/docs/MPU6050-2.png">Два модуля</a> на GPIO5/6, затем <a href="https://github.com/bridge42worlds/wheel2/blob/main/docs/MPU6050-4.png">четыре</a> с добавлением GPIO7/8. Адреса 0x68 и 0x69 на каждой шине. Перед монтажом обесточить. Порт 115200, команды 2 или 4 запускают минутный тест, s останавливает. Для сохранения отчёта запустить python tools/mpu24_run.py COMx 2 и затем с новой конфигурацией 4.</p>
+<p>Обе шины 400 кГц. Обслуживание последовательное, примерно каждые 5 мс. У каждого датчика отдельный FIFO только XYZ, 6 байт на кадр. Цель 1000 кадров/с на модуль, суммарно 6000 или 12000 чисел/с. Перед подключением дополнительной пары обесточить плату. Менять число датчиков можно без перепрошивки.</p>
+<h3 id="mpu24-v2">MPU24-v2<a class="anc" href="#mpu24-v2">#</a></h3>
+<ol><li>Для двух, затем четырёх модулей выполнить минутный прогон без передачи сырых данных с ключом <code>--counters</code>. Повторить без ключа для сравнения под нагрузкой USB. Скрипт сверяет версию платы, индексы блоков каждого потока, последние XYZ и числа кадров с отчётами агента. Перед финальным отчётом запись в FIFO отключается, буфер дочитывается до нуля. При ошибке I²C, переполнении или незавершённой передаче результат не засчитывается.</li><li>В <code>logs/mpu24_*</code> сохраняются status.csv, summary.json и, в режиме передачи XYZ, M1.xyz … M4.xyz. Запись — три знаковых 16-битных слова в порядке X, Y, Z старшим байтом вперёд, без заголовка. Суммарная мощность в summary.json равна сумме индивидуальных скоростей. Отклонение частоты более 2 % от цели и неизменный сигнал отмечаются для проверки. Это диагностические предупреждения.</li><li>У каждого модуля регистрируем реальный интервал сбора, кадры, максимум наблюдаемого заполнения FIFO из 1024 байт, максимальную задержку опроса и ошибки. Независимого аппаратного счётчика произведённых кадров у стенда нет. Можно подтвердить согласованность выгруженных данных и отсутствие обнаруженных ошибок. Пропуски физических окон на колесе потребуют отдельной сверки.</li></ol>
+<p>Стенд использует отдельную USB-прошивку, без радиопротокола и привязки к углу. <a href="https://github.com/bridge42worlds/wheel2/blob/main/tools/test_mpu24.py">Автотест</a> запускает этот же скетч на моделях двух шин и сверяет все байты. Для теста в Windows собрать tools/mpu24_host/test.cpp как C++17 с каталогом заголовков tools/mpu24_host в build/mpu24_host.exe.</p>
+  </main>
+</div>
+<footer>Страница собрана из docs/phase3_cycles.md командой tools/build_docs.py — правьте markdown. Ссылки на установку и живую схему
+работают, когда документация открыта с сервера (http://&lt;сервер&gt;:8090/docs/).</footer>
+</body>
+</html>

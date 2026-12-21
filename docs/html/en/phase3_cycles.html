@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Phase 3 · Turn settings and bench checks · Wheel-2</title>
+<style>
+:root { --bg:#f6f5f2; --card:#ffffff; --ink:#1d2228; --mut:#6b7380; --line:#ddd9d0; --soft:#efece6; --on:#0072B2;
+        --warn:#E69F00; --ok:#009E73; --code:#f1eee8; --sb:#D55E00; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --bg:#15181c; --card:#1e2228; --ink:#e8eaed; --mut:#9aa1ab; --line:#353b44; --soft:#262b33;
+          --on:#56B4E9; --code:#262b33; --sb:#ff8a4c; color-scheme:dark; }
+}
+:root[data-theme="dark"] { --bg:#15181c; --card:#1e2228; --ink:#e8eaed; --mut:#9aa1ab; --line:#353b44; --soft:#262b33;
+          --on:#56B4E9; --code:#262b33; --sb:#ff8a4c; color-scheme:dark; }
+* { box-sizing:border-box; }
+body { margin:0; font:15px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--ink); }
+a { color:var(--on); }
+header { padding:10px 18px; display:flex; gap:16px; align-items:baseline; flex-wrap:wrap; border-bottom:1px solid var(--line);
+         background:var(--card); position:sticky; top:env(safe-area-inset-top, 0px); z-index:2; }
+header .brand { font-weight:700; font-size:16px; text-decoration:none; color:var(--ink); }
+header nav { display:flex; gap:14px; flex-wrap:wrap; font-size:13px; }
+.layout { display:grid; grid-template-columns:250px minmax(0, 1fr); gap:24px; max-width:1240px; margin:0 auto; padding:18px; }
+aside { position:sticky; top:62px; align-self:start; max-height:calc(100vh - 80px); overflow:auto; font-size:13px; }
+aside h4 { margin:0 0 6px; font-size:12px; text-transform:uppercase; letter-spacing:.04em; color:var(--mut); }
+aside ul { list-style:none; margin:0 0 16px; padding:0; }
+aside li { margin:2px 0; }
+aside a { text-decoration:none; display:block; padding:3px 8px; border-radius:6px; }
+aside a.cur { background:var(--soft); color:var(--ink); font-weight:650; }
+aside .toc a { padding:2px 8px; color:var(--mut); }
+aside .toc .l3 a { padding-left:20px; }
+main.doc { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:22px 30px 30px; min-width:0; }
+main.doc h1 { font-size:26px; line-height:1.25; margin:0 0 14px; }
+main.doc h2 { font-size:20px; margin:30px 0 10px; padding-top:10px; border-top:1px solid var(--soft); }
+main.doc h3 { font-size:16.5px; margin:22px 0 8px; }
+main.doc h4 { font-size:15px; margin:18px 0 6px; }
+main.doc h2 a.anc, main.doc h3 a.anc { opacity:0; margin-left:6px; text-decoration:none; color:var(--mut); }
+main.doc h2:hover a.anc, main.doc h3:hover a.anc { opacity:1; }
+code { font:13px/1.4 ui-monospace, Consolas, monospace; background:var(--code); padding:1px 5px; border-radius:4px; }
+pre { background:var(--code); padding:12px 14px; border-radius:8px; overflow:auto; }
+pre code { padding:0; background:none; font-size:12.5px; }
+.tw { overflow-x:auto; margin:10px 0 14px; }
+table { border-collapse:collapse; font-size:13.5px; min-width:60%; }
+th, td { border:1px solid var(--line); padding:5px 9px; vertical-align:top; text-align:left; }
+th { background:var(--soft); font-weight:650; }
+td.r, th.r { text-align:right; } td.c, th.c { text-align:center; }
+hr { border:0; border-top:1px solid var(--line); margin:24px 0; }
+figure { margin:16px 0 22px; }
+figure img { display:block; max-width:100%; height:auto; background:#fff; border:1px solid var(--line); border-radius:8px; }
+figcaption { color:var(--mut); font-size:13px; margin-top:6px; }
+.flowbox { margin:12px 0 18px; }
+.flowbox iframe { width:100%; height:min(82vh, 860px); border:1px solid var(--line); border-radius:8px; background:var(--bg); display:block; }
+.flowbox .small { font-size:13px; color:var(--mut); margin-top:4px; }
+li { margin:3px 0; }
+.live { display:inline-flex; gap:6px; align-items:center; padding:6px 12px; border:1px solid var(--on); border-radius:8px;
+        text-decoration:none; font-size:14px; margin:0 0 12px; }
+.preamble { display:flex; flex-direction:column; gap:4px; margin:14px 0 18px; padding:12px 16px; border:1px solid var(--line);
+             border-left:4px solid var(--on); border-radius:8px; background:var(--soft); color:var(--ink); text-decoration:none; }
+.preamble b { color:var(--on); }
+.preamble q { font-style:italic; quotes:"«" "»"; }
+.preamble span { font-size:13px; color:var(--mut); }
+.cards { display:grid; grid-template-columns:repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap:12px; margin:14px 0; }
+.card { border:1px solid var(--line); border-radius:10px; padding:12px 14px; background:var(--card); }
+.card h3 { margin:0 0 6px; font-size:16px; }
+.card p { margin:0; color:var(--mut); font-size:13.5px; }
+.mut { color:var(--mut); }
+footer { max-width:1240px; margin:0 auto; padding:0 18px 24px; font-size:12px; color:var(--mut); }
+svg text { font-family:system-ui, -apple-system, "Segoe UI", sans-serif; fill:var(--ink); }
+svg .m { fill:var(--mut); } svg .ta { fill:var(--on); } svg .sa { stroke:var(--on); } svg .tb { fill:var(--sb); } svg .sb { stroke:var(--sb); }
+@media (max-width:880px) {
+  .layout { grid-template-columns:1fr; padding:10px; gap:10px; }
+  aside { position:static; max-height:none; }
+  aside ul { display:flex; flex-wrap:wrap; gap:4px; margin-bottom:4px; }
+  aside a { border:1px solid var(--line); }
+  aside .toc, aside h4 + ul.toc, aside h4:nth-of-type(2) { display:none; }
+  main.doc { padding:16px; }
+}
+@media print { header, aside { display:none; } .layout { display:block; } main.doc { border:0; } }
+</style>
+</head>
+<body>
+<header>
+  <a class="brand" href="index.html">Wheel-2 · documentation</a>
+  <nav><a href="/" target="plan">▦ Installation</a><a href="/flow" target="flow">↻ How it works</a><a href="preamble.html">✦ Preamble</a><a href="../phase3_cycles.html" hreflang="ru" title="Русская версия"><b>RU</b></a></nav>
+</header>
+<div class="layout">
+  <aside>
+    <h4>Documents</h4>
+    <ul><li><a href="index.html">Overview</a></li><li><a href="preamble.html">Preamble</a></li><li><a href="handover.html">A note to the next experimenter</a></li><li><a href="phase3_cycles.html" class=cur>Turn settings</a></li><li><a href="phase3.html">Phase 3</a></li><li><a href="safety.html">Safety</a></li><li><a href="pair.html">A pair of wheels on the old rig</a></li><li><a href="p3cal.html">Calibrating the window sensors</a></li><li><a href="how_it_works.html">How everything works</a></li><li><a href="modes.html">Modes</a></li><li><a href="wiring.html">Wiring diagrams</a></li><li><a href="coil_test.html">Coil endurance test</a></li><li><a href="check_2026-11-03.html">First full check</a></li><li><a href="../toroid_field.html">Toroid field — calculator · RU</a></li><li><a href="spec.html">Bill of materials</a></li><li><a href="sensors.html">Sensors, phone, motors and coils</a></li><li><a href="static_watch.html">Static sensors: baseline and watching</a></li><li><a href="program.html">Experiment and program</a></li><li><a href="group_protocol.html">Group mode</a></li><li><a href="scatter.html">Absorption</a></li><li><a href="randomness.html">Where the randomness comes from</a></li><li><a href="thermal.html">Agent temperature</a></li></ul>
+
+    <h4>On this page</h4><ul class="toc"><li class="l2"><a href="#current-builds">Current builds</a></li><li class="l2"><a href="#agent-24">Agent 24</a></li><li class="l2"><a href="#local-angular-windows">Local angular windows</a></li><li class="l2"><a href="#windows-monitor">Windows monitor</a></li></ul>
+  </aside>
+  <main class="doc">
+
+<h1>Phase 3 · Turn settings and bench checks</h1>
+<h2 id="current-builds">Current builds<a class="anc" href="#current-builds">#</a></h2>
+<p>The two firmware targets serve different purposes. Both compile for XIAO ESP32-S3. Simulated data verified grouping and USB transfer. Loss-free throughput on hardware remains unmeasured.</p>
+<div class="tw"><table><thead><tr><th>Build</th><th>Hardware</th><th>Scope</th></tr></thead><tbody>
+<tr><td>MPU24-v2</td><td>Agent 24 with two or four MPU-6050 boards</td><td>Continuous USB throughput, no Wi-Fi or angular gating</td></tr>
+<tr><td>turns3-v1</td><td>One ICM-42688 per agent with PSRAM</td><td>Local turn grouping and raw acceleration checks</td></tr>
+</tbody></table></div>
+<h2 id="agent-24">Agent 24<a class="anc" href="#agent-24">#</a></h2>
+<p>Start with GPIO5/6 for SDA/SCL. Add GPIO7/8 with power disconnected. Each bus uses addresses 0x68 and 0x69. Run <code>python tools/mpu24_run.py COMx 2 --counters</code> with the actual port, then repeat without <code>--counters</code> to capture raw XYZ. Repeat both tests with 4 in place of 2. Each run lasts one minute. Check the FIFO peak, polling gaps, I²C errors, overflow and frame indices in the run directory under logs. Each .xyz record contains three signed big-endian 16-bit values. The nominal targets of 6,000 and 12,000 values/s are estimates.</p>
+<h2 id="local-angular-windows">Local angular windows<a class="anc" href="#local-angular-windows">#</a></h2>
+<p>In /old#turns3 select a turns3-v1 agent. The defaults are 100 turns per experiment, one turn per computation, a full window of 21.6° centered at the top and 1,000 Hz. The last partial group is processed separately. Finishing the count does not stop the motors. Use the <a href="../phase3_cycles.html">Russian specification</a> for build flags and diagnostics.</p>
+<p>The proposed full experiment collects raw XYZ continuously, first with a one-turn threshold and then ten. Both wheels must reach the threshold. A faster wheel may contribute an extra complete turn. All 12 agents start computation together. Each six-agent group builds its own table and both groups begin transmission together. This protocol still requires implementation and tests on the rig.</p>
+<h2 id="windows-monitor">Windows monitor<a class="anc" href="#windows-monitor">#</a></h2>
+<p>Start with <code>tools\monitor.cmd</code>. Use <code>python tools/monitor_service.py restart</code> from the repository root for a supervised idle restart. A direct launch of server/monitor.py does not provide this function. Check physical conditions and live telemetry first. Confirm that /api/control includes rb, rr, wa and ohz under default. No board firmware is installed by restarting the server.</p>
+  </main>
+</div>
+<footer>This page is built from docs/en/phase3_cycles.md by tools/build_docs.py — edit the markdown. English translation; the Russian original is the source of truth. Links to the installation and the live diagram work when the documentation is opened from the server (http://&lt;server&gt;:8090/docs/en/).</footer>
+</body>
+</html>

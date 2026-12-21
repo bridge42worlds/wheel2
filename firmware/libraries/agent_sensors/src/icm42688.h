@@ -43,6 +43,17 @@ class Icm42688 {
   bool fifo_read(int16_t (*a)[3], int8_t* t, int max, int& n);
   // FIFO_CONFIG, FIFO_CONFIG1, ACCEL_CONFIG1 — как записано.
   void readback_fifo(uint8_t out[3]);
+  // 17.12.2026: высокое разрешение — FIFO пакетами 4 (20 байт: заголовок, ускорение и вращение по 20 бит, температура,
+  // метка времени, младшие 4 бита осей). Датчик даёт так ускорение 18 бит, вращение 19 бит (DS-000347, 6.1); как они
+  // лежат в 20-битном слове, видно по самим данным — младшие биты, ни разу не бывшие единицей (p3: hr в телеметрии).
+  // Показания регистров (read) от этого не меняются — оборот и окна считаются по ним, как раньше.
+  bool fifo_hires_begin();
+  // Забрать из FIFO всё, вернуть последний целый пакет: ax ay az gx gy gz — 20-битные слова со знаком. npk — пакетов
+  // было в FIFO. false — пакета нет, ошибка шины или пакет недействителен (−524288).
+  // Drain one FIFO snapshot, oldest first. A discontinuity invalidates the batch.
+  bool fifo_batch(int32_t (*rows)[6], int capacity, int& count);
+  bool fifo_hires_latest(int32_t v[6], int& npk);
+  uint32_t hires_flush() const { return hflush_; }   // сколько раз FIFO копился дольше 30 мс — сброшен
   uint32_t fifo_overflows() const { return ovf_; }
 
   uint8_t  addr() const { return addr_; }
@@ -57,5 +68,5 @@ class Icm42688 {
   TwoWire* w_ = nullptr;
   uint8_t  addr_ = 0, who_ = 0;
   float    a_lsb_ = 2048.0f, g_lsb_ = 16.4f;
-  uint32_t err_ = 0, ovf_ = 0;
+  uint32_t err_ = 0, ovf_ = 0, hflush_ = 0;
 };

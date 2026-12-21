@@ -274,6 +274,20 @@ dialog#helpDlg .kv2 { display:grid; grid-template-columns:auto 1fr; gap:4px 10px
             <span class="small">окно <input type="number" id="win" min="5" max="120" step="1" value="30" style="width:60px">°
             сдвиг <input type="number" id="wo" min="-60" max="60" step="1" value="0" style="width:60px">°</span>
             <span class="mut small">только «каждый сам», 256 бит</span></label>
+          <fieldset style="border:1px solid #77889966;border-radius:8px;padding:12px;margin:8px 0">
+            <legend id="turns3">Фаза 3 · Сбор по оборотам</legend>
+            <div id="turnVersion" class="small"></div>
+            <label><input type="checkbox" id="byTurns" disabled> Сырые XYZ по оборотам · turns3-v1</label>
+            <div class="small mut">Один ICM-42688 на агенте. Локальная проверка без залпа. Центр задаётся сдвигом выше.</div>
+            <div style="display:flex;gap:12px;flex-wrap:wrap;margin:8px 0">
+              <label>Оборотов за опыт <input id="rr" type="number" min="1" max="1000000" step="1" value="100" style="width:90px"></label>
+              <label>До расчёта <input id="rb" type="number" min="1" max="200" step="1" value="1" style="width:65px"></label>
+              <label>Полная ширина <input id="wa" type="number" min="0.1" max="360" step="0.1" value="21.6" style="width:80px">°</label>
+              <label>Частота <select id="ohz"><option>200</option><option>500</option><option selected>1000</option></select> Гц</label>
+            </div>
+            <div id="turnHint" class="small"></div>
+            <div id="turnStatus" class="small" style="white-space:pre-line"></div>
+          </fieldset>
           <label><input type="checkbox" id="fm"> читать датчик напрямую, без его буфера</label>
           <label><input type="checkbox" id="vl"> залп: накачка в тишине, потом все разом, сервер после баланса
             <span class="mut small">ведущий времени — агент моторов среди выбранных</span></label>
@@ -873,6 +887,26 @@ function applyPresetToForm(key) {
   showNbList();
 }
 
+function turnPreview() {
+  const on=$("byTurns").checked;
+  for (const id of ["rr","rb","wa","ohz"]) $(id).disabled=!on;
+  for (const id of ["win","fm","vl","vn","vj","vr","vs","vc"]) $(id).disabled=on;
+  const w=+$("wa").value, n=+$("rb").value, r=+$("rr").value;
+  $("turnHint").textContent=!on ? "" :
+    ["rr","rb","wa","wo"].some(k=>!$(k).value || !$(k).validity.valid) ? "Проверьте диапазон и шаг полей." :
+    (w*n*+$("ohz").value>360*90000 ? "Не хватит буфера XYZ. " : "") +
+    (w/3.6).toFixed(2)+"% оборота · при 72 об/мин "+(w*60000/72/360).toFixed(2)+" мс · групп "+Math.ceil(r/n)+
+    (r%n ? " · в последней "+(r%n)+" об." : "");
+}
+for(const key of ["byTurns","rr","rb","wa","wo","ohz"]) $(key).addEventListener("input",turnPreview);
+$("byTurns").addEventListener("change",()=>{
+  if($("byTurns").checked) {
+    $("p3").checked=true; $("vl").checked=$("dc").checked=$("fm").checked=false;
+    $("bits").value="256"; $("mode").value="0"; $("tl").value="0";
+  }
+  turnPreview();
+});
+turnPreview();
 function formCfg() {
   let src = 0;
   document.querySelectorAll("#srcBoxes input").forEach(e => { if (e.checked) src |= +e.dataset.bit; });
@@ -885,6 +919,9 @@ function formCfg() {
            tl: +$("tl").value, tq: +$("tq").value || 0, rmm: +$("rmm").value || 450, afs: +$("afs").value,
            pl: $("pl").checked ? 1 : 0, dc: $("dc").checked ? 1 : 0,
            gv: +$("gv").value, rk: +$("rk").value, pw: +$("pw").value, raw: +$("raw").value,
+           ...($("byTurns").checked ? {rb:+$("rb").value || -1,
+             rr:+$("rr").value, wa:$("wa").validity.valid ? Math.round(10*+$("wa").value) : -1,
+             ohz:+$("ohz").value} : {rb:0}),
            p3: $("p3").checked ? 1 : 0, win: +$("win").value || 30, wo: +$("wo").value || 0, fm: $("fm").checked ? 1 : 0,
            vl: $("vl").checked ? 1 : 0, vn: +$("vn").value || 5, vj: +$("vj").value || 0, vr: +$("vr").value || 1,
            vs: +$("vs").value || 80, vc: +$("vc").value, gw: $("gw").checked ? 1 : 0, gt: +$("gt").value || 20,
@@ -896,6 +933,11 @@ function renderP3(d) {
   const box = $("p3Status");
   if (!box || !d || !d.agents) return;
   const now = Date.now() / 1000;
+  $("turnStatus").textContent=d.agents.filter(a=>a.p3?.turns && now-a.p3.t<15).map(a=>{
+    const z=a.p3.turns;
+    return `№${a.id} · ${z.done}/${z.rr} об. · группа ${z.rb} · ${z.wa/10}° · ${z.ohz} Гц · групп ${z.groups} · в буфере ${z.pendingXYZ} чисел · проверено ${z.checked} · простых ${z.hits}`+
+      (z.error ? " · ошибка "+z.error : z.done===z.rr ? " · завершено" : "");
+  }).join("\n");
   const lead = d.agents.find(a => a.vp && now - a.vp.t < 60);
   const via = d.agents.filter(a => a.gwt && now - a.gwt.t < 30 && (a.gwt.flags & 1));
   if (!lead && !via.length) { box.textContent = ""; return; }
@@ -924,7 +966,9 @@ function setForm(c) {
   $("tl").value = c.tl ?? 0; $("tq").value = c.tq ?? 0; $("rmm").value = c.rmm ?? 450; $("afs").value = c.afs ?? 2;
   $("pl").checked = !!c.pl; $("dc").checked = !!c.dc;
   $("gv").value = c.gv ?? 0; $("rk").value = c.rk ?? 1; $("pw").value = c.pw ?? 0; $("raw").value = c.raw ?? 0;
-  $("p3").checked = !!c.p3; $("win").value = c.win ?? 30; $("wo").value = c.wo ?? 0; $("fm").checked = !!c.fm;
+  $("byTurns").checked=!!c.rb; $("rb").value=c.rb||1; $("rr").value=c.rr??100;
+  $("wa").value=(c.wa??216)/10; $("ohz").value=c.ohz??1000;
+  $("p3").checked = !!c.p3; $("win").value = c.win ?? 30; $("wo").value = c.wo ?? 0; turnPreview(); $("fm").checked = !!c.fm;
   $("vl").checked = !!c.vl; $("vn").value = c.vn ?? 5; $("vj").value = c.vj ?? 40; $("vr").value = c.vr ?? 1;
   $("vs").value = c.vs ?? 80; $("vc").value = c.vc ?? 0; $("gw").checked = !!c.gw; $("gt").value = c.gt ?? 20;
   $("ve").checked = !!c.ve;
@@ -1067,6 +1111,10 @@ function renderCtlStatus(d) {
 }
 
 async function sendCfg(targets, cfg, own, reset) {
+  if (cfg.rb && $("byTurns").disabled) {
+    $("ctlStatus").textContent="Сервер не поддерживает обороты. Настройки не отправлены.";
+    return;
+  }
   try {
     const r = await getJSON("/api/control", {
       method: "POST", headers: { "Content-Type": "application/json" },
@@ -1084,6 +1132,14 @@ async function sendCfg(targets, cfg, own, reset) {
 }
 
 $("apply").onclick = () => {
+  if ($("byTurns").checked) {
+    for (const id of ["rr","rb","wa","wo"]) {
+      if (!$(id).value || !$(id).reportValidity()) {
+        $("ctlStatus").textContent="Проверьте параметры опыта и шаг значений.";
+        return;
+      }
+    }
+  }
   const t = $("target").value;
   sendCfg(t === "all" ? "all" : [t], formCfg(), ownEdit);
 };
@@ -1948,6 +2004,9 @@ function render() {
   const d = last;
   if (!d) return;
   if (!opts) { opts = d.options; buildForm(opts); }
+  const supported = d.default?.wa !== undefined && d.default?.rb !== undefined;
+  $("byTurns").disabled=!supported;
+  $("turnVersion").textContent=supported ? "" : "Для настройки по оборотам перезапустите сервер и обновите страницу.";
   if (!selected || !d.agents.some(a => a.mac === selected))
     selected = (d.agents.find(a => d.gen[a.mac]) || d.agents[0] || {}).mac || null;
   renderTiles(d);

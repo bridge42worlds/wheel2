@@ -47,12 +47,19 @@ PAGES = [
      "Остов (Claude).", ""),
     ("handover", "Памятка экспериментатору", "Для того, кто продолжит: что мы ищем и почему локально против энтропии, три фазы, "
      "устройство репозитория, запуск, как вести опыт, управление из Claude, ловушки, третья фаза (цикл «лазер»), бюджет.", ""),
+    ("phase3_cycles", "Сбор по оборотам", "Настройки, ограничения, стенд №24 и перезапуск сервера.", ""),
     ("phase3", "Фаза 3", "Проект третьей версии: шина 3,3 В и блок «агент и два датчика», датчик ICM-20948, окна "
      "невесомости по датчикам, буфер датчика, показание целиком в число, цикл «лазер» — накачка в тишине, общий залп, "
      "баланс таблиц, общее время от агента моторов; что проверить на столе.", ""),
     ("safety", "Безопасность", "Новый физический опыт — сначала осторожность: что опасно наверняка (аккумуляторы, вращение, "
      "тепло, ток), заземление — неподвижные агенты считают вместе с колёсами (клапан), лестница включения, сторож "
      "безопасности, масштаб; без авторов не повторять.", ""),
+    ("pair", "Пара колёс на старой установке", "Опыт по предложению теоретиков до прихода новых датчиков: по датчику "
+     "ICM-42688 на колесе считают в окнах невесомости, общий залп настоящий или контрольный (случайно), свидетель между "
+     "колёсами, связь колёс, расстояние 15–45 см; план с хешем, правило вывода, чего опыт не может.", ""),
+    ("p3cal", "Калибровка датчиков окон", "Сдвиг нуля акселерометра уводит верх на ±3°: калибровка медленным вращением "
+     "(окружность тяжести на 2–3 скоростях, гироскоп не нужен), поправка на агенте; проверка GY-521 рядом с ICM-42688 "
+     "на старой установке — порядок, нормы, инструменты.", ""),
     ("how_it_works", "Как всё работает", "Установка целиком: колёса, катушки, статика, телефон, моторы, сервер; агент, шум, поиск "
      "простого, групповой режим, поглощение, температура и сторожа; основной экран — схема установки; эксперимент, программа, "
      "результаты; параметры, данные, "
@@ -99,6 +106,7 @@ PAGES_EN = {
     "handover": ("A note to the next experimenter", "For whoever continues: what we are looking for and why locally against "
                  "entropy, three phases, the repository layout, start-up, how to run an experiment, control from Claude, "
                  "traps, the third phase (the \"laser\" cycle), budget."),
+    "phase3_cycles": ("Turn settings", "Local capture, bench tests and monitor restarts."),
     "phase3": ("Phase 3", "The design of the third version: a 3.3 V bus and the block \"an agent and two sensors\", the "
                "ICM-20948 sensor, per-sensor weightlessness windows, the sensor buffer, a whole reading into a number, the "
                "\"laser\" cycle — pumping in silence, a common volley, table balance, common time from the motor agent; "
@@ -106,6 +114,13 @@ PAGES_EN = {
     "safety": ("Safety", "A new physics experiment — caution first: what is certainly dangerous (batteries, rotation, heat, "
                "current), grounding — still agents compute together with the wheels (the valve), the start-up ladder, the "
                "safety guard, scale; don't repeat without the authors."),
+    "pair": ("A pair of wheels on the old rig", "The theorists' proposal, run before the new sensors arrive: one ICM-42688 "
+             "per wheel counts in weightlessness windows, a common volley is real or control (at random), a witness "
+             "between the wheels, coupling of the wheels, distance 15–45 cm; a hashed plan, the decision rule, what the "
+             "experiment cannot do."),
+    "p3cal": ("Calibrating the window sensors", "An accelerometer zero offset moves the top by ±3°: slow-rotation "
+              "calibration (the gravity circle at 2–3 speeds, no gyro needed), correction on the agent; testing the GY-521 "
+              "next to the ICM-42688 on the old rig — steps, norms, tools."),
     "how_it_works": ("How everything works", "The whole rig: wheels, coils, static sensors, phone, motors, server; the agent, "
                      "noise, the prime search, group mode, absorption, temperature and watchdogs; the main screen — the rig "
                      "diagram; experiment, program, results; parameters, data, firmware, tools."),
@@ -268,6 +283,10 @@ def link_target(url):
     path, _, frag = url.partition("#")
     parts = path.replace("\\", "/").split("/")
     name = parts[-1]
+    if name in {"protocol19e.md", "phase3_mount.md", "phase3_flow.pdf", "phase3_flow.png", "MPU6050-2.png", "MPU6050-4.png"}:
+        return "https://github.com/bridge42worlds/wheel2/blob/main/docs/" + name
+    if url.startswith(("../tools/", "../firmware/")):
+        return "https://github.com/bridge42worlds/wheel2/blob/main/" + url[3:]
     if name == "README.md":
         name = "index.html"
     elif name.endswith(".md"):
@@ -681,6 +700,7 @@ def build(quiet=False):
     n = 0
     for lang, out_dir in (("ru", OUT), ("en", os.path.join(OUT, "en"))):
         for fn, out in site_pages(lang).items():
+            out = re.sub(r"(?m)^[ \t]+$", "", out)
             target = os.path.join(out_dir, fn)
             if not os.path.exists(target) or open(target, encoding="utf-8").read() != out:
                 with open(target, "w", encoding="utf-8", newline="\n") as f:

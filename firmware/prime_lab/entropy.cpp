@@ -1,3 +1,5 @@
+#include <new>
+#include "esp_heap_caps.h"
 // 07.11: набор шума и слова регистра — горячий путь производителя кандидатов; -Os здесь жмёт скорость
 #pragma GCC optimize ("O3")
 #include "entropy.h"
@@ -182,7 +184,14 @@ struct SensRing {
   volatile bool     present = false;
   volatile uint16_t bpb256 = 256;                    // зачёт, 1/256 бита на байт запаса (entropy_sensor_format)
 };
-static SensRing     s_sr[2];                         // 0 — акселерометр, 1 — магнитометр
+// 0 — акселерометр, 1 — магнитометр. 16.12: во внешней памяти (PSRAM) — внутренняя нужна под стеки задач
+static SensRing*    s_sr = [] {
+  void* m = heap_caps_calloc(2, sizeof(SensRing), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  SensRing* p = (SensRing*)(m ? m : calloc(2, sizeof(SensRing)));
+  new (&p[0]) SensRing();
+  new (&p[1]) SensRing();
+  return p;
+}();
 static portMUX_TYPE s_sr_mux = portMUX_INITIALIZER_UNLOCKED;
 static const uint32_t SENS_BITS_PER_BYTE[2] = {1, 2};   // зачёт младших байт (без хеша): ICM — 1 бит на байт, MLX — 2
 static volatile bool s_hashed = true;                // шум через SHA-256 (raw 0) — записи датчиков целиком
@@ -290,7 +299,7 @@ void entropy_reset() {
   s_bc_lost = 0;
   portEXIT_CRITICAL(&s_bc_mux);
   portENTER_CRITICAL(&s_sr_mux);                     // показания датчиков прошлой настройки не брать, потери — с настройки
-  for (auto& q : s_sr) { q.r = q.w; q.lost = 0; }
+  for (int k = 0; k < 2; ++k) { s_sr[k].r = s_sr[k].w; s_sr[k].lost = 0; }
   portEXIT_CRITICAL(&s_sr_mux);
   memset(s_have_prev, 0, sizeof s_have_prev);
   memset(s_csi_prev, 0, sizeof s_csi_prev);

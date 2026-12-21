@@ -210,5 +210,7 @@ static const int HDR_LEN = 13;
 void vl_send(uint8_t type, uint8_t* frame, size_t len);
 bool started();                                // group::begin уже звали
 bool vl_tx_idle();                             // очередь отправки пуста и радио отчиталось (зовёт задача протокола)
+void vl_tx_counts(uint32_t& cb, uint32_t& fail);
+int  vl_tx_queued();                            // кадров в очереди отправки (накопление: держать немного)  // отчётов радио всего и из них «не ушёл» (по попаданиям: излучил ли)
 
 }  // namespace group

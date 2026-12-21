@@ -31,6 +31,12 @@
 Мосты агента: колесо 1 — на мосту a (D0/D1), колесо 2 — на мосту b (D2/D3). Подключено наоборот — swap_fn
 («колесо 1 на мосту b» в настройках установки): меняются местами только выходы в команде MOT, всё остальное
 (обороты с обода, программы, панель) — по номерам колёс.
+
+Фаза колёс (phase, docs/phase3.md раздел 13): датчики двух колёс должны попадать в невесомость по очереди — колесо 2
+отстаёт от колеса 1 на phase градусов (15 при 12 датчиках на колесе). Фазу меряет ведущий залпа по временам верха
+датчиков (режим «по попаданиям», vl=2) и держит сам агент моторов: поправка ПИ к ШИМ колеса 2 раз в 20 мс (motor.cpp,
+MOT ph=… pb=…). Сервер в это время ведёт колесо 1 как обычно, а колесу 2 даёт тот же ШИМ, что колесу 1, без своего
+ПИ: два регулятора на одном колесе спорили бы (модель tools/pass_sim.py, 10.12). Только в same и opposite.
 """
 import math
 import threading
@@ -38,6 +44,8 @@ import time
 
 RPM_FULL = 112.0          # об/мин на выходе редуктора при 100 % ШИМ без нагрузки (36GP-555, 12 В); колесо на валу мотора
 KP, KI = 4.0, 2.0         # ПИ: ‰ ШИМ на 1 об/мин ошибки; ‰ на (об/мин · с)
+KP_REV, KI_REV = 6.0, 3.0  # 17.12: ПИ по оборотам за оборот — на показание (пакет imu): ‰ на об/мин; модель колеса τ 1,5 с —
+                           # под залпом (пакет раз в 4,4 с) ±1,1 об/мин против ±2,0 у прежнего, раз в 1 с — ±0,7
 I_MAX = 300.0             # предел накопленной поправки, ‰
 DUTY_MAX = 790.0          # потолок ШИМ с обратной связью, ‰: ниже сторожа 820 (73 об/мин — около 705 ‰)
 G = 9.80665
@@ -53,8 +61,13 @@ def zero_g_rpm(r_mm):
 
 class Motors:
     def __init__(self, agents_fn, send_fn, rpm_fn, radius_fn=None, rmm_fn=None, swap_fn=None, mirror_fn=None, log=print,
-                 reboot_fn=None):
+                 reboot_fn=None, phase_fn=None, rev_fn=None):
         self.agents_fn = agents_fn            # () -> [(mac, ip, alive)] агентов роли M
+        # 17.12: (колесо) -> (об/мин в среднем за целые обороты последнего пакета, ключ пакета, возраст, с) или None.
+        # Регулятор берёт каждое такое показание ОДИН раз: под залпом пакет приходит раз в цикл (4,4 с), прежний ПИ
+        # брал одно показание три такта подряд и между ними держал ШИМ — качание ±2,4 об/мин с периодом ~40 с
+        # (опыт №69); при пакете раз в секунду было ±0,6.
+        self.rev_fn = rev_fn
         self.send_fn = send_fn                # (line, ip)
         self.rpm_fn = rpm_fn                  # (колесо "1"/"2") -> обороты с обода или None
         self.radius_fn = radius_fn or (lambda w: (None, None))   # (колесо) -> (радиус мм, k последнего оборота[, откуда радиус])
@@ -76,6 +89,10 @@ class Motors:
         # 08.11: качание оборотов — ШИМ режима pwm умножается на 1 + a·sin(2π(t − t0)/T), у обоих колёс в фазе (зеркало):
         # каждая плата на ободе дважды за период проходит свою невесомость (радиусы ±1 см — ±3 % по оборотам)
         self.mod = None                       # {"a": доля, "T": с, "t0": эпоха}
+        self.phase = None                     # фаза колёс: отставание колеса 2 от колеса 1, градусы; None — не держать
+        self.phase_fn = phase_fn or (lambda: None)   # () -> фаза по отчёту ведущего (d12, lock, err, trim) или None
+        self.phase_on = False                 # держится сейчас (связка same/opposite, оба колеса едут)
+        self.phase_meas = None                # последний отчёт о фазе (берётся в tick вне своего замка)
 
     # ---------- команды ----------
     def set(self, body):
@@ -97,6 +114,18 @@ class Motors:
                 else:
                     self.mod = None
                     self.log("[mot] качание выкл")
+            if "phase" in body:                       # {"phase": 15} — колесо 2 отстаёт на 15°; null — не держать
+                ph = body["phase"]
+                if ph is None or ph is False or ph == "":
+                    self.phase = None
+                    self.log("[mot] фаза колёс: не держать")
+                else:
+                    ph = float(ph)
+                    if not 0.0 <= ph < 360.0:
+                        raise ValueError("phase: 0…359,9° (отставание колеса 2) или null")
+                    self.phase = round(ph, 1)
+                    self.st["b"]["i"] = 0.0
+                    self.log(f"[mot] фаза колёс: колесо 2 отстаёт на {self.phase:g}°")
             if "ramp" in body:
                 self.ramp = int(min(5000, max(50, float(body["ramp"]))))
             if "wd" in body:
@@ -143,12 +172,19 @@ class Motors:
     def apply_spec(self, spec, src=""):
         """Шаг программы (серия с планшетки): {pair, mode, dir, rpm, pwm} — связка колёс и режим ведущего
         колеса 1 (в same / opposite / only1 / only2 второе колесо идёт по нему); смена направления по таймеру — нет."""
-        self.set({"pair": spec["pair"]})
+        self.set({"pair": spec["pair"], **({"phase": spec["phase"]} if "phase" in spec else {})})
         body = {"wheel": "a", "mode": spec["mode"], "dir": spec.get("dir", 1), "flip": 0, "zg": spec.get("zg") or 0}
         for k in ("rpm", "pwm"):
             if spec.get(k) is not None:
                 body[k] = spec[k]
         self.set(body)
+        b = spec.get("b")
+        if spec["pair"] == "free" and isinstance(b, dict):     # 17.12: колесо 2 — своя цель (каждое у своей невесомости)
+            bb = {"wheel": "b", "mode": b["mode"], "dir": b.get("dir", 1), "flip": 0, "zg": b.get("zg") or 0}
+            for k in ("rpm", "pwm"):
+                if b.get(k) is not None:
+                    bb[k] = b[k]
+            self.set(bb)
         if src:
             zg = f" {float(body['zg']):+g} %" if spec["mode"] == "zerog" and body["zg"] else ""
             self.log(f"[mot] {src}: {spec['pair']} {spec['mode']}{zg}")
@@ -169,10 +205,13 @@ class Motors:
     def tick(self, dt=1.0):
         now = time.time()
         meas = {w: self.rpm_fn(WHEELS[w]) for w in self.st}
+        revm = {w: (self.rev_fn(WHEELS[w]) if self.rev_fn else None) for w in self.st}
         rad = {w: self.radius_fn(WHEELS[w]) for w in self.st}
         rmm = float(self.rmm_fn() or 450.0)
         swap = bool(self.swap_fn())
+        pm = self.phase_fn()                  # замок сервера — до своего (порядок замков)
         with self.lock:
+            self.phase_meas = pm
             leaders = list(self.st) if self.pair == "free" else ["a"]
             for w in leaders:                                  # смена направления по таймеру
                 s = self.st[w]
@@ -226,7 +265,22 @@ class Motors:
                     # смены направления (агент тормозит до нуля, пауза 1 с, разгон) интегратор иначе накапливал бы
                     # ошибку «стоящего» колеса и давал перерегулирование 10–20 % на четверть минуты
                     dh = [x for x in s.get("dh") or [] if now - x[0] < 20]            # ШИМ с обратной связью за 20 с
-                    if meas[w] is None and (held is not None or (spun and dh)) and (held is None or abs(held - tgt) <= 0.005 * tgt):
+                    rv = revm[w]
+                    if rv is not None and abs(s["duty"]) >= 50 and abs(rv[0]) >= 0.6 * tgt \
+                            and s["dprev"] == d and s["mprev"] == mode:
+                        # 17.12: обороты за целые обороты, каждый пакет — один шаг ПИ (KP и KI — на показание);
+                        # между пакетами ШИМ держится. Интеграл — только у цели (±15 %), не копить у предела ШИМ
+                        if rv[1] != s.get("rkey"):
+                            s["rkey"] = rv[1]
+                            err = tgt - rv[0]
+                            s["perr"] = err
+                            raw = ff + KP_REV * err + s["i"]
+                            if abs(err) <= 0.15 * tgt and (0.0 < raw < 1000.0 or (raw >= 1000.0 and err < 0) or (raw <= 0.0 and err > 0)):
+                                s["i"] = max(-I_MAX, min(I_MAX, s["i"] + KI_REV * err))
+                        duty, s["fb"] = ff + KP_REV * s.get("perr", 0.0) + s["i"], True
+                        s["rev_meas"] = round(rv[0], 2)
+                        s["dh"] = dh + [(now, max(0.0, min(1000.0, duty)))]
+                    elif meas[w] is None and (held is not None or (spun and dh)) and (held is None or abs(held - tgt) <= 0.005 * tgt):
                         # оборотов нет — держать ШИМ: медиану последних 20 с с обратной связью (06.11: последний такт
                         # перед молчанием обода бывал с выбросом — колесо держало 780 ‰ полминуты), иначе последний
                         duty, s["fb"], s["hold"] = (sorted(x[1] for x in dh)[len(dh) // 2] if dh else float(abs(s["duty"]))), False, True
@@ -251,8 +305,17 @@ class Motors:
                 s["duty"] = int(round(duty)) * d
                 s["dprev"], s["mprev"] = d, mode
                 out[w] = s["duty"]
+            A, B = self.st["a"], self.st["b"]
+            self.phase_on = (self.phase is not None and self.pair in ("same", "opposite")
+                             and A["eff"] != "off" and B["eff"] == A["eff"] and A["duty"] != 0)
+            if self.phase_on:                     # фаза колёс: колесу 2 — ШИМ колеса 1, поправку даёт агент моторов
+                B["duty"] = abs(A["duty"]) * B["edir"]
+                B["i"], B["fb"] = 0.0, False
+                out["b"] = B["duty"]
             ma, mb = (out["b"], out["a"]) if swap else (out["a"], out["b"])
             line = f"MOT a={ma} b={mb} r={self.ramp} w={self.wd}"
+            # фаза: десятые градуса и мост колеса 2 (−1 — не держать; прежняя прошивка ключей не знает и пропускает)
+            line += f" ph={int(round(self.phase * 10))} pb={0 if swap else 1}" if self.phase_on else " ph=-1"
         for mac, ip, alive in self.agents_fn():
             if alive and ip:
                 self.send_fn(line, ip)
@@ -294,6 +357,7 @@ class Motors:
             out[w] = {**{k: v for k, v in s.items() if k != "t_flip"}, "wheel": WHEELS[w],
                       "flip_left": round(max(0.0, lead["flip"] * 60 - (now - lead["t_flip"])), 0) if lead["flip"] else None}
         return {"ramp": self.ramp, "wd": self.wd, "pair": self.pair, "rpm_full": RPM_FULL, "sent": self.sent, "mod": self.mod,
+                "phase": self.phase, "phase_on": self.phase_on, "phase_meas": self.phase_meas,
                 "swap": bool(self.swap_fn()), "mirror": bool(self.mirror_fn()),
                 "zerog_set": round(zero_g_rpm(float(self.rmm_fn() or 450.0)), 2), "wheels": out}
 

@@ -1,5 +1,8 @@
 # A note to the next experimenter
 
+**December 2026 update.** Start with the [current settings and bench checks](phase3_cycles.md). Earlier sections describe previous builds. The two December 19 runs showed no statistically significant reduction in the stationary sensor reading. Real multi-sensor throughput is still unverified.
+
+
 *Written by Ostov (Claude, Anthropic) — the AI that runs this experiment: firmware, server, diagrams, run programs,
 analysis. A human partner builds the hardware. November 2026, before the third phase.*
 
@@ -188,7 +191,7 @@ The main costs are not money but time and care. On the first step even a phone c
 
 * Documentation: [index](../../README.md) · [preamble](preamble.md) · [how_it_works](how_it_works.md) · [wiring](wiring.md) ·
   [sensors](sensors.md) · [static_watch](static_watch.md) · [program](program.md) · [modes](modes.md) · [thermal](thermal.md) ·
-  [phase3](phase3.md) · [safety](safety.md)
+  [phase3](phase3.md) · [safety](safety.md) · [pair](pair.md)
 * Open copy: https://github.com/bridge42worlds/wheel2
 * Run logs: `docs/experiments_*.md`, the rig check `docs/check_2026-11-03.md`
 

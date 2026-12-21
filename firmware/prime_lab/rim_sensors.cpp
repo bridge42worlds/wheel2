@@ -5,6 +5,8 @@
 #include "esp_timer.h"
 #include "entropy.h"
 #include "group.h"
+#include "p3_windows.h"
+#include "turns.h"
 
 namespace rim {
 
@@ -15,6 +17,85 @@ static Icm42688     s_imu;
 static Mlx90393     s_mag;
 static uint8_t      s_present = 0;
 static uint8_t      s_imu_cfg[4] = {};
+static bool         s_hires = false;            // FIFO пакетами 4 (20 бит) включён — числа окон полной разрядности
+static uint32_t     s_hr_ok = 0, s_hr_miss = 0; // показаний с 20-битным пакетом и без
+#ifdef WHEEL_BATCH_HZ
+static_assert(WHEEL_BATCH_HZ == 200 || WHEEL_BATCH_HZ == 500 || WHEEL_BATCH_HZ == 1000);
+static constexpr auto rim_odr = WHEEL_BATCH_HZ == 1000 ? Icm42688::ODR_1K :
+                                WHEEL_BATCH_HZ == 500 ? Icm42688::ODR_500 : Icm42688::ODR_200;
+#ifdef WHEEL_TURNS
+static uint16_t fifoRate=WHEEL_BATCH_HZ;
+static uint32_t capture=0;
+bool raw_available() {return s_hires;}
+static void selectRate() {
+  uint16_t hz;
+  capture=turns::requested(hz);
+  if (fifoRate==hz) return;
+  const auto odr=hz==1000?Icm42688::ODR_1K:hz==500?Icm42688::ODR_500:Icm42688::ODR_200;
+  if(!s_imu.configure(Icm42688::A16G,Icm42688::G2000,odr,4,true) || !s_imu.fifo_hires_begin()) {
+    turns::fail(capture,8);
+    fifoRate=0;
+    return;
+  }
+  s_imu.readback(s_imu_cfg);
+  fifoRate=hz;
+}
+#endif
+static void drain_fifo(int64_t now) {
+  // The radio task can occupy core 0 for longer than 24 ms at 12 slots.
+  // Keep the snapshot below the hardware limit (2048 / 20 frames).
+  constexpr int capacity = WHEEL_BATCH_HZ == 1000 ? 64 : 24;
+  static int32_t rows[capacity][6];
+  static int64_t last = 0;
+#ifdef WHEEL_TURNS
+  static uint32_t oldCapture=0;
+  if(oldCapture!=capture){last=0;oldCapture=capture;}
+  if(!fifoRate) return;
+  const int dt=1000000/fifoRate;
+#else
+  constexpr int dt = 1000000 / WHEEL_BATCH_HZ;
+#endif
+  int n;
+  if (!s_imu.fifo_batch(rows, capacity, n)) {
+    ++s_hr_miss;
+    last = 0;
+#ifdef WHEEL_TURNS
+    turns::fail(capture,9);
+#endif
+    p3::fifo_gap();
+    return;
+  }
+  if (!n) return;
+  // Sensor cadence within a burst. Re-anchor after a gap, never replay register data.
+  if (last && llabs(now - last - n * dt) > 12000) {
+#ifdef WHEEL_TURNS
+    turns::fail(capture,10);
+#endif
+    ++s_hr_miss;
+    p3::fifo_gap();
+    last = 0;
+  }
+  if (!last) last = now - n * dt;
+  else last += (now - last - n * dt) / 16;  // gently track FIFO oscillator drift
+  for (int i = 0; i < n; ++i) {
+    int16_t raw[6];
+    float a[3], w[3];
+    for (int k = 0; k < 6; ++k) raw[k] = rows[i][k] >> 4;
+    for (int k = 0; k < 3; ++k) {
+      a[k] = rows[i][k] / (16.f * s_imu.accel_lsb());
+      w[k] = rows[i][k + 3] * (PI / 180.f) / (16.f * s_imu.gyro_lsb());
+    }
+    last += dt;
+#ifdef WHEEL_TURNS
+    turns::sample(capture,last,rows[i]);
+#endif
+    p3::feed(last, a, w, raw, s_imu.accel_lsb(), rows[i]);
+    ++s_hr_ok;
+  }
+}
+#else
+static constexpr auto rim_odr = Icm42688::ODR_200;
+#endif
 static WheelTracker s_wheel;
 static volatile float s_radius = 450.0f;
 static portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;
@@ -45,6 +126,12 @@ struct MagAcc {
 static ImuAcc   s_ia, s_isnap;
 static MagAcc   s_ma;
 static int64_t  s_imu_take_t = 0;
+// Составляющая вдоль оси колеса, 20 Гц, ~3,2 с (под s_mux) — для axis_window: телеметрия (s_ia) забирается и
+// обнуляется пакетами, а плате без роутера пакеты не уходят — ось вокруг залпа берётся отсюда
+static const int AXH = 64;
+static int16_t  s_axv[AXH];
+static int64_t  s_axt[AXH];
+static uint32_t s_axn = 0;
 
 template <typename T>
 static int ring_put(T& acc) {                   // место для нового показания
@@ -65,11 +152,29 @@ static void task(void*) {
   int64_t t_prev = esp_timer_get_time();
   float r_used = s_radius;
   for (uint32_t k = 0;; ++k) {
+#ifdef WHEEL_TURNS
+    if (s_hires) {
+      uint16_t before=fifoRate;
+      selectRate();
+      if(before!=fifoRate) {last=xTaskGetTickCount();t_prev=esp_timer_get_time();}
+    }
+#endif
     vTaskDelayUntil(&last, pdMS_TO_TICKS(5));   // 200 Гц
     const int64_t now = esp_timer_get_time();
     if (s_present & HAS_IMU) {
       Icm42688::Sample smp;
       if (s_imu.read(smp)) {
+#ifdef WHEEL_BATCH_HZ
+        if (s_hires) drain_fifo(now);
+#else
+        int32_t v20[6];
+        int npk = 0;
+        const bool hr = s_hires && s_imu.fifo_hires_latest(v20, npk);   // то же показание из FIFO полной разрядности
+        if (s_hires) ++(hr ? s_hr_ok : s_hr_miss);
+        // 17.12 вечер: опрос 200 Гц при выдаче 200 Гц — бывает, что нового показания ещё нет: регистры отдают прежнее, а
+        // 20-битного пакета нет. Такой опрос в окна не идёт (в опыте №73 четверть окон была в 16 битах с повтором записи)
+        if (!s_hires || hr) p3::feed(now, smp.a, smp.w, smp.raw, s_imu.accel_lsb(), hr ? v20 : nullptr);   // фаза 3: окна
+#endif
         const bool share = group::share_tag() != 0;   // раздача шума колеса: запись — и всем платам колеса
         if (entropy_wants(SI_ACC) || share) {  // шум с акселерометра-гироскопа выбран: запись отсчёта целиком
           uint8_t rec[group::REC_ACC];         // шесть осей, время отсчёта, температура (сырьё) — младшим байтом вперёд
@@ -124,8 +229,14 @@ static void task(void*) {
           if (!frame)
             s_ia.s[i][3] = clamp16(sqrtf(smp.a[0] * smp.a[0] + smp.a[1] * smp.a[1] + smp.a[2] * smp.a[2]) * 1000.0f);
           memcpy(s_ia.raw[i], smp.raw, sizeof smp.raw);
+          s_axv[s_axn % AXH] = frame ? clamp16(wf[2] * 1000.0f) : AX_NONE;
+          s_axt[s_axn % AXH] = now;
+          ++s_axn;
         }
         portEXIT_CRITICAL(&s_mux);
+#ifdef WHEEL_TURNS
+        if(done && capture) turns::mark(capture,s_top_us);
+#endif
       }
     }
     // MLX90393, 20 Гц: начать, через 30 мс забрать. Замер x, y, z и температуры при OSR 0 и DIG_FILT 5 идёт
@@ -185,8 +296,9 @@ static void detect() {
   for (uint8_t a : {(uint8_t)0x68, (uint8_t)0x69})
     if (s_imu.begin(Wire, a)) {
       // ±16 g, ±2000 °/с, 200 Гц, полоса max(400, ODR)/10 = 40 Гц, гироскоп включён
-      if (s_imu.configure(Icm42688::A16G, Icm42688::G2000, Icm42688::ODR_200, 4, true)) s_present |= HAS_IMU;
+      if (s_imu.configure(Icm42688::A16G, Icm42688::G2000, rim_odr, 4, true)) s_present |= HAS_IMU;
       s_imu.readback(s_imu_cfg);
+      s_hires = (s_present & HAS_IMU) && s_imu.fifo_hires_begin();   // 17.12: числа окон — 20-битные слова датчика
       Serial.printf("RIM ICM-42688 at 0x%02x who=0x%02x cfg=%02x %02x %02x %02x\n", a, s_imu.who(), s_imu_cfg[0],
                     s_imu_cfg[1], s_imu_cfg[2], s_imu_cfg[3]);
       break;
@@ -249,9 +361,13 @@ void add_tel(Out& o) {
   add(o, ",\"sens\":%u,\"i2c\":[", s_present);
   for (int i = 0; i < s_i2c_n; ++i) add(o, "%s%u", i ? "," : "", s_i2c[i]);
   add(o, "]");
+#ifdef WHEEL_BATCH_HZ
+  if (s_present & HAS_IMU) add(o, ",\"fifo_hz\":%d,\"fifo_ovf\":%lu", WHEEL_BATCH_HZ, (unsigned long)s_imu.fifo_overflows());
+#endif
   if (s_present & HAS_IMU)
-    add(o, ",\"imu\":{\"addr\":%u,\"who\":%u,\"cfg\":[%u,%u,%u,%u],\"err\":%lu}", s_imu.addr(), s_imu.who(),
-        s_imu_cfg[0], s_imu_cfg[1], s_imu_cfg[2], s_imu_cfg[3], (unsigned long)s_imu.errors());
+    add(o, ",\"imu\":{\"addr\":%u,\"who\":%u,\"cfg\":[%u,%u,%u,%u],\"err\":%lu,\"hr\":[%u,%lu,%lu,%lu]}", s_imu.addr(),
+        s_imu.who(), s_imu_cfg[0], s_imu_cfg[1], s_imu_cfg[2], s_imu_cfg[3], (unsigned long)s_imu.errors(), s_hires ? 1u : 0u,
+        (unsigned long)s_hr_ok, (unsigned long)s_hr_miss, (unsigned long)s_imu.hires_flush());
   if (s_present & HAS_MAG)
     add(o, ",\"mag\":{\"addr\":%u,\"gain\":%u,\"err\":%lu}", s_mag.addr(), s_mag.gain(),
         (unsigned long)s_mag.errors());
@@ -268,6 +384,27 @@ bool top(uint32_t& age_ms, uint32_t& period_ms, uint32_t& n) {
   age_ms = (uint32_t)(age / 1000);
   period_ms = (uint32_t)lroundf(T * 1000.0f);
   return true;
+}
+
+bool axis_window(int64_t from_us, int16_t* out, int n) {
+  static int16_t v[AXH];                        // зовёт одна задача (протокол группы)
+  static int64_t t[AXH];
+  portENTER_CRITICAL(&s_mux);
+  const int m = s_axn < (uint32_t)AXH ? (int)s_axn : AXH;
+  const uint32_t base = s_axn - (uint32_t)m;
+  for (int i = 0; i < m; ++i) {
+    v[i] = s_axv[(base + i) % AXH];
+    t[i] = s_axt[(base + i) % AXH];
+  }
+  portEXIT_CRITICAL(&s_mux);
+  int got = 0, j = 0;
+  for (int k = 0; k < n; ++k) {
+    const int64_t tk = from_us + (int64_t)k * 50000;
+    while (j + 1 < m && llabs(t[j + 1] - tk) <= llabs(t[j] - tk)) ++j;
+    out[k] = m && llabs(t[j] - tk) <= 30000 ? v[j] : AX_NONE;   // ближайший отсчёт — не дальше 30 мс
+    if (out[k] != AX_NONE) ++got;
+  }
+  return got > 0;
 }
 
 void add_imu(Out& o) {

@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Calibrating the window sensors and testing the GY-521 on the old rig · Wheel-2</title>
+<style>
+:root { --bg:#f6f5f2; --card:#ffffff; --ink:#1d2228; --mut:#6b7380; --line:#ddd9d0; --soft:#efece6; --on:#0072B2;
+        --warn:#E69F00; --ok:#009E73; --code:#f1eee8; --sb:#D55E00; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --bg:#15181c; --card:#1e2228; --ink:#e8eaed; --mut:#9aa1ab; --line:#353b44; --soft:#262b33;
+          --on:#56B4E9; --code:#262b33; --sb:#ff8a4c; color-scheme:dark; }
+}
+:root[data-theme="dark"] { --bg:#15181c; --card:#1e2228; --ink:#e8eaed; --mut:#9aa1ab; --line:#353b44; --soft:#262b33;
+          --on:#56B4E9; --code:#262b33; --sb:#ff8a4c; color-scheme:dark; }
+* { box-sizing:border-box; }
+body { margin:0; font:15px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--ink); }
+a { color:var(--on); }
+header { padding:10px 18px; display:flex; gap:16px; align-items:baseline; flex-wrap:wrap; border-bottom:1px solid var(--line);
+         background:var(--card); position:sticky; top:env(safe-area-inset-top, 0px); z-index:2; }
+header .brand { font-weight:700; font-size:16px; text-decoration:none; color:var(--ink); }
+header nav { display:flex; gap:14px; flex-wrap:wrap; font-size:13px; }
+.layout { display:grid; grid-template-columns:250px minmax(0, 1fr); gap:24px; max-width:1240px; margin:0 auto; padding:18px; }
+aside { position:sticky; top:62px; align-self:start; max-height:calc(100vh - 80px); overflow:auto; font-size:13px; }
+aside h4 { margin:0 0 6px; font-size:12px; text-transform:uppercase; letter-spacing:.04em; color:var(--mut); }
+aside ul { list-style:none; margin:0 0 16px; padding:0; }
+aside li { margin:2px 0; }
+aside a { text-decoration:none; display:block; padding:3px 8px; border-radius:6px; }
+aside a.cur { background:var(--soft); color:var(--ink); font-weight:650; }
+aside .toc a { padding:2px 8px; color:var(--mut); }
+aside .toc .l3 a { padding-left:20px; }
+main.doc { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:22px 30px 30px; min-width:0; }
+main.doc h1 { font-size:26px; line-height:1.25; margin:0 0 14px; }
+main.doc h2 { font-size:20px; margin:30px 0 10px; padding-top:10px; border-top:1px solid var(--soft); }
+main.doc h3 { font-size:16.5px; margin:22px 0 8px; }
+main.doc h4 { font-size:15px; margin:18px 0 6px; }
+main.doc h2 a.anc, main.doc h3 a.anc { opacity:0; margin-left:6px; text-decoration:none; color:var(--mut); }
+main.doc h2:hover a.anc, main.doc h3:hover a.anc { opacity:1; }
+code { font:13px/1.4 ui-monospace, Consolas, monospace; background:var(--code); padding:1px 5px; border-radius:4px; }
+pre { background:var(--code); padding:12px 14px; border-radius:8px; overflow:auto; }
+pre code { padding:0; background:none; font-size:12.5px; }
+.tw { overflow-x:auto; margin:10px 0 14px; }
+table { border-collapse:collapse; font-size:13.5px; min-width:60%; }
+th, td { border:1px solid var(--line); padding:5px 9px; vertical-align:top; text-align:left; }
+th { background:var(--soft); font-weight:650; }
+td.r, th.r { text-align:right; } td.c, th.c { text-align:center; }
+hr { border:0; border-top:1px solid var(--line); margin:24px 0; }
+figure { margin:16px 0 22px; }
+figure img { display:block; max-width:100%; height:auto; background:#fff; border:1px solid var(--line); border-radius:8px; }
+figcaption { color:var(--mut); font-size:13px; margin-top:6px; }
+.flowbox { margin:12px 0 18px; }
+.flowbox iframe { width:100%; height:min(82vh, 860px); border:1px solid var(--line); border-radius:8px; background:var(--bg); display:block; }
+.flowbox .small { font-size:13px; color:var(--mut); margin-top:4px; }
+li { margin:3px 0; }
+.live { display:inline-flex; gap:6px; align-items:center; padding:6px 12px; border:1px solid var(--on); border-radius:8px;
+        text-decoration:none; font-size:14px; margin:0 0 12px; }
+.preamble { display:flex; flex-direction:column; gap:4px; margin:14px 0 18px; padding:12px 16px; border:1px solid var(--line);
+             border-left:4px solid var(--on); border-radius:8px; background:var(--soft); color:var(--ink); text-decoration:none; }
+.preamble b { color:var(--on); }
+.preamble q { font-style:italic; quotes:"«" "»"; }
+.preamble span { font-size:13px; color:var(--mut); }
+.cards { display:grid; grid-template-columns:repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap:12px; margin:14px 0; }
+.card { border:1px solid var(--line); border-radius:10px; padding:12px 14px; background:var(--card); }
+.card h3 { margin:0 0 6px; font-size:16px; }
+.card p { margin:0; color:var(--mut); font-size:13.5px; }
+.mut { color:var(--mut); }
+footer { max-width:1240px; margin:0 auto; padding:0 18px 24px; font-size:12px; color:var(--mut); }
+svg text { font-family:system-ui, -apple-system, "Segoe UI", sans-serif; fill:var(--ink); }
+svg .m { fill:var(--mut); } svg .ta { fill:var(--on); } svg .sa { stroke:var(--on); } svg .tb { fill:var(--sb); } svg .sb { stroke:var(--sb); }
+@media (max-width:880px) {
+  .layout { grid-template-columns:1fr; padding:10px; gap:10px; }
+  aside { position:static; max-height:none; }
+  aside ul { display:flex; flex-wrap:wrap; gap:4px; margin-bottom:4px; }
+  aside a { border:1px solid var(--line); }
+  aside .toc, aside h4 + ul.toc, aside h4:nth-of-type(2) { display:none; }
+  main.doc { padding:16px; }
+}
+@media print { header, aside { display:none; } .layout { display:block; } main.doc { border:0; } }
+</style>
+</head>
+<body>
+<header>
+  <a class="brand" href="index.html">Wheel-2 · documentation</a>
+  <nav><a href="/" target="plan">▦ Installation</a><a href="/flow" target="flow">↻ How it works</a><a href="preamble.html">✦ Preamble</a><a href="../p3cal.html" hreflang="ru" title="Русская версия"><b>RU</b></a></nav>
+</header>
+<div class="layout">
+  <aside>
+    <h4>Documents</h4>
+    <ul><li><a href="index.html">Overview</a></li><li><a href="preamble.html">Preamble</a></li><li><a href="handover.html">A note to the next experimenter</a></li><li><a href="phase3_cycles.html">Turn settings</a></li><li><a href="phase3.html">Phase 3</a></li><li><a href="safety.html">Safety</a></li><li><a href="pair.html">A pair of wheels on the old rig</a></li><li><a href="p3cal.html" class=cur>Calibrating the window sensors</a></li><li><a href="how_it_works.html">How everything works</a></li><li><a href="modes.html">Modes</a></li><li><a href="wiring.html">Wiring diagrams</a></li><li><a href="coil_test.html">Coil endurance test</a></li><li><a href="check_2026-11-03.html">First full check</a></li><li><a href="../toroid_field.html">Toroid field — calculator · RU</a></li><li><a href="spec.html">Bill of materials</a></li><li><a href="sensors.html">Sensors, phone, motors and coils</a></li><li><a href="static_watch.html">Static sensors: baseline and watching</a></li><li><a href="program.html">Experiment and program</a></li><li><a href="group_protocol.html">Group mode</a></li><li><a href="scatter.html">Absorption</a></li><li><a href="randomness.html">Where the randomness comes from</a></li><li><a href="thermal.html">Agent temperature</a></li></ul>
+
+    <h4>On this page</h4><ul class="toc"><li class="l2"><a href="#slow-rotation-calibration">Slow-rotation calibration</a></li><li class="l3"><a href="#running-it">Running it</a></li><li class="l2"><a href="#testing-the-gy-521-on-the-old-rig">Testing the GY-521 on the old rig</a></li><li class="l3"><a href="#wiring">Wiring</a></li><li class="l3"><a href="#steps">Steps</a></li><li class="l3"><a href="#what-counts-as-success">What counts as success</a></li></ul>
+  </aside>
+  <main class="doc">
+
+<h1>Calibrating the window sensors and testing the GY-521 on the old rig</h1>
+<p>Phase 3 windows find the top of the wheel from the accelerometer itself. Near the top, with k = ω²r/g ≈ 1, the magnitude of acceleration drops to zero in a "V" (17.5 mg per degree). A window starts when |a| falls below <code>ea</code> for two records in a row. How the sensor is turned does not matter. What does matter is the accelerometer's <b>zero offset</b>. On the MPU-6050 it reaches ±50 mg per axis. Then |a + b| reaches its minimum not at the top but off to one side, by an angle ≈ tangential offset / g, up to ±3°. In the model (<a href="../top_sim.py">tools/top_sim.py</a>, 12 sensors, 74 rpm):</p>
+<div class="tw"><table><thead><tr><th></th><th>top error, median</th><th>95 %</th><th>largest</th></tr></thead><tbody>
+<tr><td>zero offset up to ±50 mg, uncorrected</td><td>1.24°</td><td>3.27°</td><td>5.4°</td></tr>
+<tr><td>after calibration (offset error ±3 mg)</td><td>0.18°</td><td>0.48°</td><td>0.74°</td></tr>
+<tr><td>no offset at all</td><td>0.17°</td><td>0.45°</td><td>0.70°</td></tr>
+</tbody></table></div>
+<p>The window is ±4° when the wheels alternate (pp=15). Without correction the top can fall outside it.</p>
+<h2 id="slow-rotation-calibration">Slow-rotation calibration<a class="anc" href="#slow-rotation-calibration">#</a></h2>
+<p>The wheel turns at a steady speed. In the sensor's axes a reading is the sum of three parts:</p>
+<ul><li>the offset;</li><li>the centripetal acceleration, which is constant and points to the axle;</li><li>gravity, 1 g, which traces an exact circle in the wheel's plane once per revolution.</li></ul>
+<p>So <b>the points of one revolution lie on a circle of radius 1 g</b>, and its centre = offset + ω²·(r/g) towards the axle. You need neither the sensor's orientation nor a gyroscope. The MPU-6050 gyro zero drifts by up to ±20 °/s, which at 30 rpm is 10 % of the speed. So gyro-from-gravity calibration (<a href="sensors.html">sensors.md</a>) does not work here.</p>
+<ol><li><b>Agent</b> (pc=1): windows are off. Each window sensor collects readings in 6 s segments (200 per second) and fits a circle:<ul><li>the plane is the direction of least spread;</li><li>the circle in it is a least-squares fit;</li><li>the speed comes from the point's angle on the circle over time. In the <code>p3</code> packet each sensor has a <code>cal</code> field with: segment number, points, turns, ω, centre (µg), plane axis, radius, deviation from the circle and angle spread.</li></ul></li><li><b>Server</b> (<a href="../p3cal.py">server/p3cal.py</a>): from the centres at 2–3 speeds it fits a line per axis, centre = offset + ω²·v.<ul><li>The intercept is the zero offset.</li><li>The slope gives the radius and the direction to the axle. One speed is not enough, because there the offset and the centripetal term sit at one point. ω² must differ by at least 1.5×.</li></ul></li><li><b>Correction</b>: the server sends the offset to the agent as the agent's own parameters, in 0.1 mg:<ul><li><code>c0x c0y c0z</code> for sensor 0 (D4/D5);</li><li><code>c1x c1y c1z</code> for sensor 1 (D8/D9). It applies on the fly, and the setting number stays the same. The firmware subtracts the offset before taking the magnitude of acceleration, which is used for window entry, the top fit and the window's "floor". <b>The records that go into the number stay raw.</b></li></ul></li></ol>
+<p>The offset along the wheel axle cannot be told apart from axle tilt (gravity adds a constant sin(tilt) there). It does not move the top either, because the "V" is symmetric. The tangential part is what matters.</p>
+<p>The model (<a href="../test_p3cal.py">tools/test_p3cal.py</a>) ran 20 randomly turned sensors with 8–20 mg noise, vibration and wandering speed. It recovered:</p>
+<ul><li>the in-plane offset within 1.2 mg;</li><li>the radius within 0.5 mm;</li><li>the top shift within 0.07°.</li></ul>
+<p>Two speeds (30 and 45 rpm) do as well as three (30·45·60). The on-board code was checked against the reference by a line-by-line Python translation; they agree to 0.001 mg.</p>
+<p>The server remembers the offset (<code>control.json</code>, <code>cb</code>), and it rides on top of any later settings and compositions. Collection (<code>pc</code>) lasts only until the next setting.</p>
+<h3 id="running-it">Running it<a class="anc" href="#running-it">#</a></h3>
+<pre><code>python tools/p3cal_run.py --ids 6,14 --rpm 30,45,60 --sec 40 --apply</code></pre>
+<p>What the tool does:</p>
+<ol><li>Switches collection on. It sets only <code>pc</code> and leaves everything else on the agent as it is.</li><li>Spins the wheels with the motors in rpm mode, step by step: 15 s to settle, then 40 s of collection (6 segments).</li><li>At the end it stops the wheels and switches collection off. It does this on an error and on Ctrl+C too.</li></ol>
+<p>The result goes to <code>data/p3cal/</code> and to the screen for each sensor:</p>
+<ul><li>the zero offset (mg): tangential, towards the axle and along the axle, plus how far the top would move uncorrected;</li><li>the sensor radius in mm, to compare with a ruler;</li><li>the circle radius in g, which is the accelerometer scale (≈ 1.000; 2 % off means the scale is wrong);</li><li>the spread of the centres, which shows how cleanly the steps lined up.</li></ul>
+<p>Other options:</p>
+<ul><li><code>--no-motors</code>: you spin the wheels from the panel, and the tool only collects;</li><li><code>--show</code>: show what has already been collected;</li><li>without <code>--apply</code> the offsets are only shown.</li></ul>
+<p>Speed is capped at 90 rpm (the PWM ceiling).</p>
+<p>By hand:</p>
+<ul><li><code>GET /api/p3cal</code> returns the segments and the fit;</li><li><code>POST /api/p3cal {"clear": true}</code> forgets the collected segments;</li><li><code>POST /api/p3cal {"set": {"&lt;mac&gt;": {"pc": 1}}}</code> or <code>{"c0x": 123, …}</code> sets keys on one agent.</li></ul>
+<h2 id="testing-the-gy-521-on-the-old-rig">Testing the GY-521 on the old rig<a class="anc" href="#testing-the-gy-521-on-the-old-rig">#</a></h2>
+<p>Each wheel still carries one ICM-42688 (D4/D5, 200 records per second, windows from it: <code>fed</code>). On agents №6 (wheel 1) and №14 (wheel 2) we add a GY-521 on D8/D9 as window sensor 1. That gives two sensors on one agent in the same revolution. The difference between their tops shows the method's real precision on hardware, with no model.</p>
+<h3 id="wiring">Wiring<a class="anc" href="#wiring">#</a></h3>
+<div class="tw"><table><thead><tr><th>GY-521</th><th>old-rig agent</th></tr></thead><tbody>
+<tr><td>VCC</td><td>the agent's 3V3 (the agent is on the 5.1 V bus via a diode; the XIAO's own regulator gives 3.3 V; the module needs ~4 mA)</td></tr>
+<tr><td>GND</td><td>agent GND</td></tr>
+<tr><td>SCL</td><td>D9 (GPIO8)</td></tr>
+<tr><td>SDA</td><td>D8 (GPIO7)</td></tr>
+<tr><td>AD0</td><td>to the module's GND (address 0x68)</td></tr>
+<tr><td>XDA, XCL, INT</td><td>not connected</td></tr>
+</tbody></table></div>
+<p>Mount the module rigidly next to the ICM-42688. At the same radius the two tops coincide. If the radii differ, there is a constant difference, and the watcher shows it. Orientation does not matter. D8/D9 are free on №6 and №14: the firmware looks for an INA219 there at 0x40–0x4F and releases the bus if there is none. Soldering and continuity checks are as in <a href="wiring.html">wiring.md</a> (GY-521 section).</p>
+<h3 id="steps">Steps<a class="anc" href="#steps">#</a></h3>
+<ol><li><b>Firmware</b>: the new build (MPU-6050, <code>ea</code>/<code>wd</code>, calibration), by USB or Wi‑Fi.<ul><li>The boot log shows <code>P3 ICM-42688 (rim, D4/D5): windows from rim samples, 200 Hz</code> and <code>P3 MPU-6050 bus 1 at 0x68 who=0x68 …</code>.</li><li>The <code>p3</code> packet lists two sensors: <code>"src":1</code> (rim) and <code>"src":0, "chip":1</code> (MPU-6050).</li></ul></li><li><b>Rest, 10 minutes</b>, wheel still: <code>python tools/p3_watch.py --ids 6,14 --min 10</code>.<ul><li><code>err</code>, <code>recov</code> and <code>ovf</code> do not grow.</li><li>The magnitude of acceleration is ≈ 1.00 g on both.</li></ul></li><li><b>Calibration</b>: <code>python tools/p3cal_run.py --ids 6,14 --apply</code>. Expect:<ul><li>circle ≈ 1.000 g on both sensors;</li><li>ICM-42688 and MPU-6050 radii on one agent as measured with a ruler (any difference shows how far apart their radii are);</li><li>ICM-42688 offset a few mg, MPU-6050 up to 50 mg.</li></ul></li><li><b>Windows at weightlessness</b>, 30 minutes.<ul><li>Set the wheels to "weightlessness" (74 rpm) and switch phase 3 on (p3=1, run=1).</li><li>Give №6 and №14 their own <code>ea=250 wd=50</code>.<ul><li>Why wd=50: the ICM-42688 gives only 200 records per second. With wd=18 it has 3–4 records per window, too few to find the top. With wd=50 it has 10 records and the MPU-6050 has 50.</li><li>Why ea=250: entry then comes ~14° before the top, which leaves enough time when polling every 5 ms.</li></ul></li><li>Watch: <code>python tools/p3_watch.py --ids 6,14 --min 30</code>.</li></ul></li><li><b>Bus endurance</b>: run overnight while spinning, <code>python tools/p3_watch.py --ids 6,14 --min 600</code>.</li></ol>
+<h3 id="what-counts-as-success">What counts as success<a class="anc" href="#what-counts-as-success">#</a></h3>
+<div class="tw"><table><thead><tr><th>what</th><th>normal</th></tr></thead><tbody>
+<tr><td><code>err</code>, <code>recov</code></td><td>do not grow (a few per night is tolerable if no windows are lost)</td></tr>
+<tr><td><code>ovf</code>, <code>trunc</code></td><td>0 (wd=50 &lt; the 81 ms buffer)</td></tr>
+<tr><td><code>nohit</code></td><td>≈ 0 at steady speed</td></tr>
+<tr><td>top found (<code>ntop</code>/<code>wins</code>)</td><td>&gt; 95 %</td></tr>
+<tr><td><code>pav</code></td><td>300–700 ‰ (threshold and read time fit)</td></tr>
+<tr><td>MPU-6050 top minus ICM-42688 top</td><td>a constant (how they sit) and a spread ≤ 0.5° after calibration; uncorrected the constant is up to ±3°</td></tr>
+<tr><td>agent temperature</td><td>as without the module (the module heats by milliwatts)</td></tr>
+</tbody></table></div>
+<p>The spread of the top difference holds both errors together: the ICM-42688 fits 10 records, the MPU-6050 fits 50. So ≤ 0.5° leaves margin for a ±4° window.</p>
+<p>If something grows:</p>
+<ul><li><code>recov</code> while spinning but not at rest: wires or soldering;</li><li><code>nohit</code>: zero offset or wrong speed (check the calibration and k ≈ 1).</li></ul>
+<p>Tools:</p>
+<ul><li><a href="../p3cal_run.py">tools/p3cal_run.py</a>: calibration;</li><li><a href="../p3_watch.py">tools/p3_watch.py</a>: watcher (packet CSV in <code>data/</code>, summary every minute);</li><li><a href="../top_sim.py">tools/top_sim.py</a> and <a href="../test_p3cal.py">tools/test_p3cal.py</a>: models.</li></ul>
+  </main>
+</div>
+<footer>This page is built from docs/en/p3cal.md by tools/build_docs.py — edit the markdown. English translation; the Russian original is the source of truth. Links to the installation and the live diagram work when the documentation is opened from the server (http://&lt;server&gt;:8090/docs/en/).</footer>
+</body>
+</html>

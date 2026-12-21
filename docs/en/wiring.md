@@ -208,6 +208,72 @@ window «⊙ Калибровка колёс…» (wheel calibration; [sensors.m
 9. Role S: the log shows `SACC ICM-42688 at 0x68 who=0x47`. If `err` grows — soldering or wires: resolder, shorten the
    wires.
 
+### Phase 3 windows: two GY-521 (MPU-6050) per agent
+
+![Phase 3 agent: two GY-521 (MPU-6050) modules, each on its own I²C bus — sensor 1 on D4 (SDA) and D5 (SCL), sensor 2 on D8 (SDA) and D9 (SCL), the agent and both modules powered from the 3.35 V bus (DC-DC), each by its own tap, AD0 → GND on each module, XDA, XCL, INT left unconnected (labels in Russian)](../img/wiring_sensor_mpu6050.svg)
+
+A stand-in for the ICM-20948 until other sensors arrive: the blue GY-521 module (the board may read HW-123) with
+an MPU-6050 chip — acceleration and rotation, 16 bit, no magnetometer (the field in a window record is zero). Two
+sensors per agent, **each on its own bus**: sensor 1 on D4/D5 (Wire), sensor 2 on D8/D9 (Wire1). So both use the
+same address, 0x68, and the two modules' pull-ups do not add up. On a window agent D8/D9 are used for nothing
+else (the wheel-bus INA219 sits only on the coil agent).
+
+| module pin | goes to | why |
+|---|---|---|
+| VCC | bus plus, 3.35 V (DC-DC), own tap | the module has a 3.3 V regulator: the chip gets ~3.2–3.3 V (range 2.4–3.46 V) and is protected even if the bus jumps; do not use 5V |
+| GND | bus minus, own tap | common ground with the agent — data needs it |
+| SCL | D5 (GPIO6) — sensor 1; D9 (GPIO8) — sensor 2 | I²C clock, 400 kHz. **On the GY-521 SCL comes before SDA** |
+| SDA | D4 (GPIO5) — sensor 1; D8 (GPIO7) — sensor 2 | I²C data |
+| AD0 | jumper to the module's GND | address 0x68. The module already has 4.7 kΩ to GND; the jumper is for vibration |
+| XDA, XCL | leave unconnected | the sensor's auxiliary bus, the firmware keeps it off |
+| INT | leave unconnected | not used by the firmware |
+
+Already on the module: a 3.3 V regulator (662K), SCL and SDA pull-ups to 3.3 V (2.2–4.7 kΩ), the AD0 resistor to
+GND, an LED. Nothing to add. On the XIAO (USB up): D4, D5 are the fifth and sixth pins on the left; D9, D8 the fifth
+and sixth on the right. Power as in phase 3 ([phase3.md](phase3.md)): a 3.35–3.4 V bus under load from the LM2596
+DC-DC; the agent on its 3V3 pin (bypassing its regulator), each module on VCC; all three by their own taps through a
+T2 splice, not daisy-chained through the agent. Above 3.6 V the XIAO dies; the module does not care — it has its own
+regulator.
+
+Mechanics: mount the module flat and rigid with an M3 screw through one of its two holes, not hanging on wires.
+Solder the wires (no pin headers with female jumpers — the rim shakes them off), up to 15 cm, twist SDA and SCL each
+with its own GND. Board orientation does not matter. Measure the radius from the axle to the chip with a ruler and
+enter it in «⊙ Калибровка колёс…» ([sensors.md](sensors.md)). The MPU-6050 zero offset (up to ±50 mg) moves the
+found top by ±2–3°: after mounting, run the slow-rotation calibration, and the firmware subtracts the offset itself
+([p3cal.md](p3cal.md)); the same page has the GY-521 test on the old rig.
+
+What the firmware does ([p3_windows.cpp](../../firmware/prime_lab/p3_windows.cpp), driver
+[mpu6050.cpp](../../firmware/libraries/agent_sensors/src/mpu6050.cpp)):
+
+- on each bus it looks for an ICM-20948 first (0x69, 0x68), then an MPU-6050 (0x68, 0x69) — the two kinds can be
+  mixed, records are the same: ax ay az gx gy gz, 12 bytes;
+- the MPU-6050 sleeps after power-up — the firmware resets it, wakes it and clocks it from the X gyro;
+- ±4 g, ±1000 °/s, the widest band (acceleration 260 Hz, rotation 256 Hz), **1000 records per second** into the
+  sensor's buffer (the ICM-20948 gives 1125);
+- the buffer is 1024 bytes, 85 records: when full the sensor overwrites old data and records shift. So a window
+  is at most 81 records — 81 ms (±18° at 74 rpm); a wider window is cut short (counter `trunc`), and if the buffer
+  overflows anyway the window is dropped (counter `ovf`). For pass mode (win=8) the margin is tenfold;
+- if the sensor stops answering (20 polls in a row, ~0.1 s) the firmware recovers the bus: if nothing else is on
+  it, it releases the bus, clocks SCL 9 times and sends STOP (a sensor holding SDA low after a power dip lets go),
+  restarts the bus and sets the sensor up again (counter `recov`, at most once a second).
+
+**Soldering and checks:**
+
+1. Switch the wheel bus off and unplug the agent from USB. Solder with flux, not paste; clean with alcohol.
+2. On each module: AD0 → the module's GND with a short wire.
+3. Wires: VCC ← bus plus, GND ← bus minus (taps), SCL ← D5 (D9), SDA ← D4 (D8). XDA, XCL, INT unconnected.
+4. Continuity, power off: AD0–GND beeps; SDA–SCL, SDA–GND, SCL–GND do not; bus plus–minus does not (a short chirp is
+   the capacitors charging, that is fine).
+5. Power on: bus 3.35–3.4 V under load; at the module VCC–GND 3.35–3.4 V; SDA and SCL idle ≈ 3.2–3.3 V; AD0 0 V;
+   the LED is on.
+6. Boot log: `P3 MPU-6050 bus 0 at 0x68 who=0x68 fifo=1024 cfg=01 07 00 10 08 78` and the same for `bus 1`.
+   `(clone)` after the code means the chip is not genuine (code not 0x68): it works, but check its noise and zero
+   offset separately.
+7. Telemetry `p3.s[]`: `"chip":1`, `"who":104`, `"fifo":1024`, `"err":0`, `"ovf":0`, `"recov":0`; at rest the
+   acceleration magnitude ≈ 1.00 g.
+8. `P3 no ICM-20948/MPU-6050` — no power or GND, SDA and SCL swapped (on the GY-521 SCL comes first!). `err` or
+   `recov` growing — soldering or wires: resolder, shorten the wires.
+
 ### Magnetometer: MLX90393
 
 ![Wheel 1, agent №20: the MLX90393 magnetometer on I²C — four wires from the agent (3V3, GND, D4, D5), what is already on the module (C1, C2 of 100 nF, pull-ups R1, R2, CS to VCC, A0 and A1 to GND — address 0x0C), what to add, assembly and check step by step](../img/wiring_sensor_mlx90393.svg)

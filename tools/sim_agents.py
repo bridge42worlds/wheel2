@@ -24,6 +24,9 @@
        Первые три минуты чистые — успеть записать эталон.
   --gens N — ещё N простых генераторов (№21…, 127.0.0.6…). У первых двух — аккумулятор
        шины (INA219: напряжение садится под нагрузкой).
+  --pair — пара колёс (docs/pair.md): второй агент с ICM-42688 на ободе №4 (127.0.0.29), окна фазы 3
+       по датчику обода у №1 и №4; генераторы --gens — платы без датчика с шумовым источником (src 2,
+       окна по часам раз в оборот: заземление). --pair-effect МКГ — подложенный «эффект» для проверки разбора.
   --mot — агент моторов №30 и агенты катушек №31, №32 (роль 3, 127.0.0.30–32): команды
        MOT a=… b=… r=… w=… — мосты плавно идут к цели, нет команд w с — встают (сторож);
        в телеметрии mot. Катушкой агент становится по составу: место «coil» и колесо.
@@ -33,17 +36,23 @@
 же работой: итоги замирают — как keep_stats в прошивке. Молчание (tl 2) — молчат и пакеты обода и поля.
 """
 import argparse, base64, json, math, os, random, socket, sys, threading, time
+from collections import deque
 
 import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "server"))
 from analysis import G, WheelTracker   # noqa: E402
+import p3cal                          # noqa: E402
 
 ap = argparse.ArgumentParser()
 ap.add_argument("seconds", nargs="?", type=float, default=300)
 ap.add_argument("--port", type=int, default=5005)
 ap.add_argument("--gens", type=int, default=0, help="ещё N простых генераторов (№21…)")
 ap.add_argument("--mot", action="store_true", help="агент моторов №30 и агенты катушек №31, №32")
+ap.add_argument("--pair", action="store_true", help="второй агент с ICM-42688 на ободе (№4) — пара колёс (docs/pair.md)")
+ap.add_argument("--pair-effect", type=float, default=0, metavar="МКG",
+                help="подложить «эффект» для проверки разбора: после настоящих залпов 0,5 с свидетели +МКG по z, "
+                     "а у агентов обода 1 с общий сигнал 10 мg вдоль оси")
 ap.add_argument("--spike", type=float, default=0, help="через столько секунд ток пар вырастет на 60 %% на 20 с "
                 "(проверка сторожа безопасности, docs/safety.md § 4)")
 ARGS = ap.parse_args()
@@ -70,6 +79,25 @@ WORK_KEYS = ("src", "bits", "nb", "all", "td", "mode", "nr", "k", "pre", "cpu", 
 
 
 AG = {}                      # номер → имитатор: посредник «слышит» участников залпа
+# Фаза колёс (по попаданиям, vl=2): отставание колеса 2 от колеса 1, °. Без поправки уходит (моторы разные), с поправкой
+# агента моторов (MOT ph=…) сходится к заданному за несколько секунд — как на модели tools/pass_sim.py.
+PH = {"d12": random.uniform(0, 360), "lag10": -1, "pb": 1, "err": 0.0, "trim": 0.0, "i": 0.0, "t": time.time()}
+
+
+def phase_step(now):
+    """Фаза колёс за прошедшее время: уход 3 °/с без поправки; с поправкой ПИ (1,3 ‰/°, 0,4 ‰/(°·с)) — к отставанию."""
+    dt = min(1.0, now - PH["t"])
+    PH["t"] = now
+    if PH["lag10"] >= 0:
+        e = (PH["d12"] - PH["lag10"] / 10.0 + 180.0) % 360.0 - 180.0
+        if abs(e) < 90:
+            PH["i"] = max(-100.0, min(100.0, PH["i"] + 0.4 * e * dt))
+        PH["trim"] = max(-120.0, min(120.0, 1.3 * e + PH["i"]))
+        PH["err"] = e
+    else:
+        PH["trim"] = PH["i"] = PH["err"] = 0.0
+    # поправка 1 ‰ ≈ 0,6 °/с; мотор 2 слабее на 5 ‰ — без поправки колесо 2 отстаёт всё больше, 3 °/с
+    PH["d12"] = (PH["d12"] + 0.6 * (5.0 - PH["trim"]) * dt + random.gauss(0, 0.2)) % 360.0
 
 
 def is_prime(n):
@@ -98,6 +126,37 @@ def rand_prime():
             return n
 
 
+def vl_len(c):
+    """Длина цикла залпа, с (как у счётчиков имитации): накачка vn оборотов, разброс, окно сервера."""
+    return c["vn"] * 60.0 / 74.0 + c["vj"] / 1000 + c["vs"] / 1000 + 0.1
+
+
+def vl_kind(k, vc):
+    """Вид залпа цикла k: 0 — настоящий, 1 — контрольный; vc = 2 — случайно, один и тот же у всех плат."""
+    return (1 if random.Random(k * 7919 + 13).random() < 0.5 else 0) if vc == 2 else int(vc)
+
+
+def volley_now():
+    """Идёт залп (кто-то из генераторов в нём): (длина цикла, vc, с какого момента) или None."""
+    for a in list(AG.values()):
+        if a.vl_since is not None:
+            return vl_len(a.cfg), a.cfg["vc"], a.vl_since
+    return None
+
+
+def effect_on(t, span):
+    """--pair-effect: момент t — в первых span с после начала настоящего залпа? Возвращает (цикл, с от начала) или None."""
+    v = volley_now() if ARGS.pair_effect else None
+    if not v:
+        return None
+    L, vc, since = v
+    k = int((t - T_START) / L)
+    dt = t - (T_START + k * L)
+    if k < 0 or dt >= span or T_START + k * L < since or vl_kind(k, vc) != 0:
+        return None
+    return k, dt
+
+
 class Agent:
     def __init__(self, ip, mac, aid, sk):
         self.ip, self.mac, self.id, self.sk = ip, mac, aid, sk
@@ -106,8 +165,17 @@ class Agent:
                     "tmax": 70, "k": 24, "pre": 1, "cpu": 240, "txp": 20, "ping": 100, "led": 1, "tp": 1000,
                     "role": 0, "sm": 1, "sf": 0, "cf": 0, "sh": 0, "bgr": 0, "tl": 0, "tq": 0, "rmm": 450, "afs": 2,
                     "avg": 2,
-                    "p3": 0, "win": 30, "wo": 0, "fm": 0, "vl": 0, "vm": 0, "vn": 5, "vj": 40, "vr": 1, "vs": 80, "vc": 0, "gw": 0, "gt": 20, "ve": 0}
+                    "p3": 0, "win": 30, "wo": 0, "fm": 0, "vl": 0, "vm": 0, "vn": 5, "vj": 40, "vr": 1, "vs": 80, "vc": 0, "gw": 0, "gt": 20, "ve": 0,
+                    "mg": 1, "kn": 0, "pp": 15, "ea": 100, "wd": 18,
+                    "pc": 0, "c0x": 0, "c0y": 0, "c0z": 0, "c1x": 0, "c1y": 0, "c1z": 0}
+        self.cal_pts, self.cal_t0, self.cal_seq, self.cal = [], None, 0, None   # калибровка медленным вращением (pc=1)
+        self.pmn = {"pfx": 0.0, "ptrig": 0.0, "ptx": 0.0, "pskip": 0.0, "pheard": 0.0}   # по попаданиям: счётчики
         self.grp = []                                # слоты залпа (или группа): номера агентов
+        self.fed = False                             # ICM-42688 на ободе: окна фазы 3 по нему, пакет p3 — всегда
+        self.emu = False                             # датчика нет, шумовой источник (src 2): пакет p3 — всегда
+        self.vl_since = None                         # с какого момента плата в залпе (журнал залпов "ev")
+        self.axh = deque(maxlen=200)                 # обод: (время, вдоль оси мg или None) 20 Гц — ось вокруг залпа
+        self.ax_k = {}                               # ведущий: до какого залпа ось участника уже отдана
         self.p3n = [{"wins": 0.0, "recs": 0.0, "cands": 0.0, "primes": 0.0} for _ in range(2)]
         self.vln = {"cyc": 0.0, "vol": 0.0, "bal": 0.0, "tx": 0.0, "syn": 0.0}
         self.rx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -166,22 +234,36 @@ class Agent:
             self.vln = {k: 0.0 for k in self.vln}
         T = 60.0 / 74.0                              # оборот, с
         run = c.get("run") == 1
-        if c.get("p3") and c.get("role") == 0:
-            for x in self.p3n:
-                if run:
+        one = self.fed or self.emu                   # ICM-42688 обода или шумовой источник — один «датчик», 200 Гц
+        if (c.get("p3") and c.get("role") == 0) or one:
+            sens = self.p3n[:1] if one else self.p3n
+            hz = 200.0 if one else 1125.0
+            for x in sens:
+                if run and c.get("p3") and c.get("role") == 0:
                     w = dt / T
-                    r = w * c["win"] / 360.0 * T * 1125.0
+                    r = w * c["win"] / 360.0 * T * hz
                     x["wins"] += w
                     x["recs"] += r
                     x["cands"] += r
                     x["primes"] += r / 88.6 * random.uniform(0.6, 1.4)
-            self.send({**self.head("p3"), "on": c["p3"] if run else 0, "win": c["win"], "wo": c["wo"], "fm": c["fm"], "free": 4,
-                       "finds": int(sum(x["primes"] for x in self.p3n)),
-                       "s": [{"i": i, "bus": i, "addr": 104, "who": 234, "fifo": 4096, "mag": 1, "err": 0,
-                              "cfg": [1, 2, 0, 1, 0, 1], "st": 0, "w": round(2 * math.pi / T, 3), "k": 1.0,
+            cal = {"cal": p3cal.seg_to_tel(self.cal_seq, self.cal)} if self.cal and self.fed else {}
+            cb = [c["c0x"], c["c0y"], c["c0z"]]
+            cbk = {"cb": cb} if any(cb) and self.fed else {}
+            self.send({**self.head("p3"), "pc": c.get("pc", 0), "on": c["p3"] if run else 0, "win": c["win"], "wo": c["wo"], "fm": c["fm"], "free": 4,
+                       "finds": int(sum(x["primes"] for x in sens)),
+                       "s": [{"i": i, "src": 2 if self.emu else 1 if self.fed else 0, "bus": i, "addr": 0 if one else 104,
+                              "who": 0 if one else 234, "fifo": 0 if one else 4096, "mag": 0 if one else 1,
+                              "err": 0, "cfg": [0] * 6 if one else [1, 2, 0, 1, 0, 1], "st": 0,
+                              "w": 0 if self.emu else round(2 * math.pi / T, 3), "k": 0 if self.emu else 1.0,
                               "a": round(random.uniform(0, 2), 3), "wins": int(x["wins"]), "drop": 0, "trunc": 0,
                               "recs": int(x["recs"]), "cands": int(x["cands"]), "primes": int(x["primes"]),
-                              "us": int(x["cands"] * 900), "last": [0] * 8} for i, x in enumerate(self.p3n)]})
+                              "us": int(x["cands"] * 900), "last": [0] * 8, **(cal if i == 0 else {}),
+                              **(cbk if i == 0 else {})} for i, x in enumerate(sens)]})
+        part = c.get("vl") and run and c.get("role") == 0 and not c.get("vm") and self.id in self.grp
+        if part and self.vl_since is None:
+            self.vl_since = time.time()
+        elif not part:
+            self.vl_since = None
         if c.get("vl"):
             master = bool(c.get("vm"))
             slot = self.grp.index(self.id) if self.id in self.grp else -1
@@ -199,12 +281,32 @@ class Agent:
                  "vol": int(n["vol"]), "bal": int(n["bal"]), "lbal": 1, "kind": 0, "own": random.randint(3, 12),
                  "tab": min(60, ng * 8), "h": [max(0, ng - 1)] * 3, "late": [random.randint(50, 200), random.randint(200, 600)],
                  "rssi": -48, "len": int(1000 * (c["vn"] * T + 0.3)), "tx": int(n["tx"]), "odrop": 0, "tfull": 0}
+            if self.vl_since is not None:            # журнал залпов, как в прошивке: [цикл, начало мс, вид, своих, сошлись]
+                L = vl_len(c)
+                k1 = int((time.time() - T_START) / L)
+                ev = [[k, int((T_START + k * L - self.t0) * 1000), vl_kind(k, c["vc"]), random.randint(0, 3), 1]
+                      for k in range(max(0, k1 - 5), k1 + 1) if T_START + k * L >= self.vl_since]
+                if ev:
+                    p["ev"] = ev
+            v = volley_now() if master and run else None
+            if v:                                    # журнал залпов ведущего: своих 0, «сошлись» — у всех
+                L, vc, since = v
+                k1 = int((time.time() - T_START) / L)
+                ev = [[k, int((T_START + k * L - self.t0) * 1000), vl_kind(k, vc), 0, 1]
+                      for k in range(max(0, k1 - 5), k1 + 1) if T_START + k * L >= since]
+                if ev:
+                    p["ev"] = ev
             if master:
                 p.update({"mc": int(n["cyc"]), "ms": int(n["syn"]), "mb": int(n["bal"]), "mlb": 1, "mk": 0, "mrev": c["vn"],
                           "mh": [ng] * 3})
             self.send(p)
-            if master and run and int(n["cyc"]) != getattr(self, "vp_cyc", 0):     # посредник: отчёт о залпе серверу
-                self.vp_cyc = int(n["cyc"])
+            if c.get("vl") == 2:                     # по попаданиям: отчёт ведущего раз в секунду, а не по залпам
+                if master and run:
+                    self.pass_report(c, ng)
+                return
+            kv = int((time.time() - T_START) / v[0]) if v else int(n["cyc"])   # номер залпа — как в журнале залпов
+            if master and run and kv != getattr(self, "vp_cyc", 0):     # посредник: отчёт о залпе серверу
+                self.vp_cyc = kv
                 part = [AG[i] for i in self.grp if i in AG]
                 st = [[a.id, k, a.cfg["cid"], 0, 0, int(a.temp), int(a.bat["v"] * 1000) if a.bat else 0, 160, int(a.n["pr"]), int(a.n["cand"]),
                        int(sum(x["wins"] for x in a.p3n)), 0, 0, int(a.vln["vol"]), int(a.vln["bal"]), -48, -52,
@@ -214,6 +316,63 @@ class Agent:
                            "h": [ng] * 3, "rev": 811, "nf": len(part), "rl": 0, "st": st})
                 self.send({**self.head("vp"), "cid": c["cid"], "cyc": self.vp_cyc, "kind": 0,
                            "f": [[a.id, random.randint(0, 1), random.randint(0, 4000), "%064X" % rand_prime()] for a in part]})
+                if v:                                # ось колеса участников с датчиком обода вокруг прошлых залпов
+                    L, vc, since = v
+                    rows = []
+                    for a in part:
+                        if not a.fed:
+                            continue
+                        k = int((time.time() - 1.06 - T_START) / L)     # последний залп, после начала которого прошла секунда
+                        t0 = T_START + k * L
+                        if k <= self.ax_k.get(a.id, -1) or t0 < since:
+                            continue
+                        self.ax_k[a.id] = k
+                        h = list(a.axh)
+                        xs = []
+                        for j in range(40):
+                            tj = t0 - 1.0 + 0.05 * j
+                            near = min(h, key=lambda q: abs(q[0] - tj)) if h else None
+                            xs.append(near[1] if near and abs(near[0] - tj) <= 0.03 else None)
+                        rows.append([a.id, k, xs])
+                    if rows:
+                        self.send({**self.head("vp"), "cid": c["cid"], "cyc": self.vp_cyc, "kind": 0, "ax": rows})
+
+    def pass_report(self, c, ng):
+        """Ведущий «по попаданиям» (vl=2): раз в секунду — vp с pm=1: обороты колёс и фаза по меткам верха (pw), кто что
+        прислал (ph), состояния участников со счётчиками излучений (st, 24 поля), находки (f)."""
+        now = time.time()
+        if now - getattr(self, "pm_t", 0.0) < 1.0:
+            return
+        dt = min(2.0, now - getattr(self, "pm_t", now - 1.0))
+        self.pm_t = now
+        self.vp_cyc = getattr(self, "vp_cyc", 0) + 1
+        part = [AG[i] for i in self.grp if i in AG]
+        rpm = rpm_at(now - T_START)
+        per = rpm / 60.0 * 24 * dt                   # попаданий за отчёт на оба колеса (каждое — кадр находки)
+        heard = []
+        for k, a in enumerate(part):
+            mine = per / max(1, len(part))           # свои кадры находки
+            sk = per * random.uniform(0.0, 0.01)     # не излучил: шло окно своего датчика
+            a.pmn["pfx"] += mine
+            a.pmn["ptrig"] += per
+            a.pmn["pskip"] += sk
+            a.pmn["ptx"] += per - sk
+            a.pmn["pheard"] += per - mine
+            heard.append([k, round(mine), round(per - sk)])
+        st = [[a.id, k, a.cfg["cid"], 0, 0, int(a.temp), int(a.bat["v"] * 1000) if a.bat else 0, 160, int(a.n["pr"]),
+               int(a.n["cand"]), int(sum(x["wins"] for x in a.p3n)), 0, 0, 0, 0, -48, -52, 1 if a.off_router() else 0, 0,
+               *[int(a.pmn[x]) for x in ("pfx", "ptrig", "ptx", "pskip", "pheard")]] for k, a in enumerate(part)]
+        lock = PH["lag10"] >= 0
+        pw = [int(rpm * 100), int(rpm * 100 * (1 + PH["trim"] / 7050.0)), int(PH["d12"] * 10), round(per / 2), round(per / 2),
+              1 if lock else 0, int(PH["err"] * 10), int(PH["trim"])]
+        self.send({**self.head("vp"), "cid": c["cid"], "cyc": self.vp_cyc, "kind": 0, "bal": 0, "ns": ng,
+                   "h": [len(part), len(part), 0], "rev": int(60000 / max(1.0, rpm)), "nf": len(part), "rl": 0,
+                   "pm": 1, "tms": int(dt * 1000), "pw": pw, "ph": heard, "st": st})
+        nf = sum(1 for _ in range(int(per)) if random.random() < 0.28)   # ~0,28 простых на окно
+        if nf and part:
+            self.send({**self.head("vp"), "cid": c["cid"], "cyc": self.vp_cyc, "kind": 0,
+                       "f": [[random.choice(part).id, random.randint(0, 1), random.randint(0, int(dt * 1000)),
+                              "%064X" % rand_prime()] for _ in range(nf)]})
 
     def off_router(self):
         """Через посредника: генератор в залпе с gw — «без роутера», сам серверу не пишет."""
@@ -291,9 +450,11 @@ def run_imu(ag):
             time.sleep(0.005)
             continue
         last += steps / fs
+        ta = last - steps / fs                       # настоящее время отсчёта — для подложенного эффекта
         for _ in range(steps):
             dt = 1 / fs
             t += dt
+            ta += dt
             w = rpm_at(t) / 60 * 2 * math.pi
             theta += w * dt
             c, s = math.cos(theta), math.sin(theta)
@@ -301,7 +462,22 @@ def run_imu(ag):
             f_body = [-(f_lab[0] * c + f_lab[1] * s) / G, (-f_lab[0] * s + f_lab[1] * c) / G, 0.0]
             vib = 0.03 * math.sin(2 * math.pi * 23 * t)              # вибрация колеса
             f = [v + b + vib * (i == 2) + random.gauss(0, 0.004) for i, (v, b) in enumerate(zip(mul(rot, f_body), ACC_BIAS))]
+            e = effect_on(ta, 1.0)                   # --pair-effect: общий для обоих колёс сигнал вдоль оси (x датчика)
+            if e:
+                f[0] += 0.010 * math.sin(2 * math.pi * 3 * e[1] + random.Random(e[0]).random() * 6.283)
             wv = [v * GYRO_SCALE + random.gauss(0, 0.002) for v in mul(rot, [0, 0, w])]
+            if ag.cfg.get("pc"):                     # калибровка, как прошивка: отрезок 6 с → окружность тяжести
+                if ag.cal_t0 is None:
+                    ag.cal_t0 = ta
+                ag.cal_pts.append((ta - ag.cal_t0, [round(v * 8000) / 8000 for v in f]))
+                if ta - ag.cal_t0 >= 6.0:
+                    sg = p3cal.seg_fit([q[0] for q in ag.cal_pts], [q[1] for q in ag.cal_pts])
+                    if sg:
+                        ag.cal_seq += 1
+                        ag.cal = sg
+                    ag.cal_pts, ag.cal_t0 = [], None
+            else:
+                ag.cal_pts, ag.cal_t0 = [], None
             r = tr.add(f, wv, dt)
             if r:
                 revs.append([round(r["t"], 2), round(r["period"], 4), round(r["rpm"], 3), round(r["k"], 4),
@@ -312,11 +488,13 @@ def run_imu(ag):
             n += 1
             if n % 10 == 0:
                 wf = tr.wheel_frame(f)
+                ag.axh.append((ta, round(wf[2] * 1000) if wf else None))
                 samples.append([round(x * 1000) for x in wf] if wf else [0, 0, 0, round(math.sqrt(sum(x * x for x in f)) * 1000)])
                 raw.append([round(x * 2048) for x in f] + [round(x * 180 / math.pi * 16.4) for x in wv])
         if t >= nxt:
             nxt += ag.cfg["tp"] / 1000
             ag.tel(1, {"imu": {"addr": 104, "who": 71, "cfg": [15, 7, 7, 68], "err": 0}})
+            ag.phase3(ag.cfg["tp"] / 1000)           # окна фазы 3 по ICM-42688 обода и залп
             ua = tr.axis_unit()
             p = ag.head("imu")
             p.update({"n": n, "hz": 200.0, "w": round(tr.w_now, 4), "t": 31.5, "revs": len(tr.revs),
@@ -398,6 +576,8 @@ def run_mot(ag):
                 for w in ("a", "b"):
                     if w in kv:
                         tgt[w] = max(-1000, min(1000, int(float(kv[w]))))
+                if "ph" in kv:                       # фаза колёс: отставание колеса 2, десятые градуса (−1 — выкл)
+                    PH["lag10"], PH["pb"] = int(float(kv["ph"])), int(float(kv.get("pb", PH["pb"])))
                 ramp, wd = int(float(kv.get("r", ramp))), max(1, int(float(kv.get("w", wd))))
                 t_cmd, wdf = time.time(), 0
             else:
@@ -423,7 +603,9 @@ def run_mot(ag):
         if now >= nxt:
             nxt = now + ag.cfg["tp"] / 1000
             st = lambda w: 0 if not tgt[w] and abs(cur[w]) < 1 else 2 if abs(cur[w] - tgt[w]) < 1 else 1 if abs(tgt[w]) > abs(cur[w]) else 3
-            ag.tel(0, {"mot": {"a": [tgt["a"], round(cur["a"]), st("a")], "b": [tgt["b"], round(cur["b"]), st("b")], "wdf": wdf}})
+            phase_step(now)
+            ag.tel(0, {"mot": {"a": [tgt["a"], round(cur["a"]), st("a")], "b": [tgt["b"], round(cur["b"]), st("b")], "wdf": wdf,
+                               "ph": [1 if PH["lag10"] >= 0 else 0, PH["lag10"], PH["pb"], int(PH["err"] * 10), int(PH["trim"]), 300]}})
             ag.phase3(ag.cfg["tp"] / 1000)             # ведущий залпа — агент моторов
             ag.seq += 1
 
@@ -463,6 +645,10 @@ def run_static(ag, k):
             kick = 0.015 * np.exp(-m[on] / 0.15) * np.sin(2 * np.pi * 15 * m[on])
             g[on, 0] += kick
             g[on, 2] += kick / 2
+        if ARGS.pair_effect:                                  # --pair-effect: 0,5 с после настоящего залпа тяжесть больше
+            for j in range(due):
+                if effect_on(ag.t0 + t[j], 0.5):
+                    g[j, 2] += ARGS.pair_effect * 1e-6
         raw = np.clip(np.round(g * lsb), -32767, 32767).astype(np.int64)
         if k == 2 and 480 <= el < 540:
             raw = (raw // 256) * 256
@@ -500,24 +686,32 @@ def run_static(ag, k):
 
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
-    a1 = Agent("127.0.0.1", "68:ee:8f:51:a0:18", 1, "prime_lab")
+    # в реестре плата №1 (…a0:18) списана, и состав её не берёт — для пары колёс у №1 адрес вне реестра
+    a1 = Agent("127.0.0.1", "68:ee:8f:51:a0:1e" if ARGS.pair else "68:ee:8f:51:a0:18", 1, "prime_lab")
     a2 = Agent("127.0.0.2", "68:ee:8f:51:ae:20", 2, "prime_lab")
     st = [Agent(f"127.0.0.{3 + k}", f"68:ee:8f:00:00:5{'abc'[k]}", 40 + k, "prime_lab") for k in range(3)]   # статические №40–42
+    a1.fed = True                                     # ICM-42688 обода: окна фазы 3 по нему (прошивка docs/pair.md)
     ths = [threading.Thread(target=run_imu, args=(a1,), daemon=True),
            threading.Thread(target=run_mag, args=(a2,), daemon=True)]
+    if ARGS.pair:                                     # второе колесо со своим ICM-42688
+        a4 = Agent("127.0.0.29", "68:ee:8f:51:a0:1c", 4, "prime_lab")
+        a4.fed = True
+        ths.append(threading.Thread(target=run_imu, args=(a4,), daemon=True))
     ths += [threading.Thread(target=run_static, args=(a, k), daemon=True) for k, a in enumerate(st)]
     for k in range(ARGS.gens):
         g = Agent(f"127.0.0.{6 + k}", f"68:ee:8f:00:01:{k:02x}", 21 + k, "prime_lab")
         if k < 2:
             g.bat = {"v": 8.15 - 0.5 * k, "i": 600.0, "q": 0.0, "n": 0}
+        g.emu = ARGS.pair                             # пара колёс: генераторы — платы без датчика, шумовой источник
         ths.append(threading.Thread(target=run_gen, args=(g,), daemon=True))
     if ARGS.mot:
         for k, aid in enumerate((30, 31, 32)):
             ths.append(threading.Thread(target=run_mot, args=(Agent(f"127.0.0.{30 + k}", f"68:ee:8f:00:02:{aid:02x}", aid, "prime_lab"),), daemon=True))
     for th in ths:
         th.start()
-    print(f"имитация {DUR:.0f} с на порт {SRV[1]}: №1 колесо, №2 поле, статические …5a …5b …5c"
-          + (f", генераторы №21–{20 + ARGS.gens}" if ARGS.gens else "") + (", моторы №30, катушки №31 №32" if ARGS.mot else ""), flush=True)
+    print(f"имитация {DUR:.0f} с на порт {SRV[1]}: №1 колесо" + (", №4 второе колесо" if ARGS.pair else "")
+          + (f", эффект {ARGS.pair_effect:g} мкg после настоящих залпов" if ARGS.pair_effect else "") + ", №2 поле, статические …5a …5b …5c"
+          + (f", генераторы №21–{20 + ARGS.gens}" + (" (без датчика, шумовой источник)" if ARGS.pair else "") if ARGS.gens else "") + (", моторы №30, катушки №31 №32" if ARGS.mot else ""), flush=True)
     time.sleep(DUR)
     stop.set()
     print("конец", flush=True)

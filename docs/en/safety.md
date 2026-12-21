@@ -89,13 +89,17 @@ Run it as a program:
 
 ```
 python tools/safety_ladder.py              the ladder in words and its time — starts nothing
-python tools/safety_ladder.py --start      start: composition from the server, grounding = agents in place G
+python tools/safety_ladder.py --start      start: composition from the server, grounding = place G and noise wheel agents
 ```
 
 Step length is `--step-min` (5 by default); the volley is on by default (`--no-volley` turns it off). The program
 doesn't shuffle: the steps go strictly in order. Before the ladder the program records the static baseline
 (`--base-min`, 2 min by default); at the end of the valve `--valve-min` grounding agents stay in the count (0 by
 default).
+
+On the old rig, until the ICM-20948 arrive, grounding is the wheel agents without a sensor, with the noise source:
+numbers from the board's hardware RNG, windows by the clock once per turn (`p3=1`), finds into the same volley
+([pair.md](pair.md)). The ladder takes them into grounding by itself (`--no-noise` keeps them stopped).
 
 Each step is one group, with its own settings per agent: weightlessness windows (`p3=1`), grounding or parasitic
 counting (`p3=2`). On the ladder the boards stay on the router and don't go silent: behind the gateway or in radio

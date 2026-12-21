@@ -1,5 +1,8 @@
 # Phase 3: a sensor at every agent, weightlessness windows, a common volley
 
+[Current Phase 3 settings, test scope and restart procedure](phase3_cycles.md) take precedence over the earlier plan below.
+
+
 *Status on 2026-11-23: a design. Not all parts are ordered, the firmware is in progress. All times and counts below
 are calculations, not measurements; what to check on the bench is listed in the last section.*
 
@@ -100,6 +103,10 @@ An example of two neighbouring records in a window (the scale is right, the numb
 |---|---|---|---|
 | first | −212, 418, 37 | 14, −22, 14571 | 11204, −310, 96 |
 | 0.9 ms later | −187, 455, −8 | 9, −31, 14566 | the same, updates in 10 ms |
+
+All numbers have the same width — 16 bits, signed. The `mg` setting decides how many go into the hash: `mg=1` — all
+nine (18 bytes), the field is read once after the window; `mg=0` — only acceleration and rotation, six numbers
+(12 bytes), and there is no need to wait for a field reading.
 
 ## 4. The weightlessness window
 
@@ -241,13 +248,16 @@ What the firmware already has (the `CFG` command):
 | `win` | window width, degrees | 5–120, default 30 |
 | `wo` | shift of the window centre from the top point, degrees | −60…60 |
 | `fm` | how to read the sensor in the window: 1 — from its buffer, 0 — directly | 0, 1 |
-| `vl` | the "laser" cycle: pumping in silence, volley, server after balance | 0, 1 |
+| `vl` | 1 — the "laser" cycle: pumping in silence, volley, server after balance; 2 — by passages (section 13) | 0, 1, 2 |
 | `vm` | this board is the leader and gives common time | 0, 1 |
 | `vn` | pumping, wheel turns | 1–200, default 5 |
 | `vj` | random addition to the cycle length, ms | 0–500, default 40 |
 | `vr` | pairs "common table, check" in a volley | 1–4, default 1 |
 | `vs` | server window after the volley, ms | 20–2000, default 80 |
 | `vc` | volley: 0 — real, 1 — control, 2 — random every cycle | 0, 1, 2 |
+| `mg` | field into the hash: 1 — nine numbers of a record, 0 — six, without waiting for the field | 0, 1, default 1 |
+| `kn` | K number of the board's first sensor (the second is the next one); 0 — not set | 0–24 |
+| `pp` | passage step, degrees | 5–90, default 15 |
 
 The volley members and their slots are given by the `grp` list: the place in the list is the slot number. The
 leader receives the same list.
@@ -317,6 +327,17 @@ What the gateway does not carry: over-the-air updates (the board returns to the 
 telemetry (a board without the router sends no `tel`, `p3`, `vl` packets). If the master hangs, the boards return by
 themselves after `gt` seconds.
 
+What replaces the telemetry (09.12.2026, for the pair of wheels, [pair.md](pair.md)):
+
+* **The volley log** (`ev` in `vl`) is kept by the master too, so the volley moments are known without the boards' own
+  packets.
+* **The status in the master's report** stands in for the board's own telemetry on the server: the applied setting,
+  the prime and candidate counts, the temperature. The program confirms a step setting by it, sees that the board is
+  alive (silence threshold 12 s instead of 6) and takes the step totals; the safety guard watches the temperature.
+* **The wheel axis around a volley.** A board with a rim sensor attaches 40 samples of the along-axis component (one
+  second before the volley start and one second after, 20 Hz) to its status in the last takt of the next volley; the
+  master passes them in `vp` under the key `ax`.
+
 Tested on simulators (`tools/sim_agents.py`): a setting arrives through the gateway, finds land in the log under the
 authors' names. Not tested on boards.
 
@@ -344,3 +365,149 @@ and the boards return to the router.
 * Old panel (`/old`): the "Phase 3" block in the common settings and a line about the last volley.
 
 Board battery voltage (if the board has a circuit sensor) is part of the status at the gateway.
+
+## 13. By passages: two wheels interleaved
+
+Two wheels with 12 sensors each (6 boards with 2 ICM-20948 each). Wheel 1 sensors are K1–K12, wheel 2 sensors are
+K13–K24, numbered in the direction of rotation. Wheel 2 lags wheel 1 by 15°, so the sensors reach the top in turn: K1,
+K13, K2, K14… — a passage every 15°, at 74 rpm every 33.75 ms. The motor agent (No. 10) is the master: it keeps common
+time, listens to finds and talks to the server; it takes no part in the tables.
+
+Switched on with `vl=2`. There is no pumping and no volley: sensor windows are always open, the radio works only in the
+gaps between windows.
+
+### The gap
+
+A window is ±`win`/2 around the top; between the windows of neighbouring passages there is a gap of `pp − win` degrees.
+
+| window | window length | gap | what is in the gap |
+|---|---|---|---|
+| ±4° (`win=8`) | 18 ms | 15.8 ms | find 0.1 ms, burst of tables up to 2.7 ms, reserve 3 ms; margins of 4.9 ms at the edges |
+| ±5° (`win=10`) | 22.5 ms | 11.3 ms | the same; margins of 2.6 ms |
+
+How one passage goes (example: K1):
+
+1. The K1 window has closed. The agent reads the sensor buffer (about 7 ms; with `mg=1` it also waits for a fresh field
+   reading, about 11 ms), hashes every record and tests the candidates.
+2. The find — or "empty" if there are no primes — goes into the gap after the window of the next passage (K13). Nobody
+   else sends in that gap: each gap has one owner. The frame is placed in the middle of the gap, so that a phase wobble
+   of a degree or two does not touch other windows. Too late — it goes into the nearest later gap (counter "not in own
+   gap"). The frame carries the K number, the top time in the master's clock, the board status and up to 4 numbers.
+3. Everyone who received the find frame immediately emits its whole table: finds of the last turn, up to 20 rows (K
+   number, window, first 8 bytes of the number). All emit at once; the radio itself lays the frames out into a burst —
+   each waits for free air. Hearing the other tables is not required: what matters is the fact of emission, and that is
+   what we count, by the radio's "frame sent" report. The new item — the find — is received by everyone: one gap owner
+   sends it, there is no competition.
+4. If the window of the board's own sensor is open (the phase has drifted), the board stays silent and counts "not
+   emitted".
+5. The last 3 ms of the gap are the reserve: the master's time mark (once a second), pieces of settings for boards off
+   the router, the master's report to the server.
+
+A board without a sensor number (`kn=0`, ground) has no gap of its own: its find goes into the reserve of the gap after
+someone else's find.
+
+A calibration run comes first: by gravity each sensor shows its own top — near zero, with an offset that this run
+measures; it also gives the exact sensor angle on the disk and the speed. The firmware does not have this run yet: for
+now the sensor angles are taken as exactly 30° apart.
+
+### Wheel phase
+
+For the passages to alternate, wheel 2 must lag by exactly 15°. The master, the motor agent and the server hold this
+together.
+
+* **The master measures.** Every find frame carries the K number and the top time. The wheel's turn comes from the
+  repeated top of the same sensor, the numbering direction from neighbouring passages, the wheel angle at the top of
+  sensor j is 30·j. The other wheel is extended from its last mark by its own turn; the difference is the phase, the
+  lag of wheel 2.
+* **The motor agent holds.** Every 20 ms: error = phase − set lag; PWM trim of wheel 2 = 1.3 ‰ per degree plus the
+  accumulated part (0.4 ‰ per degree·second, up to ±100 ‰); in total no more than ±120 ‰ and no higher than 790 ‰ on
+  the bridge. If the phase is older than 1.5 s only the accumulated part stays. With alternating current (coil) the
+  phase is not touched.
+* **The server drives.** Wheel 1 as usual, PI on speed; with no rim sensor the speed comes from the top marks in the
+  master's report. Wheel 2 gets the same PWM as wheel 1, without its own PI: two controllers on one wheel would fight.
+  The MOT command gets `ph=<lag in tenths of a degree>` and `pb=<bridge of wheel 2>`, off is `ph=-1`. Works only with
+  the wheels "together" or "towards each other".
+
+Switch on: `POST /api/motors {"phase": 15}`, off: `{"phase": null}`; in a program step — the key `phase`.
+
+### What the server sees
+
+* The `vl` packet of a board on the router, key `pm`: find frames, reasons to emit, emitted, not emitted, finds
+  received, tables heard, not in own gap, no gap, window queue full.
+* The master's `vp` report once a second with `pm=1`. `pw`: wheel speeds ×100 from the marks, phase ×10, marks per
+  wheel, whether the motor agent holds the phase, its error ×10, trim ‰. `ph`: per slot — how many find frames and tables
+  the master heard. The `st` rows carry the five emission counters of each board.
+* The motor agent, telemetry `mot.ph`: holding or not, lag, bridge of wheel 2, error, trim, phase age.
+* `/api/motors`: `phase`, `phase_on`, `phase_meas`.
+
+### Model
+
+`tools/pass_sim.py` is a model without boards with the same numbers as the firmware: two wheels, 24 sensors, windows,
+counting, gaps, radio waiting for a free channel, the master with the phase, the motor agent and the server. Motor 2 is
+4 % stronger, the load wobbles by 1 % per turn, sensors are mounted with an error of ±0.5°. A 60 s run at 74 rpm,
+results for the second half:
+
+| variant | all 12 emitted | frames in another window | phase error: median, 95 % | phase locked in |
+|---|---|---|---|---|
+| ±4°, `mg=0` | 100 % | 0 | 0.5°, 1.7° | 11 s |
+| ±4°, `mg=1` | 100 % | 0 | 0.5°, 1.7° | 10 s |
+| ±4°, motor 2 stronger by 10 % | 100 % | 0 | 0.5°, 1.7° | 12 s |
+| ±5°, `mg=0` | 91.7 % | 345 | 0.5°, 1.7° | 11 s |
+| ±4°, no phase trim | 100 % | 384 | the phase drifts | — |
+
+Burst of tables: median 2.3 ms, longest 2.7 ms. With `mg=1`, 1.5 % of finds miss their own gap and go into the next
+one. Conclusion: for `vl=2` use a ±4° window; ±5° only if the phase holds to better than a degree.
+
+![Model: phase error and PWM trim of wheel 2](../img/phase3_pass_lock.svg)
+
+*Solid — phase error, dashed — PWM trim of wheel 2 (model, 60 s).*
+
+What the model leaves out: router frames (beacons, acknowledgements) do not follow our schedule, and the master talks
+to the server through the router. The server–simulator chain is tested (`tools/sim_agents.py`: master report, phase in
+the MOT command, motor agent response). The firmware builds; it is not tested on boards — there are no sensors yet.
+
+## 14. Volley right after the window, table for the whole run (`va`)
+
+The main plan since 17.12.2026. It runs on top of `vl=2` (by passages) and only with unhashed numbers (`hs=0`). It is
+switched on by `va=1`; the server refuses `va` without `vl=2` or with hashing on a counting board.
+
+1. A sensor window closes and its numbers are checked (about 1 ms). The find frame goes out **at once**, without waiting
+   for a gap. It carries every prime of the window, 4 bytes each: record number and axis, value (3 bytes). Up to 40
+   numbers fit.
+2. Everyone who received the find, and the author itself, adds it to its table and at once emits **the whole table**, in
+   pieces of 140 rows (frame `M_CTAB`, up to 600 bytes). A row is 4 bytes: K and axis, value.
+3. The table is not cleared until the run ends: every find is its own row, repeats stay. With the same set of
+   participants the table survives a settings change (program steps). It is reset when the set changes, the volley is
+   switched off or `va` is cleared. The limit is 8192 rows (about 27 minutes at five primes a second); after that new
+   rows are not added (the “did not fit” counter).
+4. While its own sensor window is open, a board does not emit and waits for the window to end. A new find arriving
+   before the emission ends restarts the emission with the whole table (the “cut” counter).
+5. Telemetry, the master's time mark and relay pieces go out once the tables have finished: the board's own emission is
+   over and no pieces from others have been heard for 10 ms.
+
+Primes only — `vc=0`. Wheel 2 is held 180° from wheel 1 (`phase: 180` on the motors): the wheels' windows come half a
+turn apart, with about 390 ms of air between them. Estimate: 10 minutes give about 3,000 rows, and all 12 boards emit
+them at 24 Mbit/s in about 80 ms; an hour no longer fits into half a turn.
+
+Packet `vl`, key `ct`: rows in the table, did not fit, emissions started, finished, cut, table frames, waited for own
+window, pieces from others received, numbers that did not fit the find frame, frames the radio refused. The master
+counts heard tables in its `vp` report (`t_heard`, by the first piece). The run is `exp_main.py` (outside the
+repository): step 1 is the static reference, step 2 is accumulation.
+
+Tested on 17.12 (runs №72 and №73, all 12 wheel boards): the volley reaches every board, 3–9 % of emissions are cut
+(a new find arrives before the emission ends), no radio errors, and static №8 shows no anomalies. The phase lock is
+removed: locked wheels turn at one speed, while sensors at different radii (167 and 172 mm) are weightless at different
+speeds; now each wheel holds its own (motors in `zerog` mode). The window is wider: entry at |a| < 200 mg (`ea`),
+50 ms of reading (`wd`) — a window on every turn, about 8 primes per window. With this window the table reaches its
+8,192-row limit in the 7th minute.
+
+**Fresh only (`va=2`).** The table is a single find: on receiving a find, a board emits only its primes and does not
+repeat old ones; the table limit does not matter and an emission is one piece. `ct` gains rows taken in total and the
+mode (1 or 2).
+
+**Bit width and repeated readings.** Acceleration is 18 bits and rotation 19 (per the ICM-42688 datasheet), no longer
+inferred from the data: one faulty reading switched to 20 bits and the primes vanished (№6, run №72). A reading with
+nonzero low bits is dropped (`hr`, sixth number counts them). The sensor is polled at 200 Hz and outputs at 200 Hz:
+sometimes there is no new reading yet and the registers return the previous one without a 20-bit packet — such a poll
+no longer goes into windows (in №73 a quarter of the windows were 16-bit with a repeated record). Firmware
+`d15869c-dirty-va3`.

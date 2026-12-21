@@ -42,6 +42,7 @@ from coils import Coils, ac_word as coils_ac_word
 from battery import Batteries
 from safety import Guard
 from rimcal import RimCal
+import p3cal
 from analysis import G as G_STD, gyro_eps, rim_fit
 from primecheck import BASES, is_probable_prime, Pool as PrimePool
 import nullmodel
@@ -59,10 +60,11 @@ REGISTRY = os.path.join(ROOT, "registry", "devices.csv")
 
 def set_data_dir(path):
     """Папка данных: сырьё, управление, сессии, программы, статические."""
-    global DATA, RAW_DIR, CONTROL, COMMANDS, SESS_DIR, SESS_INDEX, PROG_DIR, PRIME_DIR, RIG_FILE
+    global DATA, RAW_DIR, CONTROL, COMMANDS, SESS_DIR, SESS_INDEX, PROG_DIR, PRIME_DIR, WLOG_DIR, RIG_FILE
     DATA = path
     RAW_DIR = os.path.join(DATA, "raw")
     PRIME_DIR = os.path.join(DATA, "primes")
+    WLOG_DIR = os.path.join(DATA, "wlog")          # 17.12: журнал окон — все числа окон без хеша (hs=0)
     CONTROL = os.path.join(DATA, "control.json")
     COMMANDS = os.path.join(DATA, "commands.jsonl")
     SESS_DIR = os.path.join(DATA, "sessions")
@@ -174,20 +176,35 @@ DEFAULT_CFG = {"src": 1, "bits": 256, "nb": 8, "all": 0, "td": 1000, "tmax": 73,
                "xf": 4, "rw": 4, "sq": 0, "tc": 1, "sx": 0, "det": 0, "seg": 0, "ba": [],
                # фаза 3: окна невесомости датчиков (p3, ширина win °, сдвиг wo °, чтение fm) и залп (vl; ведущий vm;
                # накачка vn оборотов, ожидание vj мс, пар тактов vr, окно сервера vs мс, сверка vc)
+               "rb": 0, "rr": 100, "wa": 216, "ohz": 1000,
                "p3": 0, "win": 30, "wo": 0, "fm": 0, "vl": 0, "vm": 0, "vn": 5, "vj": 40, "vr": 1, "vs": 80, "vc": 0,
                # через посредника: агент обода уходит с роутера, пока слышит ведущего (gw); без меток gt с — сам возвращается
                "gw": 0, "gt": 20,
                # такт излучения перед залпом: платы без роутера передают находки в один миг на каналах 1, 6, 11
-               "ve": 0}
+               "ve": 0,
+               # по попаданиям (vl=2, docs/phase3.md раздел 13): поле в хеш (mg: 1 — 9 чисел, 0 — 6), номер К первого
+               # датчика платы (kn, 0 — не задан), шаг попаданий pp градусов
+               "mg": 1, "kn": 0, "pp": 15, "va": 0,
+               # вход в окно: модуль ускорения ниже ea мg (0 — по win), читать wd мс после входа (0 — по win и скорости)
+               "ea": 100, "wd": 18,
+               # 17.12: числа окон — 1: запись → SHA-256 (256 бит); 0: без хеша, каждое показание оси — число полной
+               # разрядности датчика (ускорение 18 бит, вращение 19); nx — какие: 1 ускорение, 2 вращение, 4 модуль
+               # ускорения, сумма — вместе
+               "hs": 1, "nx": 3,
+               # калибровка медленным вращением (server/p3cal.py): pc=1 — окон нет, датчики шлют окружности тяжести;
+               # c0x…c1z — сдвиг нуля датчиков окон 0 и 1, 0,1 мg (свои у агента; вычитается перед |a|)
+               "pc": 0, "c0x": 0, "c0y": 0, "c0z": 0, "c1x": 0, "c1y": 0, "c1z": 0}
 # Свои у каждого агента (не задано — как общие).
 OWN_KEYS = ("src", "raw", "xf", "rw", "det", "tmax", "txp", "cpu", "ping", "led", "role", "sf", "ss", "sg", "tl", "rmm", "afs", "avg", "ba",
-            "p3", "win", "wo", "fm", "vl", "vm", "gw")
+            "p3", "win", "wo", "fm", "vl", "vm", "gw", "mg", "kn", "ea", "wd", "hs", "nx", "pc", "c0x", "c0y", "c0z", "c1x", "c1y", "c1z")
 # Меняются на ходу: номер настройки прежний, счёт не обнуляется.
-SOFT_KEYS = ("tmax", "txp", "ping", "hb", "led", "tp", "tl", "tq", "rmm", "afs", "avg", "pl", "dur", "ro", "rt", "seg")
+SOFT_KEYS = ("tmax", "txp", "ping", "hb", "led", "tp", "tl", "tq", "rmm", "afs", "avg", "pl", "dur", "ro", "rt", "seg",
+             "pc", "c0x", "c0y", "c0z", "c1x", "c1y", "c1z")
 # Всё остальное — «работа»: смена даёт новый номер, счёт с нуля (в группе — у всех).
 HARD_KEYS = ("src", "bits", "nb", "all", "td", "mode", "nr", "k", "pre", "cpu", "run", "grp", "gm",
              "role", "sm", "sf", "cf", "sh", "bgr", "ss", "sg", "bg", "bm", "ba", "dc", "gv", "rk", "pw", "raw", "xf", "rw", "sq", "tc", "det",
-             "p3", "win", "wo", "fm", "vl", "vm", "vn", "vj", "vr", "vs", "vc", "gw", "gt", "ve")
+             "p3", "win", "wo", "fm", "vl", "vm", "vn", "vj", "vr", "vs", "vc", "gw", "gt", "ve", "mg", "kn", "pp", "ea", "wd", "hs", "nx",
+             "va", "rb", "rr", "wa", "ohz")
 SCAT_KEYS = ("role", "sm", "sf", "cf", "sh", "bgr", "ann", "adrop", "heard", "prx", "stx", "sdrop", "swait",
              "chs", "chf", "chd", "slat", "sn", "sbg", "bclost", "rxdrop")
 
@@ -199,7 +216,8 @@ agents = {}                # mac -> состояние
 series = {}                # (mac, метрика) -> deque[(t, v)]
 recent = {}                # mac -> deque[сырой пакет]
 stats = {"rx": 0, "bad": 0, "err": 0, "err_last": "", "udp_t": 0.0, "started": time.time()}   # err — исключения в приёмнике
-control = {"next_cid": 1, "desired": {}, "common": None, "own": {}, "compose": {}}
+control = {"next_cid": 1, "desired": {}, "common": None, "own": {}, "compose": {},
+           "cb": {}}         # сдвиг нуля датчиков окон по агентам {mac: {c0x…c1z}} — калибровка (p3cal); поверх любых настроек
 # desired: mac -> настройки с cid; common — общие с панели; own: mac -> свои параметры агента
 cmd_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 
@@ -246,11 +264,12 @@ def verify_prime(a, hexstr, bits):
     v = a["verify"]
     if not hexstr or hexstr == v["last"]:
         return
-    try:
-        n = int(hexstr, 16)
+    raw = hexstr.isdigit() and len(hexstr) < max(1, (int(bits or 0) + 3) // 4)
+    try:                               # 17.12 вечер: без хеша (hs=0) плата шлёт показание оси десятичным числом любой
+        n = int(hexstr, 10 if raw else 16)   # длины — это не 256-битное шестнадцатеричное; раньше такие шли в «ошибку счёта»
     except ValueError:
         return
-    ok = n.bit_length() == bits and n % 2 == 1 and is_probable_prime(n)
+    ok = (n >= 2 and is_probable_prime(n)) if raw else (n.bit_length() == bits and n % 2 == 1 and is_probable_prime(n))
     v["n"] += 1
     v["last"], v["last_ok"] = hexstr, ok
     if not ok:
@@ -421,6 +440,8 @@ def ingest(t, ip, text, live=False):
             return
         if p.get("type") in ("p3", "vl"):              # фаза 3: окна невесомости датчиков; залп (общее время, такты)
             a[p["type"]] = {"t": round(t, 3), **{k: v for k, v in p.items() if k not in ("v", "type", "mac", "fw", "sk")}}
+            if p["type"] == "p3":                      # калибровка медленным вращением: новые отрезки по номеру
+                p3cal_take(mac, t, p)
             recent.setdefault(mac, deque(maxlen=RECENT_LEN)).append({"rx": round(t, 3), **p})
             return
         if p.get("type") == "nbr":                     # соседи по пульсу: [номер, сигнал, с давности, кадров, считает, °C]
@@ -570,8 +591,12 @@ def put(mac, key, t, v, n=SERIES_LEN):
 
 def ingest_imu(a, mac, p, tt):
     """Колесо: каждый законченный оборот — точка; оси колеса — показания 20 Гц."""
+    prev = a.get("imu") or {}
     a["imu"] = {k: p.get(k) for k in ("n", "hz", "w", "t", "revs", "r_set", "err", "frame", "ax", "rd")}
     a["imu"]["t_rx"] = tt
+    for k in ("rev_rpm", "rev_key", "rev_t"):    # пакет без законченного оборота — последнее показание за оборот остаётся
+        if k in prev:
+            a["imu"][k] = prev[k]
     revs = p.get("rev") or []          # [t, период, об/мин, k, k по радиусу, радиус, |f| верх, низ]
     if revs:
         t_last = revs[-1][0]
@@ -586,6 +611,9 @@ def ingest_imu(a, mac, p, tt):
                            ("w_fmin", r[6]), ("w_fmax", r[7])):
                 put(mac, key, ts, v)
         a["imu"]["last_rev"] = a["wrevs"][-1]
+        rr = [r[2] for r in revs if len(r) > 2 and r[2]]
+        if rr:                             # 17.12: регулятору — среднее за обороты этого пакета (один шаг ПИ на пакет)
+            a["imu"]["rev_rpm"], a["imu"]["rev_key"], a["imu"]["rev_t"] = sum(rr) / len(rr), revs[-1][0], tt
         imc_merge(a, mac)                  # форма кривой могла прийти раньше оборотов
     a["imu"]["gs"] = (a.get("imc") or {}).get("gs")
     top_note(a, p, tt)
@@ -922,18 +950,27 @@ def ingest_prm(t, ip, mac, p, live, known=None):
     номер настройки, бит, откуда (0 — каждый сам, 1 — сообща), число, проверка (1/0).
     При перечитывании сырья (live=False) проверка короткая — одной базой. known — {число: проверка}
     от помощников (prm_worker)."""
-    rows, fails = [], []
+    rows, fails, wl, fixed = [], [], [], []
     for rec in p.get("p") or []:
         try:
             ms, hx, src = int(rec[0]), str(rec[1]).upper(), int(rec[2]) if len(rec) > 2 else 0
             n = int(hx, 16)
         except (TypeError, ValueError, IndexError):
             continue
+        if src >= 16:                  # 17.12: журнал окон (hs=0) — все числа окна, не простые: отдельно
+            wl.append((ms, src - 16, hx))
+            continue
         bits = len(hx) * 4
-        ok = n.bit_length() == bits and n % 2 == 1 and (known[n] if known and n in known
-                                                         else is_probable_prime(n, quick=not live))
+        raw = src in (4, 5)            # без хеша: показание оси как есть — длина любая, 2 тоже простое
+        if raw:
+            ok = n >= 2 and all(n % q for q in range(2, math.isqrt(n) + 1)) if n < (1 << 32) else is_probable_prime(n)
+        else:
+            ok = n.bit_length() == bits and n % 2 == 1 and (known[n] if known and n in known
+                                                            else is_probable_prime(n, quick=not live))
         if not ok:
             fails.append(hx)
+        if not raw:
+            fixed.append((ms, hx))
         rows.append(f"{t:.3f} {ms} {p.get('cid', 0)} {bits} {src} {hx} {1 if ok else 0}\n")
     tt = round(t, 3)
     with lock:
@@ -944,8 +981,13 @@ def ingest_prm(t, ip, mac, p, live, known=None):
         pl["n"] += len(rows)
         pl["fail"] += len(fails)
         pl["fail_list"] = (pl["fail_list"] + fails)[-10:]
-        guard_add(p.get("cid", 0), [r.split()[5] for r in rows], fails)
-        prm_stats_add(mac, p.get("cid", 0), p.get("bits"), [(int(r.split()[1]), r.split()[5]) for r in rows])
+        # счётчики бит и сторож — только для чисел постоянной длины (с хешем); у чисел без хеша длина плавает
+        guard_add(p.get("cid", 0), [hx for _, hx in fixed], [hx for hx in fails if any(hx == f[1] for f in fixed)])
+        prm_stats_add(mac, p.get("cid", 0), p.get("bits"), fixed)
+        if wl:
+            w = a.setdefault("wlog", {"n": 0, "t": 0})
+            w["n"] += len(wl)
+            w["t"] = tt
         if ratings:
             for hx in fails:
                 ratings.on_prime_fail(t, mac, a["id"], hx, live)
@@ -955,12 +997,39 @@ def ingest_prm(t, ip, mac, p, live, known=None):
             for _ in rows:
                 pl["t"].append(tt)
         recent.setdefault(mac, deque(maxlen=RECENT_LEN)).append(
-            {"rx": tt, "type": "prm", "cid": p.get("cid"), "n": len(rows), "lost": p.get("lost")})
+            {"rx": tt, "type": "prm", "cid": p.get("cid"), "n": len(rows), "wl": len(wl), "lost": p.get("lost")})
     if live and rows:
         d = os.path.join(PRIME_DIR, time.strftime("%Y-%m-%d", time.localtime(t)))
         os.makedirs(d, exist_ok=True)
         with open(os.path.join(d, mac.replace(":", "") + ".txt"), "a", encoding="utf-8") as f:
             f.writelines(rows)
+    if live and wl:
+        # data/wlog/<дата>/<mac>.jsonl — строка на окно: время сервера, часы агента мс, настройка, датчик, номер окна,
+        # дно окна мg, nx, сдвиги до разрядности (ускорение, вращение), есть ли 20 бит, записи — 6 слов датчика со
+        # знаком (20 бит; при hr=0 — 16-битные показания)
+        out = []
+        for ms, sensor, hx in wl:
+            try:
+                b = bytes.fromhex(hx)
+            except ValueError:
+                continue
+            if len(b) < 6 or (len(b) - 6) % 18:
+                continue
+            recs = []
+            for i in range((len(b) - 6) // 18):
+                r = []
+                for k in range(6):
+                    u = int.from_bytes(b[6 + 18 * i + 3 * k:9 + 18 * i + 3 * k], "little") & 0xFFFFF
+                    r.append(u - (1 << 20) if u & 0x80000 else u)
+                recs.append(r)
+            out.append(json.dumps({"t": round(t, 3), "ms": ms, "cid": p.get("cid", 0), "s": sensor,
+                                   "seq": int.from_bytes(b[0:2], "little"), "amin": int.from_bytes(b[2:4], "little"),
+                                   "nx": b[4], "sha": b[5] & 0x0F, "shg": (b[5] >> 4) & 0x07, "hr": b[5] >> 7,
+                                   "r": recs}, separators=(",", ":")) + "\n")
+        d = os.path.join(WLOG_DIR, time.strftime("%Y-%m-%d", time.localtime(t)))
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, mac.replace(":", "") + ".jsonl"), "a", encoding="utf-8") as f:
+            f.writelines(out)
 
 
 def plog_brief(a, now):
@@ -1160,6 +1229,7 @@ def load_control():
             control["common"] = c.get("common")
             control["own"] = dict(c.get("own", {}))
             control["compose"] = dict(c.get("compose", {}))
+            control["cb"] = dict(c.get("cb", {}))
         except Exception as e:
             print(f"[ctl] не прочитан {CONTROL}: {e}", flush=True)
 
@@ -1185,6 +1255,75 @@ def save_control():
     replace_retry(tmp, CONTROL)
 
 
+# ---------------- калибровка датчиков окон медленным вращением (server/p3cal.py) ----------------
+p3cal_segs = {}             # (mac, номер датчика) → [отрезок, …] — новые по номеру отрезка; пусто после «очистить»
+
+
+def p3cal_take(mac, t, p):
+    """Из пакета p3: последний отрезок калибровки каждого датчика — если номер новый. Под lock."""
+    for s in p.get("s") or []:
+        seg = p3cal.seg_from_tel(s.get("cal"))
+        if not seg:
+            continue
+        key = (mac, int(s.get("i", 0)))
+        lst = p3cal_segs.setdefault(key, [])
+        if lst and lst[-1]["seq"] == seg["seq"]:      # тот же отрезок в следующей телеметрии; меньший номер —
+            continue                                   # плата перезапустилась, отрезок новый
+        seg["t"] = round(t, 3)
+        seg["pc"] = p.get("pc")
+        lst.append(seg)
+        del lst[:-200]
+
+
+P3CAL_KEYS = ("c0x", "c0y", "c0z", "c1x", "c1y", "c1z")
+
+
+def p3cal_set(sets):
+    """{mac: {pc?, c0x…c1z?}} — поменять только эти ключи у того, что агент уже делает (на ходу, номер прежний).
+    Сдвиг нуля запоминается (control["cb"]) и идёт поверх любых следующих настроек; pc — только до следующей настройки."""
+    sends = []
+    with lock:
+        for mac, d in (sets or {}).items():
+            mac = mac.lower()
+            if mac not in agents:
+                raise ValueError(f"нет такого агента: {mac}")
+            prev = control["desired"].get(mac)
+            if not prev:
+                raise ValueError(f"№{agents[mac].get('id')}: настроек ещё не задавали — сначала «Применить» или состав")
+            new = validate_cfg({**prev, **{k: v for k, v in d.items() if k in ("pc",) + P3CAL_KEYS}})
+            cb = {k: new[k] for k in P3CAL_KEYS}
+            if any(cb.values()):
+                control["cb"][mac] = cb
+            else:
+                control["cb"].pop(mac, None)
+            control["desired"][mac] = {**prev, "pc": new["pc"], **cb}
+            if agents[mac]["ip"]:
+                agents[mac]["cfg_sent"] = time.time()
+                sends.append((cfg_line(control["desired"][mac]), agents[mac]["ip"]))
+        save_control()
+    for line, ip in sends:
+        send_line(line, ip)
+    print(f"[p3cal] на ходу: {sets}", flush=True)
+
+
+def p3cal_state():
+    """Отрезки и расчёт по каждому датчику: сдвиг нуля, радиус, направление на ось, ось колеса."""
+    with lock:
+        segs = {k: list(v) for k, v in p3cal_segs.items()}
+        names = {m: agents[m].get("id") for m, _ in segs if m in agents}
+    out = []
+    for (mac, i), lst in sorted(segs.items(), key=lambda kv: (str(names.get(kv[0][0])), kv[0][1])):
+        fit = p3cal.sens_fit(lst)
+        out.append({"mac": mac, "id": names.get(mac), "i": i, "n": len(lst), "good": sum(1 for x in lst if p3cal.good(x)),
+                    "rpm": sorted({round(x["w"] * 60 / (2 * math.pi)) for x in lst if p3cal.good(x)}),
+                    "last": lst[-1] if lst else None, "fit": fit,
+                    "keys": ({f"c{i}{ax}": int(round(fit["bias_mg"][j] * 10)) for j, ax in enumerate("xyz")}
+                             if fit and i < 2 else None)})
+    with lock:
+        cb = {m: dict(v) for m, v in control["cb"].items()}
+    return {"sens": out, "cb": cb}
+
+
 def cfg_line(c):
     line = (f"CFG cid={c['cid']} src={c['src']} bits={c['bits']} nb={c['nb']} all={c['all']} td={c['td']}"
             f" tmax={c.get('tmax', 73)} mode={c.get('mode', 0)} nr={c.get('nr', 1)} run={c.get('run', 0)}"   # без поля run — стоять
@@ -1200,8 +1339,16 @@ def cfg_line(c):
             f" bm={','.join(m.replace(':', '') for m in c.get('bm', []))}"   # иначе агент помнит старый
             f" ba={','.join(str(i) for i in c.get('ba', []))}")          # чьи простые поглощать (пусто — всех)
     line += f" p3={c.get('p3', 0)} vl={c.get('vl', 0)} gw={c.get('gw', 0) if c.get('vl') else 0}"           # фаза 3: всегда, иначе не выключить; прежняя прошивка их не знает и пропускает
+    line += f" rb={c.get('rb', 0)}"
+    if c.get("rb"):
+        line += f" rr={c['rr']} wa={c['wa']} ohz={c['ohz']}"
     if c.get("p3"):
-        line += f" win={c.get('win', 30)} wo={c.get('wo', 0)} fm={c.get('fm', 0)}"
+        line += (f" win={c.get('win', 30)} wo={c.get('wo', 0)} fm={c.get('fm', 0)} mg={c.get('mg', 1)}"
+                 f" ea={c.get('ea', 100)} wd={c.get('wd', 18)} hs={c.get('hs', 1)} nx={c.get('nx', 3)}")
+    line += (f" pc={c.get('pc', 0)}"                                 # калибровка и сдвиг нуля — всегда: иначе агент помнит старые
+             + "".join(f" {k}={c.get(k, 0)}" for k in ("c0x", "c0y", "c0z", "c1x", "c1y", "c1z")))
+    if c.get("vl") == 2:                                           # по попаданиям: номер датчика, шаг, накопление
+        line += f" kn={c.get('kn', 0)} pp={c.get('pp', 15)} va={c.get('va', 0)}"
     if c.get("vl"):
         line += (f" vm={c.get('vm', 0)} vn={c.get('vn', 5)} vj={c.get('vj', 40)} vr={c.get('vr', 1)}"
                  f" vs={c.get('vs', 80)} vc={c.get('vc', 0)} gt={c.get('gt', 20)} ve={c.get('ve', 0)}")
@@ -1228,7 +1375,13 @@ def send_line(line, ip):
 
 GW_FRESH_S = 30.0          # сколько секунд слову посредника о плате верим: она без роутера, настройки — через него
 VP_ST = ("id", "slot", "cid", "rseq", "rok", "temp", "mv", "heap", "pr", "cand", "wins", "drop", "serr", "vol", "bal",
-         "rssi", "mrssi", "flags", "em")
+         "rssi", "mrssi", "flags", "em",
+         # по попаданиям (vl=2): кадров находки, поводов излучить таблицу, излучил, не излучил, принял находок
+         "pfx", "ptrig", "ptx", "pskip", "pheard")
+# Отчёт ведущего «по попаданиям» (ключ pw): обороты колёс ×100 по меткам верха, фаза колеса 2 к колесу 1 в десятых
+# градуса (−1 — нет), меток за отчёт по колёсам, держит ли агент моторов фазу, его ошибка в десятых, поправка ШИМ ‰.
+VP_PW = ("rpm1", "rpm2", "d12", "n1", "n2", "lock", "err", "trim")
+PASS_FRESH_S = 3.0          # обороты колеса по меткам верха свежее этого — вместо датчика обода
 
 
 def relay_for(ip):
@@ -1246,7 +1399,9 @@ def ingest_vp(t, ip, mac, p, live):
     """Пакет посредника (ведущий залпа, агент моторов) после каждого залпа. С ключом st — состояния участников,
     как они сами сообщили в последнем такте: строки по VP_ST. С ключом f — находки такта 1: [автор, датчик,
     мс от начала накачки, число]. Находки настоящего залпа (kind 0) идут в тот же журнал простых, что и свои
-    пакеты плат, под именем автора; контрольного (kind 1, составные) — только считаются.
+    пакеты плат, под именем автора; контрольного (kind 1, составные) — только считаются. С ключом ax — ось колеса
+    участников с датчиком обода вокруг прошлого залпа: [номер, цикл, 40 отсчётов мg] — только в сырой журнал
+    (разбор пары, docs/pair.md).
     Плата без роутера сама серверу не пишет: «жива» и «какая настройка применена» — по слову посредника; не та
     настройка — повтор через него."""
     sends, per = [], {}
@@ -1258,8 +1413,17 @@ def ingest_vp(t, ip, mac, p, live):
         if "st" in p:
             m["vp"] = {"t": round(t, 3), **{k: p.get(k) for k in ("cid", "cyc", "kind", "bal", "ns", "h", "rev", "nf", "rl")},
                        "sham": (m.get("vp") or {}).get("sham", 0)}
+            pw = p.get("pw")
+            if p.get("pm") and isinstance(pw, list) and len(pw) >= len(VP_PW):   # по попаданиям: колёса по меткам
+                w = dict(zip(VP_PW, pw))
+                m["pass"] = {"t": round(t, 3), "tms": p.get("tms"),
+                             "rpm": [w["rpm1"] / 100.0 if w["rpm1"] else None, w["rpm2"] / 100.0 if w["rpm2"] else None],
+                             "d12": w["d12"] / 10.0 if w["d12"] >= 0 else None, "marks": [w["n1"], w["n2"]],
+                             "lock": w["lock"], "err": w["err"] / 10.0, "trim": w["trim"],
+                             # кто прислал ведущему за отчёт: слот → [кадров находки, таблиц]
+                             "heard": {int(r[0]): [r[1], r[2]] for r in p.get("ph") or [] if isinstance(r, list) and len(r) >= 3}}
             for row in p.get("st") or []:
-                if not isinstance(row, list) or len(row) < len(VP_ST) - 1:   # без последнего (em) — прежняя сборка
+                if not isinstance(row, list) or len(row) < 18:   # без em и счётчиков попаданий — прежние сборки
                     continue
                 st = dict(zip(VP_ST, row))
                 am = by_id.get(st["id"])
@@ -1269,6 +1433,13 @@ def ingest_vp(t, ip, mac, p, live):
                 a["gwt"] = {"t": round(t, 3), "via": mac, "cyc": p.get("cyc"), **st}
                 if st["flags"] & 1:                     # без роутера: жива — по слову посредника
                     a["last"] = max(a["last"] or 0, t)
+                    # 09.12: и номер настройки со счётчиками — по его слову (своей телеметрии у платы без роутера нет):
+                    # программа подтверждает настройку, видит, что плата не замолчала, и снимает итоги шага по ним
+                    if a.get("gen") is not None and t > (a.get("tel_t") or 0):
+                        a["gen"] = {**a["gen"], "cid": st["cid"], "pr": st["pr"], "cand": st["cand"]}
+                        a["tel_t"] = t
+                        if isinstance(st["temp"], (int, float)) and st["temp"]:
+                            a["values"] = {**(a.get("values") or {}), "temp": st["temp"]}
                 want = control["desired"].get(am)
                 if live and st["flags"] & 1 and want and want["cid"] != st["cid"] and t - a["cfg_sent"] >= RESEND_S:
                     a["cfg_sent"] = t
@@ -1279,10 +1450,13 @@ def ingest_vp(t, ip, mac, p, live):
         elif recs:
             for author, sensor, dt, hx in (r[:4] for r in recs):
                 am = by_id.get(author)
+                hx, src = str(hx), 2 + int(sensor)
+                if len(hx) == 64 and not hx[:48].strip("0"):    # без хеша (hs=0): показание оси справа в 32-байтном слоте
+                    hx, src = hx[56:], 4 + int(sensor)
                 if am:
                     cid = (agents[am].get("gwt") or {}).get("cid", p.get("cid", 0))
                     per.setdefault(am, {"ip": agents[am].get("ip") or ip, "cid": cid, "p": []})["p"].append(
-                        [int(dt), str(hx), 2 + int(sensor)])
+                        [int(dt), hx, src])
         recent.setdefault(mac, deque(maxlen=RECENT_LEN)).append(
             {"rx": round(t, 3), "type": "vp", "cyc": p.get("cyc"), "kind": p.get("kind"), "bal": p.get("bal"),
              "st": len(p.get("st") or []), "f": len(recs)})
@@ -1397,14 +1571,50 @@ def validate_cfg(c):
         raise ValueError("усреднение статического акселерометра: 1, 2, 4 или 8 отсчётов")
     try:                                                            # фаза 3
         out.update({"p3": min(2, max(0, int(c.get("p3") or 0))), "win": int(c.get("win", 30)), "wo": int(c.get("wo", 0)),
-                    "fm": 1 if c.get("fm") else 0, "vl": 1 if c.get("vl") else 0, "vm": 1 if c.get("vm") else 0,
+                    "fm": 1 if c.get("fm") else 0, "vl": min(2, max(0, int(c.get("vl") or 0))), "vm": 1 if c.get("vm") else 0,
+                    "mg": 0 if c.get("mg", 1) in (0, "0", False) else 1, "kn": int(c.get("kn", 0)), "pp": int(c.get("pp", 15)),
+                    "ea": int(c.get("ea", 100)), "wd": int(c.get("wd", 18)), "hs": 0 if c.get("hs", 1) in (0, "0", False) else 1, "nx": int(c.get("nx", 3)),
                     "vn": int(c.get("vn", 5)), "vj": int(c.get("vj", 40)), "vr": int(c.get("vr", 1)),
                     "vs": int(c.get("vs", 80)), "vc": int(c.get("vc", 0)),
-                    "gw": 1 if c.get("gw") else 0, "gt": int(c.get("gt", 20)), "ve": 1 if c.get("ve") else 0})
+                    "gw": 1 if c.get("gw") else 0, "gt": int(c.get("gt", 20)), "ve": 1 if c.get("ve") else 0,
+                    "va": max(0, min(2, int(c.get("va") or 0)))})   # 1 — таблица за весь опыт, 2 — только свежие
     except (TypeError, ValueError):
-        raise ValueError("фаза 3: win, wo, vn, vj, vr, vs, vc — целые числа")
+        raise ValueError("фаза 3: win, wo, vn, vj, vr, vs, vc, kn, pp, ea, wd — целые числа")
+    try:
+        out.update({"pc": 1 if c.get("pc") else 0,
+                    **{k: int(c.get(k, 0) or 0) for k in ("c0x", "c0y", "c0z", "c1x", "c1y", "c1z")}})
+    except (TypeError, ValueError):
+        raise ValueError("сдвиг нуля c0x…c1z — целые, 0,1 мg")
+    if any(abs(out[k]) > 2000 for k in ("c0x", "c0y", "c0z", "c1x", "c1y", "c1z")):
+        raise ValueError("сдвиг нуля c0x…c1z: не больше ±2000 (±200 мg)")
+    for key, low, high in (("rb",0,200), ("rr",1,1000000), ("wa",1,3600), ("ohz",200,1000)):
+        value = c.get(key, DEFAULT_CFG[key])
+        if type(value) is not int or not low <= value <= high:
+            raise ValueError(f"{key} — целое число от {low} до {high}")
+        out[key] = value
+    if out["ohz"] not in (200, 500, 1000):
+        raise ValueError("ICM-42688 — 200, 500 или 1000 Гц")
+    if out["rb"]:
+        if (out["p3"]!=1 or out["role"] or out["mode"] or out["bits"]!=256 or out["det"]
+                or out["vl"] or out["pc"] or out["dc"] or out["tl"] or out["va"]):
+            raise ValueError("Сбор по оборотам требует режима генератора, p3=1, 256 бит, обычной телеметрии и отключённого старого залпа")
+        if type(c.get("wo",0)) is not int:
+            raise ValueError("Центр окна задаётся в целых градусах")
+        if out["wa"]*out["rb"]*out["ohz"] > 3600*90000:
+            raise ValueError("Буфер XYZ недостаточен. Уменьшите группу, ширину окна или частоту")
+        out.update(hs=0, nx=1, mg=0, ea=0, wd=0, fm=0, gw=0, vm=0)
+    if out["ea"] and not 20 <= out["ea"] <= 600:
+        raise ValueError("порог входа ea: 0 (по win) или 20–600 мg")
+    if not 1 <= out["nx"] <= 7:
+        raise ValueError("числа без хеша nx: 1 ускорение, 2 вращение, 4 модуль ускорения, сумма — вместе (1–7)")
+    if out["wd"] and not 3 <= out["wd"] <= 200:
+        raise ValueError("время чтения wd: 0 (по win) или 3–200 мс")
     if not 5 <= out["win"] <= 120:
         raise ValueError("окно невесомости win от 5 до 120°")
+    if not 0 <= out["kn"] <= 24:
+        raise ValueError("номер датчика kn от 0 (не задан) до 24")
+    if not 5 <= out["pp"] <= 90:
+        raise ValueError("шаг попаданий pp от 5 до 90°")
     if not -60 <= out["wo"] <= 60:
         raise ValueError("сдвиг окна wo от −60 до 60°")
     if not 1 <= out["vn"] <= 200:
@@ -1417,6 +1627,12 @@ def validate_cfg(c):
         raise ValueError("окно сервера vs от 20 до 2000 мс")
     if out["vc"] not in (0, 1, 2):
         raise ValueError("сверка залпа vc: 0, 1 или 2")
+    # накопление (основной план 17.12.2026): находка сразу после окна, таблица за весь опыт — только по попаданиям и
+    # только числа без хеша (в строке таблицы 3 байта значения)
+    if out["va"] and out["vl"] != 2:
+        raise ValueError("накопление va — только по попаданиям (vl=2)")
+    if out["va"] and out["p3"] and not out["pc"] and out["hs"]:
+        raise ValueError("накопление va — числа без хеша (hs=0)")
     if not 5 <= out["gt"] <= 120:
         raise ValueError("возврат на роутер gt: от 5 до 120 с без метки ведущего")
     return out
@@ -1456,6 +1672,10 @@ def apply_control(targets, cfg, own=None, force=False, remember=True, label=None
     cfg = validate_cfg(cfg)
     sends = []
     with lock:
+        if cfg["rb"] and cfg["run"]:
+            selected = list(agents) if targets == "all" else [m.lower() for m in targets]
+            if not selected or any(agents.get(m,{}).get("fw") != "turns3-v1" for m in selected):
+                raise ValueError("Выберите агент с прошивкой turns3-v1 и подключённым ICM-42688")
         if own is None:
             own = control.get("own") or {}
         else:                                      # свои параметры дополняют прежние (не стирают остальных агентов);
@@ -1477,7 +1697,9 @@ def apply_control(targets, cfg, own=None, force=False, remember=True, label=None
         targets = [m.lower() for m in targets if m.lower() in agents]
         if not targets:
             raise ValueError("нет агентов с прошивкой prime_lab")
-        eff = {m: validate_cfg({**cfg, **own.get(m, {})}) for m in targets}
+        eff = {m: validate_cfg({**cfg, **own.get(m, {}), **control["cb"].get(m, {})}) for m in targets}   # сдвиг нуля — всегда
+        if cfg["rb"] and cfg["run"] and any(eff[m]["wo"] != cfg["wo"] for m in targets):
+            raise ValueError("Индивидуальный сдвиг окна отличается от общего. Проверьте настройки агентов")
         old = [agents[m].get("id") or m[-5:] for m in targets
                if eff[m]["ss"] and eff[m]["role"] == 0 and agents[m]["gen"] and agents[m]["gen"].get("ss") is None]
         old_sg = [agents[m].get("id") or m[-5:] for m in targets if eff[m]["sg"] and eff[m]["role"] == 2
@@ -1597,8 +1819,8 @@ def apply_control(targets, cfg, own=None, force=False, remember=True, label=None
             for m in masters:
                 if slots:
                     src_c = eff[gens[0]] if gens else eff[m]
-                    eff[m].update({"vl": 1, "vm": 1, "run": 1, "gw": 0, "p3": 0, "mode": 0, "role": 3,
-                                   **{k: src_c.get(k, DEFAULT_CFG[k]) for k in ("vn", "vj", "vr", "vs", "vc", "ve", "gt")}})
+                    eff[m].update({"vl": 2 if src_c.get("vl") == 2 else 1, "vm": 1, "run": 1, "gw": 0, "p3": 0, "mode": 0, "role": 3,
+                                   **{k: src_c.get(k, DEFAULT_CFG[k]) for k in ("vn", "vj", "vr", "vs", "vc", "ve", "gt", "pp")}})
                 else:                              # генераторов с залпом не осталось — ведущий замолкает, платы вернутся на роутер
                     eff[m].update({"vl": 0, "vm": 0, "ve": 0})
             id_mac = {a["id"]: m for m, a in agents.items() if a.get("id")}
@@ -1686,7 +1908,7 @@ GROUND_CFG = {"role": 0, "mode": 0, "dc": 0, "bits": 256, "det": 0, "p3": 2, "pl
 # Свои параметры группы поверх набора (пульт): что ищем, шум, проверка, связь, тепло, журнал.
 GROUP_CFG_KEYS = ("bits", "nb", "all", "td", "src", "raw", "dc", "rk", "pw", "k", "pre", "nr", "txp", "cpu", "tmax", "pl",
                   "sm", "sh", "bgr", "sf", "cf", "ss",
-                  "p3", "win", "fm", "vl", "vn", "vr", "vs", "vc", "gw", "gt", "ve")   # фаза 3
+                  "p3", "win", "fm", "vl", "vn", "vr", "vs", "vc", "gw", "gt", "ve", "mg", "pp", "ea", "wd", "hs", "nx", "va")   # фаза 3
 GROUP_KEYS = "1234"
 SUBGROUPS = "абвгдежз"        # подгруппы на колесе (планшетка): буква у агента; без буквы — «а»
 
@@ -1842,7 +2064,9 @@ def ground_cfg(base, cfgs=(), volley=None):
     cfg.pop("role", None)
     if vl or volley:
         src = vl[0] if vl else {}
-        cfg.update({"vl": 1, "gw": src.get("gw", 1), **{k: src[k] for k in ("vn", "vr", "vs", "vc", "gt", "ve") if k in src}})
+        # по попаданиям (vl=2): заземление без номера датчика (kn=0) шлёт находку в запас щели после чужой находки
+        cfg.update({"vl": 2 if src.get("vl") == 2 else 1, "gw": src.get("gw", 1), "kn": 0,
+                    **{k: src[k] for k in ("vn", "vr", "vs", "vc", "gt", "ve", "pp") if k in src}})
     return cfg
 
 
@@ -2761,6 +2985,7 @@ def state():
                 "plog": plog_brief(a, now), "ota": a.get("ota"), "ota_cmd": a.get("ota_cmd"), "rbt": a.get("rbt"), "ws": a.get("ws"),
                 "p3": a.get("p3"), "vl": a.get("vl"),  # фаза 3: окна датчиков и залп (последний пакет)
                 "gwt": a.get("gwt"), "vp": a.get("vp"),   # через посредника: слово о плате; у посредника — последний залп
+                "pass": a.get("pass"),                # ведущий «по попаданиям»: обороты и фаза колёс по меткам верха
                 "nbr": a.get("nbr"),                  # кого слышит по пульсу ESP-NOW и с каким сигналом
                 "rating": rb.get(a["mac"]) or {"score": 100, "cat": "ok", "sys": [], "n": 0, "recent": []},
             })
@@ -2822,7 +3047,52 @@ def wheel_rpm(wheel):
             ws.append(w)
     if any(w > 5 for w in ws):                      # один датчик колеса потерял ось (0), другой крутится — ноль не в среднее
         ws = [w for w in ws if w >= 2]
-    return sum(ws) / len(ws) * rimcal.factor(wheel) if ws else None
+    if ws:
+        return sum(ws) / len(ws) * rimcal.factor(wheel)
+    return pass_rpm(wheel)
+
+
+REV_FRESH_S = 8.0          # под залпом пакет обода — раз в цикл (~4,4 с)
+
+
+def wheel_rev(wheel):
+    """Регулятору оборотов (17.12): (об/мин за целые обороты последнего пакета imu, ключ пакета, возраст с) по агентам
+    обода колеса ("1"/"2"); пакет не старше REV_FRESH_S; нет — None. С поправкой по тахометру (rimcal)."""
+    now = time.time()
+    with lock:
+        wheels = compose_state()["wheels"]
+        got = [(a["imu"]["rev_rpm"], a["imu"]["rev_key"], now - a["imu"]["rev_t"]) for m, a in agents.items()
+               if wheels.get(m) == wheel and a.get("imu") and a["imu"].get("rev_key") is not None
+               and now - (a["imu"].get("rev_t") or 0) < REV_FRESH_S]
+    if not got:
+        return None
+    return (sum(g[0] for g in got) / len(got) * rimcal.factor(wheel), tuple(sorted(g[1] for g in got)), max(g[2] for g in got))
+
+
+def pass_rpm(wheel):
+    """Обороты колеса ("1"/"2") по меткам верха — из отчёта ведущего «по попаданиям» (vl=2): платы обода без
+    роутера, пакетов imu нет. Колесо 1 — датчики К1–К12, колесо 2 — К13–К24 (kn у плат). Нет — None."""
+    i = {"1": 0, "2": 1}.get(str(wheel))
+    if i is None:
+        return None
+    now = time.time()
+    with lock:
+        for a in agents.values():
+            ps = a.get("pass")
+            if ps and now - ps["t"] < PASS_FRESH_S and ps["rpm"][i]:
+                return ps["rpm"][i]
+    return None
+
+
+def pass_phase():
+    """Фаза колёс по отчёту ведущего: {"d12": отставание колеса 2 от колеса 1, °, "lock", "err", "trim", "t"} или None."""
+    now = time.time()
+    with lock:
+        for a in agents.values():
+            ps = a.get("pass")
+            if ps and now - ps["t"] < PASS_FRESH_S:
+                return {k: ps.get(k) for k in ("d12", "lock", "err", "trim", "t", "marks")}
+    return None
 
 
 CAL_WINDOW_S = 1800                # калибровка обода — по оборотам последних 30 мин
@@ -3020,10 +3290,11 @@ def rimcal_state():
     return {"wheels": out, "window_s": TACH_WINDOW_S, "cal_window_s": CAL_WINDOW_S}
 
 
-motors = Motors(motor_agents, lambda line, ip: send_line(line, ip), wheel_rpm, radius_fn=wheel_radius,
+motors = Motors(motor_agents, lambda line, ip: send_line(line, ip), wheel_rpm, rev_fn=wheel_rev, radius_fn=wheel_radius,
                 rmm_fn=lambda: (control.get("common") or DEFAULT_CFG).get("rmm", 450), swap_fn=lambda: rig.get("swap"), mirror_fn=lambda: rig.get("mirror"),
                 log=lambda text: print(text, flush=True),
-                reboot_fn=None)   # 06.11: автоперезапуск выключен — ложное срабатывание по нулям обода; REBOOT руками: /api/reboot
+                reboot_fn=None,   # 06.11: автоперезапуск выключен — ложное срабатывание по нулям обода; REBOOT руками: /api/reboot
+                phase_fn=pass_phase)   # фаза колёс по отчёту ведущего «по попаданиям» (vl=2)
 
 
 def motors_state():
@@ -3663,6 +3934,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(motors_state())
         if u.path == "/api/rimcal":                    # калибровка колеса: гироскоп по тяжести, тахометр, радиусы агентов
             return self.send_json(rimcal_state())
+        if u.path == "/api/p3cal":                     # калибровка датчиков окон медленным вращением: отрезки и сдвиги
+            return self.send_json(p3cal_state())
         if u.path == "/api/rig":                       # установка руками: расстояние между колёсами и история изменений
             with lock:
                 body = {**rig_brief(), "hist": list(rig["hist"][-50:])}
@@ -3775,7 +4048,8 @@ class Handler(BaseHTTPRequestHandler):
                           "/api/program/pause", "/api/program/continue",
                           "/api/static/baseline", "/api/ota",
                           "/api/usb", "/api/rest_rot", "/api/telemetry", "/api/ident", "/api/reboot", "/api/cmd", "/api/motors", "/api/coils",
-                          "/api/battery", "/api/rig", "/api/fleet", "/api/clientlog", "/api/rimcal", "/api/safety"):
+                          "/api/battery", "/api/rig", "/api/fleet", "/api/clientlog", "/api/rimcal", "/api/safety",
+                          "/api/p3cal"):
             return self.send_error(404)
         try:
             n = int(self.headers.get("Content-Length", 0))
@@ -3806,6 +4080,13 @@ class Handler(BaseHTTPRequestHandler):
                 if "gap_cm" in body or not ({"radius", "swap", "mirror", "angle"} & set(body)):
                     rig_set(body.get("gap_cm"))
                 return self.send_json({"ok": True, **rig_brief()})
+            if u.path == "/api/p3cal":                  # {clear: true} — забыть отрезки; {set: {mac: {pc, c0x…}}} — на ходу
+                if body.get("clear"):
+                    with lock:
+                        p3cal_segs.clear()
+                if body.get("set"):
+                    p3cal_set(body["set"])
+                return self.send_json({"ok": True, **p3cal_state()})
             if u.path == "/api/rimcal":                 # {wheel, tach} — точка; {wheel, del: i}; {wheel, clear}; {wheel, tach_on, fit_on}
                 w = str(body.get("wheel"))
                 if body.get("tach") not in (None, ""):
@@ -4022,6 +4303,19 @@ def _prog_seen(macs, t, timeout):
         time.sleep(0.3)
 
 
+def _tel_gap():
+    """Сколько секунд без счётчиков — «замолчал»: обычная телеметрия — 6 с, редкая — 25 с, молчание — не проверять.
+    Плата без роутера говорит словом посредника раз в залп (~4 с при накачке 5 оборотов) — тогда 12 с."""
+    if control.get("tele") == 2:
+        return None
+    if control.get("tele") == 1:
+        return 25
+    now = time.time()
+    with lock:
+        gw = any((a.get("gwt") or {}).get("flags", 0) & 1 and now - a["gwt"]["t"] < GW_FRESH_S for a in agents.values())
+    return 12 if gw else 6
+
+
 def _prog_rest(macs):
     """Отдых между шагами: стоять и остывать (80 МГц, без светодиода). Общие настройки не запоминаются —
     иначе следующий «Пуск» считал бы на 80 МГц."""
@@ -4088,8 +4382,8 @@ runner = Runner({"apply": lambda t, c, o, f: apply_all(t, c, o, f), "confirmed":
                  "done": _prog_done,
                  "seen": _prog_seen, "rig": lambda: rig_brief(), "name": lambda mac: _agent_name(mac),
                  # опыт кончился — кто из генераторов молчал дольше этого, тот «замолчал» (обычная телеметрия раз в
-                 # секунду; редкая — раз в 10 с; молчание телеметрии — проверять нечем)
-                 "tel_gap": lambda: None if control.get("tele") == 2 else 25 if control.get("tele") == 1 else 6,
+                 # секунду; редкая — раз в 10 с; без роутера — слово посредника раз в залп; молчание — проверять нечем)
+                 "tel_gap": _tel_gap,
                  "log": lambda text: print(text, flush=True)}, PROG_DIR)
 
 
@@ -4217,6 +4511,24 @@ def run_ticker():
             print(f"[runs] {e}", flush=True)
 
 
+def restart_blocked():
+    if session_active["s"] is not None or runner.brief() or (watch and watch.rec):
+        return "Session, program or recording is active"
+    if usb["job"] and usb["job"].brief()["busy"]:
+        return "USB upload in progress"
+    if busy_generators():
+        return "Generators are running"
+    with lock:
+        if any(time.time()-(a.get("ota_cmd") or {}).get("t",0)<120 for a in agents.values()):
+            return "Recent OTA operation"
+    m=motors.brief()
+    if m["phase_on"] or m["mod"] or any(w["mode"]!="off" or w["duty"] for w in m["wheels"].values()):
+        return "Motor control active"
+    if any(w["state"]!="off" for w in coils.brief()["wheels"].values()):
+        return "Coil control active"
+    return None
+
+
 def main():
     import sys
     sys.stdout.reconfigure(encoding="utf-8")   # консоль Windows иначе не печатает кириллицу
@@ -4282,7 +4594,8 @@ def main():
     print(f"[http] установка: http://localhost:{a.http}/  документы: /docs/", flush=True)
     for ip in local_ipv4():
         print(f"[http]           http://{ip}:{a.http}/", flush=True)
-    srv.serve_forever()
+    from local_restart import serve
+    serve(srv, os.environ.get("WHEEL_LOCAL_RESTART"), restart_blocked)
 
 
 if __name__ == "__main__":

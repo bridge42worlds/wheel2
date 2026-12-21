@@ -1,4 +1,5 @@
 #include "motor.h"
+#include "volley.h"
 
 namespace motor {
 
@@ -11,6 +12,17 @@ static const uint32_t TICK_MS = 20;                    // 50 раз в секу�
 static const uint32_t TICK_AC_MS = 1;                  // переменное: 1000 раз в секунду — 20 точек на период при 50 Гц
 static const uint32_t F_MAX_MHZ = 50000;               // переменное — до 50 Гц
 static const uint32_t SYNC_MAX_MHZ = 5000;             // фазу по серверу подстраивать до 5 Гц (выше задержка сети — заметная доля периода)
+// Фаза колёс: поправка ШИМ колеса 2 = KP·ошибка + накопленное. 1 ‰ ШИМ ≈ 0,1 об/мин ≈ 0,6 °/с ухода фазы
+// (705 ‰ — 73 об/мин); накопленное снимает разницу моторов (сервер даёт колесу 2 тот же ШИМ, что колесу 1).
+// Подобрано на модели tools/pass_sim.py (те же числа): замок за 6–12 с, ошибка около 0,5°, 95 % — до 1,7°.
+// Копить — почти всегда: при узкой зоне (±30°) разница моторов держала ошибку снаружи и накопление не включалось.
+static const float    PH_KP = 1.3f;                    // ‰ на градус
+static const float    PH_KI = 0.4f;                    // ‰ на градус·секунду
+static const float    PH_I_MAX = 100.0f;               // ‰: разница моторов до ~10 об/мин (сервер ведёт колесо 2 без ПИ)
+static const float    PH_TRIM_MAX = 120.0f;            // ‰
+static const float    PH_I_ZONE = 90.0f;               // копить — при ошибке до ±90° (дальше — только пропорционально)
+static const float    PH_DUTY_MAX = 790.0f;            // с поправкой не выше 790 ‰ (сторож 820)
+static const uint32_t PH_STALE_MS = 1500;              // фаза старше — поправка без пропорциональной части
 
 enum : uint8_t { ST_STOP = 0, ST_UP = 1, ST_RUN = 2, ST_DOWN = 3, ST_PAUSE = 4 };
 
@@ -40,6 +52,11 @@ static uint32_t     s_cmds = 0;
 static bool         s_wd_fired = false;
 static bool         s_ok = false;
 static portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;
+static int          s_ph_lag10 = -1;     // фаза колёс: отставание колеса 2, десятые градуса (−1 — выкл)
+static int          s_ph_br = 1;         // мост колеса 2
+static float        s_ph_i = 0, s_ph_trim = 0, s_ph_err = 0;
+static uint32_t     s_ph_age = 0xffffffffu;
+static bool         s_ph_on = false;     // поправка действует сейчас
 
 // Мост k на ШИМ d (‰ со знаком): 0 — выбег (оба входа 0), иначе медленный спад.
 static void drive(int k, float d) {
@@ -79,6 +96,33 @@ static float wave(const Mot& m, double u) {
 
 static bool any_ac() { return s_m[0].f || s_m[0].want_f || s_m[1].f || s_m[1].want_f; }
 
+// Поправка фазы колеса 2 (зовётся из задачи моторов, без s_mux: wheel_phase берёт свой замок).
+static void phase_step(float dt, int lag10, int br, int target, uint8_t state) {
+  float d12 = 0, t1 = 0, t2 = 0;
+  uint32_t age = 0xffffffffu;
+  const bool have = lag10 >= 0 && vl::wheel_phase(d12, t1, t2, age);
+  const bool run = target != 0 && (state == ST_RUN || state == ST_UP);
+  if (lag10 < 0 || !target) {                   // выключено или колесо стоит — с нуля
+    s_ph_i = s_ph_trim = s_ph_err = 0;
+    s_ph_on = false;
+    s_ph_age = age;
+    return;
+  }
+  s_ph_age = age;
+  if (!have || age > PH_STALE_MS || !run) {     // меток нет: держать накопленное, без пропорциональной части
+    s_ph_trim = s_ph_i;
+    s_ph_on = have;
+    return;
+  }
+  float e = d12 - lag10 / 10.0f;                // >0 — колесо 2 отстаёт больше нужного: прибавить ему
+  e -= 360.0f * floorf((e + 180.0f) / 360.0f);
+  s_ph_err = e;
+  if (fabsf(e) < PH_I_ZONE) s_ph_i = constrain(s_ph_i + PH_KI * e * dt, -PH_I_MAX, PH_I_MAX);
+  s_ph_trim = constrain(PH_KP * e + s_ph_i, -PH_TRIM_MAX, PH_TRIM_MAX);
+  s_ph_on = true;
+  (void)br;
+}
+
 static void task(void*) {
   TickType_t last = xTaskGetTickCount();
   int64_t prev = esp_timer_get_time();
@@ -88,6 +132,12 @@ static void task(void*) {
     const float dt = (float)(t_us - prev) / 1e6f;
     prev = t_us;
     const uint32_t now = millis();
+    portENTER_CRITICAL(&s_mux);
+    const int lag10 = s_ph_lag10, br = s_ph_br, tg = s_m[s_ph_br].target;
+    const uint8_t stt = s_m[s_ph_br].state;
+    const bool dc = !s_m[s_ph_br].f && !s_m[s_ph_br].want_f;
+    portEXIT_CRITICAL(&s_mux);
+    phase_step(dt, dc ? lag10 : -1, br, tg, stt);   // переменное (катушка) — фазу колёс не трогать
     portENTER_CRITICAL(&s_mux);
     if (s_wd_ms && now - s_last_cmd > s_wd_ms && (s_m[0].target || s_m[1].target)) {   // сервер пропал — встать
       s_m[0].target = s_m[1].target = 0;
@@ -116,7 +166,11 @@ static void task(void*) {
         m.k = m.want_k;
       }
       const bool reverse = m.target && m.cur && ((m.target > 0) != (m.cur > 0));
-      const float goal = reverse || kind ? 0.0f : (float)m.target;
+      float goal = reverse || kind ? 0.0f : (float)m.target;
+      if (k == s_ph_br && s_ph_on && goal != 0 && !m.f) {   // фаза колёс: поправка колесу 2, не выше 790 ‰
+        const float g = fabsf(goal) + s_ph_trim;
+        goal = (goal > 0 ? 1.0f : -1.0f) * constrain(g, 0.0f, PH_DUTY_MAX);
+      }
       const float was = m.cur;
       if (fabsf(goal - m.cur) <= step) m.cur = goal;
       else m.cur += goal > m.cur ? step : -step;
@@ -175,10 +229,11 @@ static void set_ac(Mot& m, bool hf, long f, bool hk, long k, bool he, long e, bo
 }
 
 void command(const char* args) {
-  long a = 0, b = 0, r = 0, w = 0, fa = 0, fb = 0, ka = 0, kb = 0, ea = 0, eb = 0, qa = -1, qb = -1;
+  long a = 0, b = 0, r = 0, w = 0, fa = 0, fb = 0, ka = 0, kb = 0, ea = 0, eb = 0, qa = -1, qb = -1, ph = -1, pb = 1;
   const bool ha = arg(args, "a=", a), hb = arg(args, "b=", b), hr = arg(args, "r=", r), hw = arg(args, "w=", w);
   const bool hfa = arg(args, "fa=", fa), hfb = arg(args, "fb=", fb), hka = arg(args, "ka=", ka), hkb = arg(args, "kb=", kb);
   const bool hea = arg(args, "ea=", ea), heb = arg(args, "eb=", eb), hqa = arg(args, "qa=", qa), hqb = arg(args, "qb=", qb);
+  const bool hph = arg(args, "ph=", ph), hpb = arg(args, "pb=", pb);
   const uint32_t now = millis();
   portENTER_CRITICAL(&s_mux);
   if (strstr(args, "stop")) s_m[0].target = s_m[1].target = 0;
@@ -186,6 +241,9 @@ void command(const char* args) {
   if (hb) s_m[1].target = (int)constrain(b, -1000, 1000);
   if (hr) s_ramp = (int)constrain(r, 50, 5000);
   if (hw) s_wd_ms = (uint32_t)constrain(w, 0, 60) * 1000;
+  if (hph) s_ph_lag10 = ph < 0 ? -1 : (int)constrain(ph, 0L, 3599L);
+  if (hpb) s_ph_br = pb ? 1 : 0;
+  if (strstr(args, "stop")) s_ph_lag10 = -1;
   set_ac(s_m[0], hfa, fa, hka, ka, hea, ea, hqa, qa, now);
   set_ac(s_m[1], hfb, fb, hkb, kb, heb, eb, hqb, qb, now);
   s_last_cmd = now;
@@ -195,6 +253,15 @@ void command(const char* args) {
 }
 
 void stop() { command("stop"); }
+
+bool phase_info(float& err_deg, int& trim) {
+  portENTER_CRITICAL(&s_mux);
+  err_deg = s_ph_err;
+  trim = (int)lroundf(s_ph_trim);
+  const bool on = s_ph_on && s_ph_lag10 >= 0;
+  portEXIT_CRITICAL(&s_mux);
+  return on;
+}
 
 void add_tel(Out& o) {
   Mot m[2];
@@ -223,6 +290,13 @@ void add_tel(Out& o) {
     add(o, ",\"%s\":[%lu,%u,%u,%d,%d]", k ? "acb" : "aca", (unsigned long)m[k].f, m[k].k, m[k].edge,
         (int)lround(m[k].ph * 1000), (int)lroundf(err * 1000));
   }
+  // фаза колёс: [держит, отставание колеса 2 в десятых градуса (−1 — выкл), мост колеса 2, ошибка в десятых, поправка ‰,
+  //  возраст фазы мс]
+  float pe = 0;
+  int pt = 0;
+  const bool pon = phase_info(pe, pt);
+  add(o, ",\"ph\":[%d,%d,%d,%d,%d,%ld]", pon ? 1 : 0, s_ph_lag10, s_ph_br, (int)lroundf(pe * 10.0f), pt,
+      s_ph_age > 600000 ? -1L : (long)s_ph_age);
   add(o, "}");
 }
 

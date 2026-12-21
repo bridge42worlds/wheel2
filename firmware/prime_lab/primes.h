@@ -40,6 +40,9 @@ bool test_sieved(const uint8_t* b, const GenConfig& c, PrimeStats& st, char* hex
 // каждый агент проверяет своими базами.
 // Отсев: выставляет старший бит и нечётность прямо в b; true — уцелел.
 bool sieve_candidate(uint8_t* b, const GenConfig& c, PrimeStats& st);
+// Без хеша (hs=0): показание оси — число до 2^21. Точно (делением на простые до √n), счёт — в st: cand, primes,
+// составные — td_rej.
+bool prime_small(uint32_t n, PrimeStats& st);
 // Миллер — Рабин базами idx[0..n-1] (номера в BASES); stop_first — обрыв на первой
 // «составное». Возвращает номер базы-свидетеля, -1 — никто не нашёл, -2 — ошибка.
 int  mr_bases(const uint8_t* b, const GenConfig& c, const uint8_t* idx, int n, bool stop_first,

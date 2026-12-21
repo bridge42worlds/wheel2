@@ -354,6 +354,28 @@ bool test_candidate(const uint8_t* bytes, const GenConfig& c, PrimeStats& st, ch
   return test_sieved(b, c, st, hex, hexlen, prime_out);
 }
 
+bool prime_small(uint32_t n, PrimeStats& st) {
+  ++st.cand;
+  bool p;
+  if (n < 4) {
+    p = n >= 2;
+  } else if (!(n & 1)) {
+    p = false;
+  } else if (n >= (uint32_t)PMAX * PMAX) {        // больше 4·10^8 — у показаний оси не бывает; на всякий случай
+    p = exact32(n);
+  } else {
+    p = true;
+    for (int i = 0; i < s_npr; ++i) {
+      const uint32_t q = s_pr[i];
+      if (q * q > n) break;
+      if (n % q == 0) { p = false; break; }
+    }
+  }
+  if (p) ++st.primes;
+  else ++st.td_rej;
+  return p;
+}
+
 bool test_sieved(const uint8_t* b, const GenConfig& c, PrimeStats& st, char* hex, size_t hexlen, uint8_t* prime_out) {
   uint8_t idx[MAX_BASES];
   for (int i = 0; i < c.nb; ++i) idx[i] = i;

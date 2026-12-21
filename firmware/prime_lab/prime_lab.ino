@@ -52,6 +52,23 @@
 #define FW_SKETCH  "prime_lab"
 #endif
 
+#ifdef WHEEL_BATCH_HZ
+#undef FW_VERSION
+#define WHEEL_STR_1(x) #x
+#define WHEEL_STR(x) WHEEL_STR_1(x)
+#if WHEEL_BATCH_HZ == 1000
+#define FW_VERSION "batch19-1000e"
+#else
+#define FW_VERSION "batch19-" WHEEL_STR(WHEEL_BATCH_HZ) "e"
+#endif
+#endif
+
+#ifdef WHEEL_TURNS
+#include "turns.h"
+#undef FW_VERSION
+#define FW_VERSION "turns3-v1"
+#endif
+
 const uint16_t BEACON_PORT = 5006;
 const uint16_t CMD_PORT    = 5007;
 const int      HIST_N      = 28;    // время поиска простого: корзины [2^k, 2^(k+1)) мкс
@@ -544,24 +561,33 @@ static void gen_task(void*) {
       publish(false);
       continue;
     }
+#ifdef WHEEL_TURNS
+    if (c.rb) {
+      turns::consume(c,s_st.p,g_pending);
+      publish(false);
+      continue;
+    }
+#endif
     if (c.p3) {                                      // фаза 3: числа — из окон невесомости датчиков
       p3::Window* w = nullptr;
       if (p3::take(w, pdMS_TO_TICKS(20))) {
+#ifdef WHEEL_BATCH_HZ
+        vl::BatchSlot slot{};
+        const bool deferred = c.p3 == 1 && !c.hs && c.nx == 1 && c.ea && c.vl == 1;
+        if (w->batch_cid != c.cid || (deferred && (!w->centered || !vl::await_batch(c.cid, *w, g_pending, slot)))) {
+          p3::release(w);
+          publish(false);
+          continue;
+        }
+#endif
         const int64_t w0 = esp_timer_get_time();
         const uint64_t c0 = s_st.p.cand, p0 = s_st.p.primes;
-        for (int i = 0; i < w->n && !g_pending; ++i) {
-          uint8_t rec[p3::RECLEN];
-          p3::record(*w, i, rec);
-          mbedtls_sha256(rec, sizeof rec, buf, 0);   // запись датчика целиком → 256 бит
-          if (!test_candidate(buf, c, s_st.p, hex, sizeof hex, prime)) {
-            memcpy(sham, buf, 32);                   // составное — про запас, для контрольного залпа
-            sham[0] |= 0x80;
-            sham[31] |= 1;
-            continue;
-          }
-          p3::found(*w, i, prime, sham);
-          // журнал: 2, 3 — датчик окна. Через посредника (gw) находки идут серверу залпом, в журнал не кладём — иначе дважды
-          if (c.pl && !(c.gw && c.vl)) plog::push(prime, 32, (uint8_t)(2 + w->sensor));
+        // находка: в таблицу окна, в журнал, в счётчики промежутков между простыми
+        auto on_prime = [&](int i, const uint8_t* num, const uint8_t* logn, uint16_t logl, uint8_t src, uint8_t ax) {
+          p3::found(*w, i, num, sham, ax);
+          // журнал: 2, 3 — датчик окна (4, 5 — без хеша, показание оси). Через посредника (gw) находки идут серверу
+          // залпом, в журнал не кладём — иначе дважды
+          if (c.pl && !(c.gw && c.vl)) plog::push(logn, logl, src);
           const int64_t now = esp_timer_get_time();
           const uint64_t dt = now - t_last;
           t_last = now;
@@ -573,9 +599,109 @@ static void gen_task(void*) {
           const int k = dt ? 63 - __builtin_clzll(dt) : 0;
           ++s_st.tp_hist[k < HIST_N ? k : HIST_N - 1];
           strlcpy(s_st.last_hex, hex, sizeof s_st.last_hex);
+        };
+        if (!c.hs) {
+          // 17.12: без хеша — каждое показание оси отдельное число, как его выдал датчик: 20-битное слово без
+          // постоянных нулей снизу (ускорение 18 бит, вращение 19; у 16-битных записей — 16), знак — как лежит в битах
+          // (дополнительный код этой ширины). nx: 1 — ускорение, 2 — вращение, 4 — модуль ускорения в отсчётах.
+          // В слот находки (32 байта) — вправо, старшим первым: слева нули, значение то же
+          int sha = 0, shg = 0;
+          uint32_t hrn = 0;
+          if (w->hr) p3::hires_shift(sha, shg, hrn);
+          const int wa = w->hr ? 20 - sha : 16, wg = w->hr ? 20 - shg : 16;
+          uint32_t checks = 0;
+#ifdef WHEEL_BATCH_HZ
+          const bool replay_only = deferred && slot.replay;
+#else
+          const bool replay_only = false;
+#endif
+          for (int i = 0; !replay_only && i < w->n && !g_pending; ++i) {
+            const int32_t* r = w->h20[i];
+            uint32_t v[7];
+            int32_t e[3];
+            for (int k = 0; k < 3; ++k) {
+              e[k] = r[k] >> sha;                    // со знаком: для модуля
+              v[k] = (uint32_t)e[k] & ((1u << wa) - 1);
+              v[3 + k] = (uint32_t)(r[3 + k] >> shg) & ((1u << wg) - 1);
+            }
+            v[6] = (uint32_t)llround(sqrt((double)e[0] * e[0] + (double)e[1] * e[1] + (double)e[2] * e[2]));
+            for (int ax = 0; ax < 7; ++ax) {
+              if (!(c.nx & (ax < 3 ? 1 : ax < 6 ? 2 : 4))) continue;
+              uint8_t num[32] = {};
+              num[28] = (uint8_t)(v[ax] >> 24);
+              num[29] = (uint8_t)(v[ax] >> 16);
+              num[30] = (uint8_t)(v[ax] >> 8);
+              num[31] = (uint8_t)v[ax];
+              ++checks;
+              if (!prime_small(v[ax], s_st.p)) {
+                if (v[ax] & 1) memcpy(sham, num, 32);   // нечётное составное — про запас, для контрольного залпа
+                continue;
+              }
+              snprintf(hex, sizeof hex, "%lu", (unsigned long)v[ax]);
+              on_prime(i, num, num + 28, 4, (uint8_t)(4 + w->sensor), (uint8_t)ax);
+            }
+          }
+#ifdef WHEEL_BATCH_HZ
+          const int64_t finish = esp_timer_get_time();
+          if (deferred && !g_pending)
+            vl::commit_batch(slot, *w, w0, finish, (uint32_t)(s_st.p.primes - p0), checks);
+          if (w->centered && c.pl && !(c.gw && c.vl) && !g_pending) {
+            // src=18: complete raw windows, including zero hits, fragmented within the 256-byte plog limit.
+            for (int first = 0; first < w->n; first += 12) {
+              uint8_t packet[24 + 12 * 18] = {};
+              const uint16_t meta[] = {(uint16_t)first, w->n, WHEEL_BATCH_HZ,
+                                       (uint16_t)lroundf(w->a_min * 1000), (uint16_t)(s_st.p.primes - p0),
+                                       (uint16_t)w->top_pos};
+              memcpy(packet, &w->seq, 4);
+              memcpy(packet + 4, &w->t_top_us, 8);
+              memcpy(packet + 12, meta, sizeof meta);
+              const int n = w->n - first > 12 ? 12 : w->n - first;
+              for (int j = 0; j < n; ++j)
+                for (int k = 0; k < 6; ++k)
+                  memcpy(packet + 24 + 18*j + 3*k, &w->h20[first+j][k], 3);
+              plog::push(packet, 24 + 18*n, replay_only ? 19 : 18);
+            }
+          } else
+#endif
+          if (c.pl && !(c.gw && c.vl) && !g_pending) {
+            // журнал окон: все показания окна — 16, 17 — датчик окна: номер окна (2 байта), дно окна мg (2), nx (1),
+            // сдвиги (1: ускорение | вращение << 4 | 20 бит << 7), записи — 6 слов по 3 байта (20 бит со знаком,
+            // младшим вперёд), не больше WLOG_MAX; числа и простоту сервер считает сам
+            static uint8_t wl[6 + p3::WLOG_MAX * 18];
+            const int n = w->n < p3::WLOG_MAX ? w->n : p3::WLOG_MAX;
+            const uint16_t sq = (uint16_t)w->seq;
+            const uint16_t am = (uint16_t)lroundf(w->a_min * 1000.0f > 65535.0f ? 65535.0f : w->a_min * 1000.0f);
+            memcpy(wl, &sq, 2);
+            memcpy(wl + 2, &am, 2);
+            wl[4] = c.nx;
+            wl[5] = (uint8_t)(sha | shg << 4 | (w->hr ? 0x80 : 0));
+            for (int i = 0; i < n; ++i)
+              for (int k = 0; k < 6; ++k) {
+                const uint32_t u = (uint32_t)w->h20[i][k] & 0xFFFFFu;
+                uint8_t* q = wl + 6 + i * 18 + k * 3;
+                q[0] = (uint8_t)u;
+                q[1] = (uint8_t)(u >> 8);
+                q[2] = (uint8_t)(u >> 16);
+              }
+            plog::push(wl, (uint16_t)(6 + n * 18), (uint8_t)(16 + w->sensor));
+          }
+        } else {
+          for (int i = 0; i < w->n && !g_pending; ++i) {
+            uint8_t rec[p3::RECMAX];
+            const int rl = p3::record(*w, i, rec);   // 6 чисел или 9 (с полем, mg=1)
+            mbedtls_sha256(rec, rl, buf, 0);         // запись датчика целиком → 256 бит
+            if (!test_candidate(buf, c, s_st.p, hex, sizeof hex, prime)) {
+              memcpy(sham, buf, 32);                 // составное — про запас, для контрольного залпа
+              sham[0] |= 0x80;
+              sham[31] |= 1;
+              continue;
+            }
+            on_prime(i, prime, prime, 32, (uint8_t)(2 + w->sensor), 0);
+          }
         }
         const uint32_t us = (uint32_t)(esp_timer_get_time() - w0);
         p3::done(*w, (uint32_t)(s_st.p.cand - c0), (uint32_t)(s_st.p.primes - p0), us);
+        vl::window_done(*w);                         // по попаданиям: находки окна — в щель
         p3::release(w);
         thermal::pace(us, &g_pending);               // предел температуры
       }
@@ -1050,6 +1176,9 @@ static void apply_config(const GenConfig& c) {
   apply_txp(c.txp);
   entropy_set_ping(c.ping);
   entropy_set_csi_filter(c.cf, c.bmac, c.has_bmac ? c.nbg : 0);
+#ifdef WHEEL_TURNS
+  turns::request(c);
+#endif
   rim::set_radius(c.rmm);
   p3::configure(c);                            // окна невесомости: вкл/выкл, ширина, сдвиг, как читать датчик
   vl::configure(c, agent::device_id());        // цикл «лазер»: накачка, залп, баланс
@@ -1380,6 +1509,14 @@ static void handle_cmd(char* line, IPAddress from, WiFiUDP& udp) {
   char err[48];
   GenConfig c;
   bool ok = parse_config(line, s_cur, c, err, sizeof err);
+#ifdef WHEEL_TURNS
+  if (ok && c.rb && c.run && c.cid==s_cur.cid && !same_work(c,s_cur)) {
+    ok=false; snprintf(err,sizeof err,"turns: new cid required");
+  }
+  if (ok && c.rb && c.run && (g_boot_role!=ROLE_A || !rim::raw_available() || !turns::init())) {
+    ok=false; snprintf(err,sizeof err,"turns: need role A, ICM FIFO, PSRAM");
+  }
+#endif
   if (ok && c.role != g_boot_role && (fixed_role(c.role) || fixed_role(g_boot_role))) {   // в/из S или M: с новой ролью заново
     if (g_boot_role == ROLE_M) motor::stop();
     nvs_set_role(c.role);
@@ -1417,7 +1554,15 @@ static void comms_task(void*) {
   uint64_t last_cand = 0, last_pr = 0;
   const bool fixed = fixed_role(g_boot_role);          // статический акселерометр или моторы: счёта нет
 
+#ifdef DBG_HANG
+  Serial.println("DBG comms start");
+  uint32_t dbg_t = 0, dbg_n = 0;
+#endif
   for (;;) {
+#ifdef DBG_HANG
+    ++dbg_n;
+    if (millis() - dbg_t > 2000) { dbg_t = millis(); Serial.printf("DBG comms alive n=%lu srv=%u heap=%u\n", (unsigned long)dbg_n, g_srv_port, ESP.getFreeHeap()); }
+#endif
     int n = beacon.parsePacket();
     if (n > 0) {
       char b[32] = {0};
@@ -1458,7 +1603,7 @@ static void comms_task(void*) {
       }
     }
     // посредник (ведущий залпа): отчёт о кончившемся залпе — состояния участников и их находки — серверу
-    if (WiFi.status() == WL_CONNECTED && g_srv_port) {
+    if (WiFi.status() == WL_CONNECTED && g_srv_port && vl::air_ok()) {   // по попаданиям — в запасе щели
       if (const vl::Report* r = vl::report_take()) {
         static uint32_t vp_seq = 0;
         const uint32_t tnow = millis();
@@ -1466,17 +1611,51 @@ static void comms_task(void*) {
           out.n = 0;
           out.over = false;
           add_head(out, "vp", vp_seq++, tnow);
-          add(out, ",\"cid\":%lu,\"cyc\":%lu,\"kind\":%u,\"bal\":%u,\"ns\":%u,\"h\":[%u,%u,%u],\"rev\":%u,\"nf\":%u,\"rl\":%lu,\"st\":[",
+          add(out, ",\"cid\":%lu,\"cyc\":%lu,\"kind\":%u,\"bal\":%u,\"ns\":%u,\"h\":[%u,%u,%u],\"rev\":%u,\"nf\":%u,\"rl\":%lu",
               (unsigned long)r->cid, (unsigned long)r->cyc, r->kind, r->bal, r->nslots, r->heard[0], r->heard[1],
               r->heard[2], r->rev_ms, r->nf, (unsigned long)vl::report_lost());
+          if (r->pm && part == 0) {        // по попаданиям: обороты и фаза колёс, кто что прислал ведущему за отчёт
+            float perr = 0;
+            int trim = 0;
+            const bool lk = motor::phase_info(perr, trim);
+            add(out, ",\"pm\":1,\"tms\":%u,\"pw\":[%u,%u,%d,%u,%u,%d,%d,%d]", r->t_ms, r->rpm100[0], r->rpm100[1], (int)r->d12_10,
+                r->nmk[0], r->nmk[1], lk ? 1 : 0, (int)lroundf(perr * 10.0f), trim);
+            add(out, ",\"ph\":[");
+            for (int q = 0, k2 = 0; q < r->nslots && q < MAX_GROUP; ++q)
+              if (r->p_heard[q] || r->t_heard[q]) add(out, "%s[%d,%u,%u]", k2++ ? "," : "", q, r->p_heard[q], r->t_heard[q]);
+            add(out, "]");
+          }
+          add(out, ",\"st\":[");
           int k = 0;
           for (; s < MAX_GROUP && k < 8; ++s) {
             if (!(r->st_mask >> s & 1)) continue;
             const vl::Status& x = r->st[s];
-            add(out, "%s[%u,%d,%lu,%u,%u,%d,%u,%u,%lu,%lu,%lu,%u,%u,%lu,%lu,%d,%d,%u,%u]", k ? "," : "", r->st_id[s], s,
-                (unsigned long)x.cid, x.rseq, x.rok, (int)x.temp, x.mv, x.heap_k, (unsigned long)x.primes,
+            add(out, "%s[%u,%d,%lu,%u,%u,%d,%u,%u,%lu,%lu,%lu,%u,%u,%lu,%lu,%d,%d,%u,%u,%u,%u,%u,%u,%u]", k ? "," : "",
+                r->st_id[s], s, (unsigned long)x.cid, x.rseq, x.rok, (int)x.temp, x.mv, x.heap_k, (unsigned long)x.primes,
                 (unsigned long)x.cands, (unsigned long)x.wins, x.drop, x.serr, (unsigned long)x.vol,
-                (unsigned long)x.bal, (int)x.rssi, (int)r->st_rssi[s], x.flags, x.emit);
+                (unsigned long)x.bal, (int)x.rssi, (int)r->st_rssi[s], x.flags, x.emit, x.pfx, x.ptrig, x.ptx, x.pskip,
+                x.pheard);
+            ++k;
+          }
+          add(out, "]}");
+          if (!out.over) send_out(udp, out);
+        }
+        for (int s = 0;;) {                                                // ось колеса участников вокруг прошлого залпа — по 3 в пакете
+          while (s < MAX_GROUP && !(r->ax_mask >> s & 1)) ++s;
+          if (s >= MAX_GROUP) break;
+          out.n = 0;
+          out.over = false;
+          add_head(out, "vp", vp_seq++, tnow);
+          add(out, ",\"cid\":%lu,\"cyc\":%lu,\"kind\":%u,\"ax\":[", (unsigned long)r->cid, (unsigned long)r->cyc, r->kind);
+          for (int k = 0; s < MAX_GROUP && k < 3; ++s) {
+            if (!(r->ax_mask >> s & 1)) continue;
+            const vl::AxRow& x = r->ax[s];
+            add(out, "%s[%u,%lu,[", k ? "," : "", r->st_id[s], (unsigned long)x.cyc);
+            for (int j = 0; j < vl::AX_N; ++j) {
+              if (x.s[j] == rim::AX_NONE) add(out, "%snull", j ? "," : "");
+              else add(out, "%s%d", j ? "," : "", (int)x.s[j]);
+            }
+            add(out, "]]");
             ++k;
           }
           add(out, "]}");
@@ -1676,10 +1855,14 @@ static void comms_task(void*) {
           add(out, "}");
           if (!out.over) send_out(udp, out);
         }
-        if (p3::present()) {                        // фаза 3: датчики и окна невесомости
+        if (p3::present() || s_cur.rb) {                        // фаза 3: датчики и окна невесомости
           out.n = 0;
           out.over = false;
           add_head(out, "p3", seq, now);
+#ifdef WHEEL_TURNS
+          if (s_cur.rb) turns::telemetry(out,s_cur);
+          else
+#endif
           p3::add_tel(out);
           add(out, "}");
           if (!out.over) send_out(udp, out);
@@ -1749,6 +1932,16 @@ static void comms_task(void*) {
   }
 }
 
+// 16.12: задача связи не создалась (не хватило внутренней памяти под стек) — плата была в сети, но молчала, а откат
+// по таймеру живёт в этой же задаче и не срабатывал. Теперь — перезапуск: неподтверждённую прошивку загрузчик откатит сам.
+static void start_comms() {
+  if (xTaskCreatePinnedToCore(comms_task, "comms", 8192, nullptr, 2, nullptr, 0) != pdPASS) {
+    Serial.printf("TASK comms: create failed, free internal heap %u — restart\n", (unsigned)ESP.getFreeHeap());
+    delay(200);
+    ESP.restart();
+  }
+}
+
 void setup() {
   agent::led_init(LED_BUILTIN, LOW);
   agent::serial_begin();
@@ -1806,20 +1999,20 @@ void setup() {
       bat::begin(true);              // INA219 на D4/D5 — катушка, на D8/D9 — шина колеса (шины I2C запускает сам)
     }
     apply_config(def);
-    xTaskCreatePinnedToCore(comms_task, "comms", 8192, nullptr, 2, nullptr, 0);
+    start_comms();
     return;
   }
   entropy_init();
   group::begin();          // ESP-NOW и задача протокола группы (ядро 0)
   rim::begin();            // датчики на ободе, если подключены (I2C: D4, D5)
   bat::begin(false);       // аккумуляторы шины (INA219) на той же I2C, если подключён
-  p3::begin(rim::present() & rim::HAS_IMU);   // фаза 3: датчики ICM-20948 на D4/D5 и D8/D9, окна невесомости
+  p3::begin(rim::present() & rim::HAS_IMU);   // фаза 3: датчики ICM-20948 или MPU-6050 (GY-521) на D4/D5 и D8/D9, окна невесомости
   apply_config(def);
   g_candq = xQueueCreate(16, sizeof(Cand));
   xTaskCreatePinnedToCore(prod_task, "prod", 6144, nullptr, 1, nullptr, 0);   // два ядра: производитель, ниже связи
   xTaskCreatePinnedToCore(w2_task, "w2", 8192, nullptr, 1, nullptr, 0);       // второй проверяльщик (tc) — тоже на ядре связи
   xTaskCreatePinnedToCore(gen_task, "gen", 8192, nullptr, 1, nullptr, 1);     // ядро счёта
-  xTaskCreatePinnedToCore(comms_task, "comms", 8192, nullptr, 2, nullptr, 0); // ядро связи
+  start_comms();                                                              // ядро связи
 }
 
 void loop() { vTaskDelete(nullptr); }

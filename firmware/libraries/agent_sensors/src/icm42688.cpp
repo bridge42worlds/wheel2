@@ -165,3 +165,83 @@ void Icm42688::readback_fifo(uint8_t out[3]) {
   for (int i = 0; i < 3; ++i)
     if (!rd(regs[i], &out[i], 1)) out[i] = 0xFF;
 }
+
+bool Icm42688::fifo_hires_begin() {
+  uint8_t v = 0;
+  bool ok = rd(R_INTF_CONFIG0, &v, 1);
+  ok &= wr(R_INTF_CONFIG0, (uint8_t)((v & ~0x40) | 0x30));   // счёт — в байтах, старший байт первым
+  ok &= wr(R_FIFO_CONFIG1, 0x17);                             // [4] 20 бит, [2] температура, [1] вращение, [0] ускорение
+  ok &= wr(R_FIFO_CONFIG, 0x40);                              // поток
+  ok &= wr(R_SIGNAL_PATH_RESET, 0x02);                        // выбросить накопленное
+  delay(2);
+  uint8_t s = 0;
+  rd(R_INT_STATUS, &s, 1);
+  ovf_ = 0;
+  return ok;
+}
+
+static bool decode_hires(const uint8_t* p, int32_t v[6]) {
+  if (p[0] & 0x80) return false;                                   // FIFO пуст
+  if ((p[0] & 0x70) != 0x70) return false;                      // нужны ускорение, вращение и 20 бит
+  int32_t t[6];
+  bool bad = false;
+  for (int k = 0; k < 6; ++k) {
+    const uint8_t e = p[17 + k % 3];                        // младшие 4 бита: ускорение — старшая тетрада, вращение — младшая
+    const uint32_t lo = k < 3 ? (e >> 4) : (e & 0x0F);
+    uint32_t u = ((uint32_t)p[1 + 2 * k] << 12) | ((uint32_t)p[2 + 2 * k] << 4) | lo;
+    t[k] = (u & 0x80000u) ? (int32_t)(u | 0xFFF00000u) : (int32_t)u;
+    if (t[k] == -524288) bad = true;                        // недействительный отсчёт
+  }
+  if (bad) return false;
+  memcpy(v, t, sizeof t);
+  return true;
+}
+
+bool Icm42688::fifo_batch(int32_t (*rows)[6], int capacity, int& count) {
+  count = 0;
+  uint8_t status, c[2], buf[120];
+  auto gap = [&]() {
+    ++hflush_;
+    count = 0;
+    wr(R_SIGNAL_PATH_RESET, 0x02);
+    return false;
+  };
+  if (!rd(R_INT_STATUS, &status, 1) || !rd(R_FIFO_COUNTH, c, 2)) return gap();
+  if (status & 2) { ++ovf_; return gap(); }
+  const int n = ((c[0] << 8) | c[1]) / 20;
+  if (n > capacity) return gap();
+  while (count < n) {
+    const int chunk = n - count > 6 ? 6 : n - count;
+    if (!rd(R_FIFO_DATA, buf, 20 * chunk)) return gap();
+    for (int i = 0; i < chunk; ++i) {
+      if (!decode_hires(buf + 20 * i, rows[count])) return gap();
+      const int32_t* v = rows[count++];
+      if (((v[0] | v[1] | v[2]) & 3) || ((v[3] | v[4] | v[5]) & 1)) return gap();
+    }
+  }
+  return true;
+}
+
+bool Icm42688::fifo_hires_latest(int32_t v[6], int& npk) {
+  static const int PK = 20, MAXK = 6;                         // буфер Wire — 128 байт: до 6 пакетов за чтение
+  npk = 0;
+  uint8_t c[2];
+  if (!rd(R_FIFO_COUNTH, c, 2)) return false;
+  int left = ((c[0] << 8) | c[1]) / PK;
+  npk = left;
+  if (left == 0) return false;
+  if (left > MAXK) {                                          // копился дольше 30 мс — сбросить, ждать свежий
+    wr(R_SIGNAL_PATH_RESET, 0x02);
+    ++hflush_;
+    return false;
+  }
+  uint8_t b[MAXK * PK];
+  if (!rd(R_FIFO_DATA, b, left * PK)) return false;
+  bool got = false;
+  for (int i = 0; i < left; ++i) {
+    const uint8_t* p = b + PK * i;
+    if (!decode_hires(p, v)) continue;
+    got = true;
+  }
+  return got;
+}

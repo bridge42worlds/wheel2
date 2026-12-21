@@ -511,6 +511,17 @@ def _mot(m, i):
         out["pwm"] = int(max(0, min(1000, float(m["pwm"]))))
     if m.get("zg") is not None and m["mode"] == "zerog":      # ступень около невесомости, % оборотов
         out["zg"] = max(-20.0, min(20.0, float(m["zg"])))
+    if "phase" in m:                                          # 17.12: фаза колёс — колесо 2 отстаёт на phase°; null — не держать
+        ph = m["phase"]
+        if ph is not None and not 0 <= float(ph) < 360:
+            raise ValueError(f"шаг {i + 1}: mot.phase — 0…359,9° или null")
+        out["phase"] = None if ph is None else round(float(ph), 1)
+    if m.get("b") is not None:                                # 17.12: связка free — колесо 2 своей целью
+        if out["pair"] != "free":
+            raise ValueError(f"шаг {i + 1}: mot.b — только при pair: free")
+        bm = _mot({**m["b"], "pair": "free"}, i)
+        bm.pop("pair", None)
+        out["b"] = bm
     return out
 
 

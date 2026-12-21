@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Калибровка датчиков окон и проверка GY-521 на старой установке · Колесо-2</title>
+<style>
+:root { --bg:#f6f5f2; --card:#ffffff; --ink:#1d2228; --mut:#6b7380; --line:#ddd9d0; --soft:#efece6; --on:#0072B2;
+        --warn:#E69F00; --ok:#009E73; --code:#f1eee8; --sb:#D55E00; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --bg:#15181c; --card:#1e2228; --ink:#e8eaed; --mut:#9aa1ab; --line:#353b44; --soft:#262b33;
+          --on:#56B4E9; --code:#262b33; --sb:#ff8a4c; color-scheme:dark; }
+}
+:root[data-theme="dark"] { --bg:#15181c; --card:#1e2228; --ink:#e8eaed; --mut:#9aa1ab; --line:#353b44; --soft:#262b33;
+          --on:#56B4E9; --code:#262b33; --sb:#ff8a4c; color-scheme:dark; }
+* { box-sizing:border-box; }
+body { margin:0; font:15px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--ink); }
+a { color:var(--on); }
+header { padding:10px 18px; display:flex; gap:16px; align-items:baseline; flex-wrap:wrap; border-bottom:1px solid var(--line);
+         background:var(--card); position:sticky; top:env(safe-area-inset-top, 0px); z-index:2; }
+header .brand { font-weight:700; font-size:16px; text-decoration:none; color:var(--ink); }
+header nav { display:flex; gap:14px; flex-wrap:wrap; font-size:13px; }
+.layout { display:grid; grid-template-columns:250px minmax(0, 1fr); gap:24px; max-width:1240px; margin:0 auto; padding:18px; }
+aside { position:sticky; top:62px; align-self:start; max-height:calc(100vh - 80px); overflow:auto; font-size:13px; }
+aside h4 { margin:0 0 6px; font-size:12px; text-transform:uppercase; letter-spacing:.04em; color:var(--mut); }
+aside ul { list-style:none; margin:0 0 16px; padding:0; }
+aside li { margin:2px 0; }
+aside a { text-decoration:none; display:block; padding:3px 8px; border-radius:6px; }
+aside a.cur { background:var(--soft); color:var(--ink); font-weight:650; }
+aside .toc a { padding:2px 8px; color:var(--mut); }
+aside .toc .l3 a { padding-left:20px; }
+main.doc { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:22px 30px 30px; min-width:0; }
+main.doc h1 { font-size:26px; line-height:1.25; margin:0 0 14px; }
+main.doc h2 { font-size:20px; margin:30px 0 10px; padding-top:10px; border-top:1px solid var(--soft); }
+main.doc h3 { font-size:16.5px; margin:22px 0 8px; }
+main.doc h4 { font-size:15px; margin:18px 0 6px; }
+main.doc h2 a.anc, main.doc h3 a.anc { opacity:0; margin-left:6px; text-decoration:none; color:var(--mut); }
+main.doc h2:hover a.anc, main.doc h3:hover a.anc { opacity:1; }
+code { font:13px/1.4 ui-monospace, Consolas, monospace; background:var(--code); padding:1px 5px; border-radius:4px; }
+pre { background:var(--code); padding:12px 14px; border-radius:8px; overflow:auto; }
+pre code { padding:0; background:none; font-size:12.5px; }
+.tw { overflow-x:auto; margin:10px 0 14px; }
+table { border-collapse:collapse; font-size:13.5px; min-width:60%; }
+th, td { border:1px solid var(--line); padding:5px 9px; vertical-align:top; text-align:left; }
+th { background:var(--soft); font-weight:650; }
+td.r, th.r { text-align:right; } td.c, th.c { text-align:center; }
+hr { border:0; border-top:1px solid var(--line); margin:24px 0; }
+figure { margin:16px 0 22px; }
+figure img { display:block; max-width:100%; height:auto; background:#fff; border:1px solid var(--line); border-radius:8px; }
+figcaption { color:var(--mut); font-size:13px; margin-top:6px; }
+.flowbox { margin:12px 0 18px; }
+.flowbox iframe { width:100%; height:min(82vh, 860px); border:1px solid var(--line); border-radius:8px; background:var(--bg); display:block; }
+.flowbox .small { font-size:13px; color:var(--mut); margin-top:4px; }
+li { margin:3px 0; }
+.live { display:inline-flex; gap:6px; align-items:center; padding:6px 12px; border:1px solid var(--on); border-radius:8px;
+        text-decoration:none; font-size:14px; margin:0 0 12px; }
+.preamble { display:flex; flex-direction:column; gap:4px; margin:14px 0 18px; padding:12px 16px; border:1px solid var(--line);
+             border-left:4px solid var(--on); border-radius:8px; background:var(--soft); color:var(--ink); text-decoration:none; }
+.preamble b { color:var(--on); }
+.preamble q { font-style:italic; quotes:"«" "»"; }
+.preamble span { font-size:13px; color:var(--mut); }
+.cards { display:grid; grid-template-columns:repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap:12px; margin:14px 0; }
+.card { border:1px solid var(--line); border-radius:10px; padding:12px 14px; background:var(--card); }
+.card h3 { margin:0 0 6px; font-size:16px; }
+.card p { margin:0; color:var(--mut); font-size:13.5px; }
+.mut { color:var(--mut); }
+footer { max-width:1240px; margin:0 auto; padding:0 18px 24px; font-size:12px; color:var(--mut); }
+svg text { font-family:system-ui, -apple-system, "Segoe UI", sans-serif; fill:var(--ink); }
+svg .m { fill:var(--mut); } svg .ta { fill:var(--on); } svg .sa { stroke:var(--on); } svg .tb { fill:var(--sb); } svg .sb { stroke:var(--sb); }
+@media (max-width:880px) {
+  .layout { grid-template-columns:1fr; padding:10px; gap:10px; }
+  aside { position:static; max-height:none; }
+  aside ul { display:flex; flex-wrap:wrap; gap:4px; margin-bottom:4px; }
+  aside a { border:1px solid var(--line); }
+  aside .toc, aside h4 + ul.toc, aside h4:nth-of-type(2) { display:none; }
+  main.doc { padding:16px; }
+}
+@media print { header, aside { display:none; } .layout { display:block; } main.doc { border:0; } }
+</style>
+</head>
+<body>
+<header>
+  <a class="brand" href="index.html">Колесо-2 · документация</a>
+  <nav><a href="/" target="plan">▦ Установка</a><a href="/flow" target="flow">↻ Как работает</a><a href="preamble.html">✦ Преамбула</a><a href="en/p3cal.html" hreflang="en" title="English version"><b>EN</b></a></nav>
+</header>
+<div class="layout">
+  <aside>
+    <h4>Документы</h4>
+    <ul><li><a href="index.html">Обзор</a></li><li><a href="preamble.html">Преамбула</a></li><li><a href="handover.html">Памятка экспериментатору</a></li><li><a href="phase3_cycles.html">Сбор по оборотам</a></li><li><a href="phase3.html">Фаза 3</a></li><li><a href="safety.html">Безопасность</a></li><li><a href="pair.html">Пара колёс на старой установке</a></li><li><a href="p3cal.html" class=cur>Калибровка датчиков окон</a></li><li><a href="how_it_works.html">Как всё работает</a></li><li><a href="modes.html">Режимы</a></li><li><a href="wiring.html">Схемы подключения</a></li><li><a href="coil_test.html">Катушка на выносливость</a></li><li><a href="check_2026-11-03.html">Первая полная проверка</a></li><li><a href="toroid_field.html">Поле тороида — расчёт</a></li><li><a href="spec.html">Спецификация и смета</a></li><li><a href="sensors.html">Датчики, телефон, моторы и катушки</a></li><li><a href="static_watch.html">Статика: эталон и слежение</a></li><li><a href="program.html">Эксперимент и программа</a></li><li><a href="group_protocol.html">Групповой режим</a></li><li><a href="scatter.html">Поглощение</a></li><li><a href="randomness.html">Откуда берётся случайность</a></li><li><a href="thermal.html">Температура агентов</a></li></ul>
+
+    <h4>На этой странице</h4><ul class="toc"><li class="l2"><a href="#калибровка-медленным-вращением">Калибровка медленным вращением</a></li><li class="l3"><a href="#запуск">Запуск</a></li><li class="l2"><a href="#проверка-gy-521-на-старой-установке">Проверка GY-521 на старой установке</a></li><li class="l3"><a href="#подключение">Подключение</a></li><li class="l3"><a href="#порядок">Порядок</a></li><li class="l3"><a href="#что-считать-успехом">Что считать успехом</a></li></ul>
+  </aside>
+  <main class="doc">
+
+<h1>Калибровка датчиков окон и проверка GY-521 на старой установке</h1>
+<p>Окна фазы 3 ищут верх колеса по самому акселерометру: у верха при k = ω²r/g ≈ 1 модуль ускорения падает до нуля «галочкой» (17,5 мg на градус), и вход в окно — момент, когда |a| опустился ниже <code>ea</code> (две записи подряд). Как повёрнут датчик — не важно. Важно другое: <b>сдвиг нуля</b> акселерометра. У MPU-6050 он до ±50 мg по оси, и</p>
+<div class="tw"><table><thead><tr><th>a + b</th><th>достигает минимума не в верху, а на угол ≈ b по касательной / g в сторону — до ±3°. На модели</th></tr></thead><tbody>
+</tbody></table></div>
+<p>(<a href="https://github.com/bridge42worlds/wheel2/blob/main/tools/top_sim.py">tools/top_sim.py</a>, 12 датчиков, 74 об/мин):</p>
+<div class="tw"><table><thead><tr><th></th><th>ошибка верха, медиана</th><th>95 %</th><th>наибольшая</th></tr></thead><tbody>
+<tr><td>сдвиг нуля до ±50 мg, без поправки</td><td>1,24°</td><td>3,27°</td><td>5,4°</td></tr>
+<tr><td>после калибровки (ошибка сдвига ±3 мg)</td><td>0,18°</td><td>0,48°</td><td>0,74°</td></tr>
+<tr><td>сдвига нет совсем</td><td>0,17°</td><td>0,45°</td><td>0,70°</td></tr>
+</tbody></table></div>
+<p>Окно «по попаданиям» — ±4° (pp=15, чередование колёс), так что без поправки верх может выйти за окно.</p>
+<h2 id="калибровка-медленным-вращением">Калибровка медленным вращением<a class="anc" href="#калибровка-медленным-вращением">#</a></h2>
+<p>Колесо крутится ровно. В осях датчика показание = сдвиг + центростремительное (постоянно, к оси колеса) + тяжесть (1 g, за оборот делает ровно круг в плоскости колеса). Значит, <b>точки за оборот лежат на окружности радиусом 1 g</b>, а её центр = сдвиг + ω²·(r/g) к оси. Ни ориентация датчика, ни гироскоп не нужны (у MPU-6050 ноль гироскопа плавает до ±20 °/с — на 30 об/мин это 10 % скорости; поэтому калибровка гироскопа по тяжести, <a href="sensors.html">sensors.md</a>, здесь не годится).</p>
+<ol><li><b>Агент</b> (pc=1): окна выключены; каждый датчик окон копит показания отрезками по 6 с (200 в секунду) и считает окружность: плоскость — по наименьшему разбросу, окружность в ней — наименьшими квадратами, скорость — по углу точки на окружности во времени. В пакете <code>p3</code> у датчика поле <code>cal</code>: номер отрезка, точек, оборотов, ω, центр (мкg), ось плоскости, радиус, отклонение от окружности, разброс угла.</li><li><b>Сервер</b> (<a href="../p3cal.py">server/p3cal.py</a>): по центрам на 2–3 скоростях — по каждой оси прямая центр = сдвиг + ω²·v. Отрезок прямой — сдвиг нуля, наклон — радиус и направление на ось колеса. Одной скорости мало: сдвиг и центростремительное лежат в одной точке; ω² должен различаться хотя бы в 1,5 раза.</li><li><b>Поправка</b>: сдвиг уходит агенту своими параметрами <code>c0x c0y c0z</code> (датчик 0, D4/D5) и <code>c1x c1y c1z</code> (датчик 1, D8/D9) в 0,1 мg, на ходу (номер настройки прежний). Прошивка вычитает его перед модулем ускорения — для входа, поиска верха и «дна» окна. <b>Записи в число идут как есть</b>, сырыми.</li></ol>
+<p>Сдвиг вдоль оси колеса от наклона оси не отличить (тяжесть даёт там постоянную sin наклона) — но он и не сдвигает верх: «галочка» симметрична. Важна составляющая по касательной; на модели (<a href="https://github.com/bridge42worlds/wheel2/blob/main/tools/test_p3cal.py">tools/test_p3cal.py</a>, 20 датчиков, повёрнутых как попало, шум 8–20 мg, вибрация, обороты плавают): сдвиг в плоскости колеса — точнее 1,2 мg, радиус — 0,5 мм, сдвиг верха — 0,07°, на 30 и 45 об/мин так же, как на 30·45·60. Расчёт на плате проверен построчным переводом в Python против эталона — совпадение до 0,001 мg.</p>
+<p>Сдвиг запоминает сервер (<code>control.json</code>, <code>cb</code>): он идёт поверх любых следующих настроек и составов. Сбор (<code>pc</code>) держится только до следующей настройки.</p>
+<h3 id="запуск">Запуск<a class="anc" href="#запуск">#</a></h3>
+<pre><code>python tools/p3cal_run.py --ids 6,14 --rpm 30,45,60 --sec 40 --apply</code></pre>
+<p>Инструмент включает сбор (только <code>pc</code>, остальное у агента не трогает), крутит колёса моторами в режиме «обороты» на ступенях (установление 15 с, сбор 40 с — 6 отрезков), в конце останавливает колёса и выключает сбор — и при ошибке, и по Ctrl+C. Итог — в <code>data/p3cal/</code> и на экран по каждому датчику:</p>
+<ul><li>сдвиг нуля (мg) — по касательной, к оси, вдоль оси; на сколько градусов без поправки уехал бы верх;</li><li>радиус датчика, мм — сверить с линейкой;</li><li>радиус окружности, g — масштаб акселерометра (≈ 1,000; отличие на 2 % — датчик врёт масштабом);</li><li>разброс центров — насколько ровно легли ступени.</li></ul>
+<p><code>--no-motors</code> — колёса крутят с панели, инструмент только собирает; <code>--show</code> — показать уже собранное; без <code>--apply</code> сдвиги только показываются. Обороты — не выше 90 об/мин (потолок ШИМ).</p>
+<p>Посмотреть и задать руками: <code>GET /api/p3cal</code> (отрезки и расчёт), <code>POST /api/p3cal {"clear": true}</code>, <code>POST /api/p3cal {"set": {"&lt;mac&gt;": {"pc": 1}}}</code> или <code>{"c0x": 123, …}</code>.</p>
+<h2 id="проверка-gy-521-на-старой-установке">Проверка GY-521 на старой установке<a class="anc" href="#проверка-gy-521-на-старой-установке">#</a></h2>
+<p>Пока на колёсах по одному ICM-42688 (D4/D5, 200 записей в секунду, окна по нему — <code>fed</code>), рядом на тех же агентах №6 (колесо 1) и №14 (колесо 2) ставим по GY-521 на D8/D9 — датчик окон 1. Два датчика на одном агенте, один и тот же оборот: разница их верхов показывает точность метода на железе, без моделей.</p>
+<h3 id="подключение">Подключение<a class="anc" href="#подключение">#</a></h3>
+<div class="tw"><table><thead><tr><th>GY-521</th><th>агент старой установки</th></tr></thead><tbody>
+<tr><td>VCC</td><td>3V3 агента (агент на шине 5,1 В через диод — свой стабилизатор XIAO даёт 3,3 В; модулю нужно ~4 мА)</td></tr>
+<tr><td>GND</td><td>GND агента</td></tr>
+<tr><td>SCL</td><td>D9 (GPIO8)</td></tr>
+<tr><td>SDA</td><td>D8 (GPIO7)</td></tr>
+<tr><td>AD0</td><td>на GND модуля (адрес 0x68)</td></tr>
+<tr><td>XDA, XCL, INT</td><td>не подключать</td></tr>
+</tbody></table></div>
+<p>Модуль — жёстко, рядом с ICM-42688 (на том же радиусе — тогда верхи совпадут; если нет — постоянная разница, её покажет присмотр). Как повёрнут — не важно. D8/D9 на №6 и №14 свободны: прошивка ищет там INA219 по адресам 0x40–0x4F и отпускает шину, если его нет. Пайка и прозвонка — как в <a href="wiring.html">wiring.md</a> (раздел про GY-521).</p>
+<h3 id="порядок">Порядок<a class="anc" href="#порядок">#</a></h3>
+<ol><li><b>Прошивка</b> — новая (с MPU-6050, <code>ea</code>/<code>wd</code>, калибровкой); по USB или по Wi‑Fi. Журнал при старте: <code>P3 ICM-42688 (rim, D4/D5): windows from rim samples, 200 Hz</code> и <code>P3 MPU-6050 bus 1 at 0x68 who=0x68 …</code>. В пакете <code>p3</code> два датчика: <code>"src":1</code> (обод) и <code>"src":0, "chip":1</code> (MPU-6050).</li><li><b>Покой, 10 минут</b>, колесо стоит: <code>python tools/p3_watch.py --ids 6,14 --min 10</code> — <code>err</code>, <code>recov</code>, <code>ovf</code> не растут; модуль ускорения у обоих ≈ 1,00 g.</li><li><b>Калибровка</b>: <code>python tools/p3cal_run.py --ids 6,14 --apply</code>. Ждём: окружность ≈ 1,000 g у обоих датчиков; радиусы ICM-42688 и MPU-6050 одного агента — как по линейке (разница — насколько они не на одном радиусе); сдвиг ICM-42688 — единицы мg, MPU-6050 — до 50 мg.</li><li><b>Окна на невесомости</b>, 30 минут: колёса в режиме «невесомость» (74 об/мин), фаза 3 включена (p3=1, run=1), у №6 и №14 свои <code>ea=250 wd=50</code> — ICM-42688 даёт всего 200 записей в секунду: при wd=18 у него 3–4 записи в окне, верх по ним не найти; с wd=50 — 10 записей, у MPU-6050 — 50. Порог 250 мg — вход за ~14° до верха: успеть при опросе раз в 5 мс. Присмотр: <code>python tools/p3_watch.py --ids 6,14 --min 30</code>.</li><li><b>Выносливость шины</b> — ночь: <code>python tools/p3_watch.py --ids 6,14 --min 600</code> при вращении.</li></ol>
+<h3 id="что-считать-успехом">Что считать успехом<a class="anc" href="#что-считать-успехом">#</a></h3>
+<div class="tw"><table><thead><tr><th>что</th><th>норма</th></tr></thead><tbody>
+<tr><td><code>err</code>, <code>recov</code></td><td>не растут (единицы за ночь — терпимо, если окна не теряются)</td></tr>
+<tr><td><code>ovf</code>, <code>trunc</code></td><td>0 (wd=50 &lt; 81 мс буфера)</td></tr>
+<tr><td><code>nohit</code></td><td>≈ 0 на ровных оборотах</td></tr>
+<tr><td>верх нашёлся (<code>ntop</code>/<code>wins</code>)</td><td>&gt; 95 %</td></tr>
+<tr><td><code>pav</code></td><td>300–700 ‰ — порог и время чтения подобраны</td></tr>
+<tr><td>верх MPU-6050 минус ICM-42688</td><td>постоянная (как стоят) и разброс ≤ 0,5° после калибровки; без калибровки постоянная до ±3°</td></tr>
+<tr><td>температура агента</td><td>как без модуля (модуль греет на милливатты)</td></tr>
+</tbody></table></div>
+<p>Разброс разницы верхов — это обе ошибки вместе (ICM-42688 по 10 записям грубее MPU-6050 по 50), так что ≤ 0,5° — с запасом для окна ±4°. Если <code>recov</code> растёт при вращении, а в покое нет — провода или пайка; если растёт <code>nohit</code> — сдвиг нуля или не та скорость (проверить калибровку и k ≈ 1).</p>
+<p>Инструменты: <a href="https://github.com/bridge42worlds/wheel2/blob/main/tools/p3cal_run.py">tools/p3cal_run.py</a> — калибровка, <a href="https://github.com/bridge42worlds/wheel2/blob/main/tools/p3_watch.py">tools/p3_watch.py</a> — присмотр (CSV пакетов в <code>data/</code>, сводка раз в минуту), <a href="https://github.com/bridge42worlds/wheel2/blob/main/tools/top_sim.py">tools/top_sim.py</a> и <a href="https://github.com/bridge42worlds/wheel2/blob/main/tools/test_p3cal.py">tools/test_p3cal.py</a> — модели.</p>
+  </main>
+</div>
+<footer>Страница собрана из docs/p3cal.md командой tools/build_docs.py — правьте markdown. Ссылки на установку и живую схему
+работают, когда документация открыта с сервера (http://&lt;сервер&gt;:8090/docs/).</footer>
+</body>
+</html>
