@@ -8,6 +8,9 @@
 #include "esp_timer.h"
 #include "esp_random.h"
 #include "psram.h"
+#ifdef MPU_BOOT_TEST
+#include "primes.h"
+#endif
 
 namespace p3 {
 
@@ -515,7 +518,13 @@ static void step(Sens& x, int i, int64_t now) {
   }
 }
 
+#ifdef MPU_BOOT_TEST
+#include "mpu_net_test.h"
+#endif
 static void task(void*) {
+#ifdef MPU_BOOT_TEST
+  run_fifo_test();
+#endif
   for (;;) {
     vTaskDelay(1);
     const int64_t now = esp_timer_get_time();
@@ -528,7 +537,11 @@ static void task(void*) {
 // ICM-20948 — 1125 записей в секунду; MPU-6050 — 1000 (такт вращения 8 кГц / 8; ускорение чаще 1 кГц не обновляется).
 static bool setup_chip(Sens& x, bool measure) {
   if (is_mpu(x)) {
+    #ifdef MPU_BOOT_TEST
+    if (!x.mpu.configure(Mpu6050::A4G, Mpu6050::G1000, 0, 2)) return false;
+#else
     if (!x.mpu.configure(Mpu6050::A4G, Mpu6050::G1000, 7, 0)) return false;
+#endif
     if (!x.mpu.fifo_begin()) x.fifo_bytes = 0;
     else if (measure) x.fifo_bytes = x.mpu.fifo_measure(1500);
     x.mpu.readback(x.cfg);
@@ -604,14 +617,53 @@ static void recover(Sens& x, int64_t now) {
   x.next_poll = esp_timer_get_time() + SLOW_US;
 }
 
+#ifdef MPU_BOOT_TEST
+// Boot only, before the sampling task owns Wire. Probe both AD0 states at 100 kHz.
+
+static void check_mpu_bus(TwoWire& bus, int n, int sda, int scl) {
+  bus.setClock(100000);
+  delay(10);
+  int* p = probe[n];
+  p[0] = gpio_get_level((gpio_num_t)sda);
+  p[1] = gpio_get_level((gpio_num_t)scl);
+  for (int i=0; i<2; ++i) {
+    uint8_t addr = 0x68 + i;
+    bus.beginTransmission(addr);
+    bus.write(0x75);
+    int err = bus.endTransmission(true);
+    p[2+i] = err ? -err : (bus.requestFrom(addr, (size_t)1) == 1 ? bus.read() : -10);
+  }
+}
+#endif
 void begin(bool bus1_taken) {
   if (!bus1_taken) {                  // на D4/D5 уже работает датчик обода прежнего типа — шину не трогаем
     Wire.begin(SDA1_PIN, SCL1_PIN, 400000);
     Wire.setClock(400000);            // поиск датчиков обода мог оставить шину на 100 кГц
+#ifdef MPU_BOOT_TEST
+    check_mpu_bus(Wire, 0, SDA1_PIN, SCL1_PIN);
+#endif
     s_s[0].ok = find_on(s_s[0], Wire, 0, SDA1_PIN, SCL1_PIN);
   }
   Wire1.begin(SDA2_PIN, SCL2_PIN, 400000);
+#ifdef MPU_BOOT_TEST
+  check_mpu_bus(Wire1, 1, SDA2_PIN, SCL2_PIN);
+#endif
   s_s[1].ok = find_on(s_s[1], Wire1, 1, SDA2_PIN, SCL2_PIN);
+#ifdef MPU_BOOT_TEST
+  // One sampling task owns both devices. Prefer two addresses on D4/D5.
+  if (s_s[0].ok && is_mpu(s_s[0]) && !s_s[1].ok) {
+    Sens& y = s_s[1];
+    uint8_t other = imu_addr(s_s[0]) == 0x68 ? 0x69 : 0x68;
+    if (y.mpu.begin(Wire, other)) {
+      y.bus = 0;
+      y.wire = &Wire;
+      y.sda = SDA1_PIN;
+      y.scl = SCL1_PIN;
+      y.chip = CHIP_MPU6050;
+      y.ok = setup_chip(y, true);
+    }
+  }
+#endif
   s_present = (s_s[0].ok || bus1_taken ? 1 : 0) | (s_s[1].ok ? 2 : 0);
   const bool emu = !s_present;        // датчиков нет: шумовой источник (заземление на агентах без датчика, docs/pair.md)
   if (emu) s_present = 1;
@@ -1009,6 +1061,9 @@ void totals(uint32_t& wins, uint32_t& drop, uint32_t& err) {
 }
 
 void add_tel(Out& o) {
+#ifdef MPU_BOOT_TEST
+  if (long_tel(o)) return;
+#endif
   add(o, ",\"pc\":%u", (unsigned)s_pc);
   {
     int sha, shg;
@@ -1017,6 +1072,17 @@ void add_tel(Out& o) {
     add(o, ",\"hr\":[%lu,%lu,%lu,%d,%d,%lu]", (unsigned long)n, (unsigned long)s_hr_ora, (unsigned long)s_hr_org, sha, shg,
         (unsigned long)s_hr_bad);     // …, сбойных показаний (выброшены)
   }
+#ifdef MPU_BOOT_TEST
+  for (int b=0;b<2;++b) {
+    int* p = probe[b];
+    add(o, ",\"bus%d\":[%d,%d,%d,%d]", b, p[0], p[1], p[2], p[3]);
+  }
+  for (int b=0;b<4;++b) {
+    auto r = bench[b];
+    if (r[0]) add(o, ",\"test%d\":[%u,%u,%u,%u,%u,%u,%u,%d,%d,%d]", b,
+      r[0],r[1],r[2],r[3],r[4],r[5],r[6],(int)r[7],(int)r[8],(int)r[9]);
+  }
+#endif
   add(o, ",\"on\":%d,\"win\":%u,\"wo\":%d,\"fm\":%u,\"mg\":%u,\"ea\":%u,\"wd\":%u,\"free\":%u,\"finds\":%lu,\"s\":[",
       s_on ? (int)s_mode : 0, (unsigned)s_win, (int)s_wo, (unsigned)s_fm, (unsigned)s_mg, (unsigned)s_ea, (unsigned)s_wd, s_free ? (unsigned)uxQueueMessagesWaiting(s_free) : 0,
       (unsigned long)s_nfind);

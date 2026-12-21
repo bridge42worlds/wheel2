@@ -43,6 +43,7 @@ from battery import Batteries
 from safety import Guard
 from rimcal import RimCal
 import p3cal
+import radio_map
 from analysis import G as G_STD, gyro_eps, rim_fit
 from primecheck import BASES, is_probable_prime, Pool as PrimePool
 import nullmodel
@@ -176,7 +177,7 @@ DEFAULT_CFG = {"src": 1, "bits": 256, "nb": 8, "all": 0, "td": 1000, "tmax": 73,
                "xf": 4, "rw": 4, "sq": 0, "tc": 1, "sx": 0, "det": 0, "seg": 0, "ba": [],
                # фаза 3: окна невесомости датчиков (p3, ширина win °, сдвиг wo °, чтение fm) и залп (vl; ведущий vm;
                # накачка vn оборотов, ожидание vj мс, пар тактов vr, окно сервера vs мс, сверка vc)
-               "rb": 0, "rr": 100, "wa": 216, "ohz": 1000,
+               "er": 0, "rb": 0, "rr": 100, "wa": 216, "ohz": 1000,
                "p3": 0, "win": 30, "wo": 0, "fm": 0, "vl": 0, "vm": 0, "vn": 5, "vj": 40, "vr": 1, "vs": 80, "vc": 0,
                # через посредника: агент обода уходит с роутера, пока слышит ведущего (gw); без меток gt с — сам возвращается
                "gw": 0, "gt": 20,
@@ -204,7 +205,7 @@ SOFT_KEYS = ("tmax", "txp", "ping", "hb", "led", "tp", "tl", "tq", "rmm", "afs",
 HARD_KEYS = ("src", "bits", "nb", "all", "td", "mode", "nr", "k", "pre", "cpu", "run", "grp", "gm",
              "role", "sm", "sf", "cf", "sh", "bgr", "ss", "sg", "bg", "bm", "ba", "dc", "gv", "rk", "pw", "raw", "xf", "rw", "sq", "tc", "det",
              "p3", "win", "wo", "fm", "vl", "vm", "vn", "vj", "vr", "vs", "vc", "gw", "gt", "ve", "mg", "kn", "pp", "ea", "wd", "hs", "nx",
-             "va", "rb", "rr", "wa", "ohz")
+             "va", "rb", "rr", "wa", "ohz", "er")
 SCAT_KEYS = ("role", "sm", "sf", "cf", "sh", "bgr", "ann", "adrop", "heard", "prx", "stx", "sdrop", "swait",
              "chs", "chf", "chd", "slat", "sn", "sbg", "bclost", "rxdrop")
 
@@ -443,6 +444,13 @@ def ingest(t, ip, text, live=False):
             if p["type"] == "p3":                      # калибровка медленным вращением: новые отрезки по номеру
                 p3cal_take(mac, t, p)
             recent.setdefault(mac, deque(maxlen=RECENT_LEN)).append({"rx": round(t, 3), **p})
+            return
+        if p.get("type") == "links":
+            report = radio_map.parse(p,t)
+            if report:
+                a["radio_links"] = report
+            else:
+                stats["bad"] += 1
             return
         if p.get("type") == "nbr":                     # соседи по пульсу: [номер, сигнал, с давности, кадров, считает, °C]
             a["nbr"] = {"t": round(t, 3), "nb": [x for x in (p.get("nb") or []) if isinstance(x, list) and len(x) >= 4]}
@@ -1339,6 +1347,7 @@ def cfg_line(c):
             f" bm={','.join(m.replace(':', '') for m in c.get('bm', []))}"   # иначе агент помнит старый
             f" ba={','.join(str(i) for i in c.get('ba', []))}")          # чьи простые поглощать (пусто — всех)
     line += f" p3={c.get('p3', 0)} vl={c.get('vl', 0)} gw={c.get('gw', 0) if c.get('vl') else 0}"           # фаза 3: всегда, иначе не выключить; прежняя прошивка их не знает и пропускает
+    line += " er=" + str(c.get("er",0) if c.get("ve") and c.get("vl")==1 else 0)
     line += f" rb={c.get('rb', 0)}"
     if c.get("rb"):
         line += f" rr={c['rr']} wa={c['wa']} ohz={c['ohz']}"
@@ -1592,6 +1601,11 @@ def validate_cfg(c):
         if type(value) is not int or not low <= value <= high:
             raise ValueError(f"{key} — целое число от {low} до {high}")
         out[key] = value
+    out["er"]=c.get("er",0)
+    if type(out["er"]) is not int or out["er"] not in (0,1,6,24):
+        raise ValueError("Скорость отдельного излучения — 0, 1, 6 или 24 Мбит/с")
+    if out["er"] and not (out["vl"]==1 and out["ve"] and (out["gw"] or out["vm"])):
+        raise ValueError("Отдельная скорость требует залпа, такта излучения и режима через посредника")
     if out["ohz"] not in (200, 500, 1000):
         raise ValueError("ICM-42688 — 200, 500 или 1000 Гц")
     if out["rb"]:
@@ -1672,10 +1686,14 @@ def apply_control(targets, cfg, own=None, force=False, remember=True, label=None
     cfg = validate_cfg(cfg)
     sends = []
     with lock:
+        if cfg["er"] and cfg["run"]:
+            selected = list(agents) if targets == "all" else [m.lower() for m in targets]
+            if any(agents.get(m,{}).get("fw")!="turns3-v2" for m in selected):
+                raise ValueError("Для отдельной скорости излучения выберите участников turns3-v2")
         if cfg["rb"] and cfg["run"]:
             selected = list(agents) if targets == "all" else [m.lower() for m in targets]
-            if not selected or any(agents.get(m,{}).get("fw") != "turns3-v1" for m in selected):
-                raise ValueError("Выберите агент с прошивкой turns3-v1 и подключённым ICM-42688")
+            if not selected or any(agents.get(m,{}).get("fw") not in ("turns3-v1","turns3-v2") for m in selected):
+                raise ValueError("Выберите агент с прошивкой turns3-v1 или turns3-v2 и подключённым ICM-42688")
         if own is None:
             own = control.get("own") or {}
         else:                                      # свои параметры дополняют прежние (не стирают остальных агентов);
@@ -1898,7 +1916,7 @@ PRESETS = [
      "desc": "генерация берёт шум только из эфира рассеяния своей группы; рассеяние выпускает фон 50 кадров/с"},
 ]
 PRESET_BY_KEY = {p["key"]: p for p in PRESETS}
-P3_OFF = {"p3": 0, "vl": 0, "gw": 0, "ve": 0}      # фаза 3 включается только набором или своим параметром группы
+P3_OFF = {"er": 0, "p3": 0, "vl": 0, "gw": 0, "ve": 0}      # фаза 3 включается только набором или своим параметром группы
 QUENCH_CFG = {"mode": 0, "gv": 0, "dc": 0, "sm": 1, "sh": 1, "bgr": 50, "run": 1}   # все — рассеяние: свой шум в эфир
 STANDBY_CFG = {"run": 0, "cpu": 80, "led": 0}                                         # стоять и остывать
 SLOTS = ["idle"] + [f"{g}{r}" for g in "1234" for r in "AB"] + ["S", "coil", "G"]   # coil — агент M катушки колеса (wheels)
@@ -3918,6 +3936,14 @@ class Handler(BaseHTTPRequestHandler):
                                    if ratings else []})
         if u.path == "/api/fw":
             return self.send_json({"fw": fw_info(), "key": bool(ota_key())})
+        if u.path == "/radio":
+            return self.send_file(os.path.join(STATIC, "radio.html"), "text/html; charset=utf-8")
+        if u.path == "/api/radio/archive19":
+            return self.send_file(os.path.join(ROOT,"docs","radio_links19.json"),"application/json")
+        if u.path == "/api/radio":
+            with lock:
+                data=radio_map.snapshot(list(agents.values()))
+            return self.send_json(data)
         if u.path == "/api/state":
             return self.send_json(state())
         if u.path == "/api/static":

@@ -681,7 +681,9 @@ def site_pages(lang, static=False):
     global LANG
     LANG = lang
     files = {}
-    for name, title, _, live in PAGES:
+    # Linked from phase3_cycles, without adding each bench report to the global menu.
+    reports = [("mpu24_results", "Стенд №24", "", "")] if lang == "ru" else []
+    for name, title, _, live in PAGES + reports:
         path = os.path.join(EN if lang == "en" else DOCS, name + ".md")
         if os.path.exists(path):
             body, h1, toc = render(open(path, encoding="utf-8").read())

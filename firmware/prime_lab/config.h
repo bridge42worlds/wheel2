@@ -88,6 +88,7 @@ struct GenConfig {
   uint8_t  grp[MAX_GROUP] = {};       // их номера в порядке эстафеты
   uint8_t  gmac[MAX_GROUP][6] = {};   // их MAC в том же порядке — из реестра сервера:
   bool     has_gmac = false;          // так агент узнаёт о новых участниках без перепрошивки
+  uint8_t  emitMbps = 0;  // 0 inherits service rate, otherwise 1/6/24 for K_EMIT only
   uint8_t  nrate = 1;                 // ESP-NOW: 1 — 24 Мбит/с (802.11g); 2 — 6 Мбит/с (802.11g, берёт
                                       // на ~12 дБ более слабый сигнал); 0 — 1 Мбит/с (802.11b): кадр висит
                                       // в эфире в 20 раз дольше, плата греется (замер 03.10.2026)

@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Колесо • ускорение и свободное падение</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#122e42;background:#eef3f5;font:16px/1.45 "Segoe UI",Arial,sans-serif}main{max-width:1220px;margin:auto;padding:22px}
+h1,h2,p{margin:0}h1{font-size:clamp(23px,3vw,34px);letter-spacing:-1px}h2{font-size:19px}small,.sub{color:#496174;font-size:14px}
+header,.row,.buttons{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+button{border:1px solid #bdced6;border-radius:8px;padding:8px 12px;cursor:pointer;background:white;color:#163a53;font:600 14px "Segoe UI"}button:hover{background:#e6fbf8}
+button.accent{background:#006e61;color:white;border-color:#006e61}
+section,details{background:white;border:1px solid #dae5e9;border-radius:16px;padding:17px 20px;margin-top:14px}
+.controls{display:grid;grid-template-columns:repeat(4,1fr);gap:22px}label{display:block;font-size:14px;font-weight:600}output{color:#006e61;font-size:17px;font-variant-numeric:tabular-nums}
+input{accent-color:#007e70;width:100%;margin:10px 0 0}.plots{display:grid;grid-template-columns:43% 1fr;gap:14px}
+svg{display:block;width:100%;font:14px "Segoe UI",Arial,sans-serif}svg text{fill:#29485e}
+.legend{display:flex;justify-content:center;flex-wrap:wrap;gap:6px 14px;font-size:14px;font-weight:600}
+.note{background:#e9f7f3;border-radius:10px;padding:12px 15px;margin:10px 0;color:#075e53}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0}
+.stats div{background:#f0f5f7;border-radius:10px;padding:10px}.stats b{display:block;font-size:20px;font-variant-numeric:tabular-nums}
+summary{cursor:pointer;font-weight:650}details p{margin:10px 0}a{color:#006b60}.rule{margin-top:12px;border-top:1px solid #ddd;padding-top:12px}
+@media(max-width:850px){.plots{display:block}.controls{grid-template-columns:1fr 1fr}main{padding:9px}section{padding:13px}.stats b{font-size:16px}}
+@media(max-width:480px){.stats{grid-template-columns:1fr 1fr}.controls{gap:10px}.row{gap:2px}label{font-size:13px}}
+</style>
+<main>
+<header><div><h1>Где датчик теряет вес?</h1><p class="sub">Вертикальное колесо · вращение по часовой стрелке · расчёт без вибраций</p></div>
+<div class="buttons"><button onclick="preset(-30)">Торможение</button><button onclick="preset(0)">Ровный ход</button><button onclick="preset(30)">Разгон</button></div></header>
+<section>
+<div class="controls">
+<label><span class="row">Радиус до чипа <output id="rv"></output></span><input id="r" type="range" min="120" max="220" value="170"></label>
+<label><span class="row">Обороты вверху <output id="nv"></output></span><input id="n" type="range" min="45" max="100" step=".000001"></label>
+<label><span class="row">Изменение оборотов <output id="av"></output></span><input id="a" type="range" min="-100" max="100" step="1" value="30"></label>
+<label><span class="row">Угол датчика <output id="tv"></output></span><input id="t" type="range" min="-45" max="45" step=".000001" value="0"></label>
+</div>
+<div class="row rule"><div class="buttons"><button onclick="setT(0)">В верхнюю точку</button><button onclick="setT(best)">К минимуму</button><button class="accent" onclick="tune()">Подобрать обороты для нуля</button></div><small>Окно 6% · от −10,8° до +10,8°</small></div>
+</section>
+<div class="plots">
+<section><h2>Движение датчика</h2><p class="sub">Положительный угол отсчитывается после верха.</p>
+<svg id="wheel" viewBox="0 0 460 390" aria-label="Колесо и векторы скорости и ускорения"></svg>
+<div class="legend"><span style="color:#2669bf">→ скорость v</span><span style="color:#a55414">→ к центру</span><span style="color:#9c4488">→ по касательной</span><span style="color:#007c69">→ суммарное a</span></div>
+<div id="motion" class="note"></div>
+<p class="sub">Масштаб скорости отдельный. Ускорение к центру и касательное ускорение в сумме дают a. Длина стрелки пропорциональна величине.</p>
+</section>
+<section><div class="row"><h2>Показание акселерометра |f| / g</h2><button id="zoom" onclick="zoom=!zoom;draw()">Весь участок</button></div><p class="sub">Щёлкните по графику, чтобы переместить датчик. Зелёная полоса — окно сбора.</p>
+<svg id="graph" viewBox="0 0 610 275" aria-label="Показание вдоль прохода через верхнюю точку"></svg>
+<div class="stats"><div><small>Сейчас |f| / g</small><b id="fs"></b></div><div><small>Мин. на ±45°</small><b id="fm"></b></div><div><small>Угол минимума</small><b id="am"></b></div></div>
+<div id="reading" class="note"></div>
+<div class="row"><b>Силы на единицу массы</b><small>м/с²</small></div>
+<svg id="forces" viewBox="0 0 610 138" aria-label="Тяжесть плюс действие крепления дают результирующее ускорение"></svg>
+<p class="sub">На датчик действуют тяжесть mg и сила крепления F. Акселерометр измеряет f = F/m = a − g. Если f = 0, крепление мгновенно не нагружает идеальный точечный датчик.</p>
+</section></div>
+<details open><summary>Как читать модель</summary>
+<p id="exact"></p>
+<p>Задайте скорость вращения в верхней точке и постоянное угловое ускорение на этом участке. При движении вправо от верха обороты продолжают меняться. Нажмите «К минимуму», чтобы увидеть ближайшее к свободному падению состояние при выбранном разгоне. «Подобрать обороты для нуля» меняет скорость вверху, сохраняя радиус и разгон. Это расчёт, команды установке не передаются.</p>
+<p>При замедлении или разгоне, если колесо не проходит часть углов без смены направления, эта часть графика пустая. На стенде значение ramp задаёт изменение ШИМ в тысячных долях за секунду. Физическое угловое ускорение нужно получить из изменения измеренных оборотов во времени.</p>
+<p>В пределах малой области и малого времени свободно падающий датчик локально эквивалентен инерциальному. Вращающееся колесо в целом и конечное окно измерения этим условием не охвачены. Ноль показания не означает исчезновения поля Земли.</p>
+</details>
+<details><summary>Формулы и допущения</summary><p>Ось неподвижна, колесо жёсткое, g = 9,80665 м/с². Радиус R измеряется от оси до чувствительного элемента. Угол θ в формулах задан в радианах. Начало отсчёта — верхняя точка, положительное направление — по часовой стрелке.</p>
+<p>ω₀ = 2πn₀/60, α = 2π(dn/dt)/60, ω² = ω₀² + 2αθ, v = Rω. В осях «к центру» и «по ходу» компоненты ускорения равны Rω² и Rα, а компоненты тяжести на единицу массы — g cos θ и g sin θ.</p>
+<p>|f| = √[(Rω² − g cos θ)² + (Rα − g sin θ)²]. Для точного нуля обе разности должны исчезнуть одновременно. Относительное время от верха Δt = 2θ/(ω₀ + ω). В реальном опыте важны биения, движение оси, смещения нуля и фильтры акселерометра.</p>
+<p><a href="https://openstax.org/books/university-physics-volume-1/pages/10-key-equations">OpenStax · вращение</a> · <a href="https://www.einstein-online.info/en/spotlight/equivalence_principle/">Einstein Online · принцип эквивалентности</a></p></details>
+</main>
+<script>
+const $=x=>document.getElementById(x),g=9.80665,D=Math.PI/180,K=Math.PI/30,fmt=(v,d=2)=>v.toFixed(d).replace('.',','),sg=(v,d=2)=>(v>1e-6?'+':'')+fmt(Math.abs(v)<1e-6?0:v,d);
+let best=0,zoom=true;
+const line=(x,y,u,v,c='#c6d5df',w=1)=>'<line x1="'+x+'" y1="'+y+'" x2="'+u+'" y2="'+v+'" stroke="'+c+'" stroke-width="'+w+'"/>',
+txt=(x,y,s,anchor='middle',color='#29485e',sz=14)=>'<text x="'+x+'" y="'+y+'" text-anchor="'+anchor+'" style="fill:'+color+';font-size:'+sz+'px">'+s+'</text>',
+circ=(x,y,r,c)=>'<circle cx="'+x+'" cy="'+y+'" r="'+r+'" fill="'+c+'"/>';
+function arrow(x,y,u,v,c,w=3){
+ const l=Math.hypot(u,v);if(l<.25)return '';
+ const h=Math.min(l*.45,10),a=u/l,b=v/l,X=x+u,Y=y+v;
+ return line(x,y,X-h*a*.8,Y-h*b*.8,c,Math.min(w,l*.3))+'<path fill="'+c+'" d="M'+X+' '+Y+'l'+(-h*a-h*b*.48)+' '+(-h*b+h*a*.48)+'l'+h*b*.96+' '+(-h*a*.96)+'Z"/>';
+}
+function target(){
+ const R=+$('r').value/1000,b=R*K*+$('a').value/g,z=Math.asin(b);
+ return [Math.sqrt((Math.cos(z)-2*b*z)*g/R)/K,z/D];
+}
+function setT(v){$('t').value=v;draw()}
+function tune(){const [n,t]=target();$('n').value=n;setT(t)}
+function preset(a){$('a').value=a;$('n').value=Math.sqrt(g*1000/+$('r').value)/K;setT(0)}
+function draw(){
+ const R=+$('r').value/1000,n=+$('n').value,A=+$('a').value*K,w=n*K,lo=Math.max(-45,A>0?-w*w/(2*A*D):-45),hi=Math.min(45,A<0?-w*w/(2*A*D):45);
+ const angle=Math.max(lo,Math.min(hi,+$('t').value));$('t').value=angle;
+ const q=t=>R*Math.max(0,w*w+2*A*t*D),b=R*A,F=t=>Math.hypot(q(t)-g*Math.cos(t*D),b-g*Math.sin(t*D))/g;
+ let L=lo,H=hi;
+ for(let i=0;i<75;i++){const x=(2*L+H)/3,y=(L+2*H)/3;if(F(x)<F(y))H=y;else L=x}
+ best=(L+H)/2;
+ const rad=angle*D,s=Math.sin(rad),c=Math.cos(rad),ac=q(angle),W=Math.sqrt(ac/R),v=W*R,fx=-s*ac+c*b,fy=c*ac+s*b-g;
+ $('rv').textContent=fmt(R*1000,0)+' мм';$('nv').textContent=fmt(n,3)+' об/мин';$('av').textContent=sg(A/K,0)+' об/мин/с';$('tv').textContent=sg(angle)+'°';
+ const X=230,Y=223,r=138,x=X+r*s,y=Y-r*c,k=115/Math.max(g,Math.hypot(ac,b)),m=78/Math.max(v,1.4);
+ let h=circ(X,Y,r+7,'#c4d4de')+circ(X,Y,r-7,'#f4f8fa')+line(X,45,X,370)+line(85,Y,375,Y);
+ for(let i=0;i<16;i++)h+=circ(X+r*Math.sin(i*Math.PI/8),Y-r*Math.cos(i*Math.PI/8),3,'#7c94a5');
+ h+='<path d="M204.14 87.45 A138 138 0 0 1 255.86 87.45" stroke="#64c8b3" stroke-width="15" fill="none"/>';
+ h+=txt(X,25,'ВЕРХ  ·  0°')+txt(154,60,'−10,8°')+txt(306,60,'+10,8°')+line(X,Y,x,y,'#9eb3be',2)+circ(X,Y,6,'#19374a');
+ h+=arrow(x,y,c*v*m,s*v*m,'#2669bf',4)+arrow(x,y,-s*ac*k,c*ac*k,'#a55414',6)+arrow(x-s*ac*k,y+c*ac*k,c*b*k,s*b*k,'#9c4488',4)+arrow(x,y,fx*k,(fy+g)*k,'#007c69',2.5);
+ h+=circ(x,y,10,'#143852')+circ(x,y,4,'white')+txt(230,280,sg(angle)+'°  ·  '+fmt(W/K,2)+' об/мин','middle','#143852',17)+txt(230,305,'от верха '+sg(2000*rad/(w+W),1)+' мс');
+ $('wheel').innerHTML=h;
+ $('motion').innerHTML='Скорость <b>'+fmt(v,3)+' м/с</b> · α = '+sg(A,3)+' рад/с²<br>К центру <b>'+fmt(ac,3)+'</b> · по касательной <b>'+sg(b,3)+'</b> м/с²';
+ const span=zoom?12:45,left=Math.max(-span,lo),right=Math.min(span,hi);
+ $('zoom').textContent=zoom?'Показать ±45°':'Увеличить окно';
+ const scaleStep=zoom?20:4,max=Math.ceil(Math.max(F(left),F(right),.05)*scaleStep)/scaleStep,xx=t=>325+t*270/span,yy=f=>235-210*f/max;
+ h='<rect x="'+xx(-10.8)+'" y="25" width="'+(xx(10.8)-xx(-10.8))+'" height="210" fill="#dcf5ec"/>';
+ for(let i=0;i<=4;i++){let y=yy(i*max/4);h+=line(55,y,595,y)+txt(46,y+5,fmt(i*max/4,3),'end')}
+ for(let t=-span;t<=span;t+=span/3)h+=line(xx(t),25,xx(t),235,t?'#e2ebed':'#86a4af')+txt(xx(t),259,t+'°');
+ let path='';for(let i=0;i<=600;i++){let t=left+(right-left)*i/600;path+=(i?'L':'M')+xx(t)+' '+yy(F(t))}
+ h+='<path d="'+path+'" stroke="#173e64" fill="none" stroke-width="3.5"/>';
+ if(Math.abs(angle)<=span)h+=line(xx(angle),25,xx(angle),235,'#ca6721',2)+circ(xx(angle),yy(F(angle)),6,'#ca6721');
+ if(Math.abs(best)<=span)h+=circ(xx(best),yy(F(best)),4,'#007c69');
+ h+=txt(325,16,'окно 6%','middle','#006e61');
+ $('graph').innerHTML=h;
+ $('graph').onclick=evt=>{const point=new DOMPoint(evt.clientX,evt.clientY).matrixTransform($('graph').getScreenCTM().inverse());setT(Math.min(right,Math.max(left,(point.x-325)*span/270)))};
+ $('fs').textContent=fmt(F(angle),4)+' g';$('fm').textContent=fmt(F(best),4)+' g';$('am').textContent=sg(best,3)+'°';
+ $('reading').innerHTML=(zoom&&Math.max(Math.abs(angle),Math.abs(best))>12?'Часть точек вне масштаба. Выберите ±45°. ':'')+'На верхней точке <b>'+fmt(F(0),4)+' g</b>. Минимум '+(Math.abs(best)<=10.8?'внутри':'вне')+' окна, '+(Math.abs(best)<.0001?'точно вверху':fmt(Math.abs(2000*best*D/(w+Math.sqrt(q(best)/R))),2)+' мс '+(best>0?'после':'до')+' верха')+'.';
+ h='';let scale=72/Math.max(g,Math.hypot(fx,fy+g),g*F(angle));
+ [[0,g,'Тяжесть','#52687b'],[fx,fy,'Крепление','#ca6721'],[fx,fy+g,'Сумма','#007c69']].forEach(([u,v,title,color],i)=>{
+ let x=97+i*205,y=77;const len=Math.hypot(u,v)*scale*.68,mag=i===1&&len<18&&len>.0001?Math.min(100,Math.ceil(26/len)):1;
+ h+=txt(x,15,title+' · '+fmt(Math.hypot(u,v),3),'middle',color,15)+arrow(x,y,u*scale*.68*mag,v*scale*.68*mag,color,4)+circ(x,y,3,color);
+ if(mag>1)h+=txt(x,38,'стрелка ×'+mag,'middle',color,13);
+ }); $('forces').innerHTML=h+txt(199,81,'+','middle','#506275',23)+txt(404,81,'=','middle','#506275',23);
+ let [nn,tt]=target();$('exact').innerHTML='Для выбранного радиуса и разгона точный ноль возможен при <b>'+fmt(nn,3)+' об/мин в верхней точке</b> и угле <b>'+sg(tt,3)+'°</b>. При других оборотах график может проходить рядом с нулём.';
+}
+for(let el of document.querySelectorAll('input'))el.oninput=draw;
+preset(30);
+</script></html>

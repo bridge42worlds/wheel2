@@ -133,6 +133,7 @@ uint32_t report_lost();                               // отчётов, кот�
 bool relay(uint8_t to, const char* text);             // ведущий: передать участнику to строку команды
 bool relay_take(char* out, size_t cap, uint16_t& seq);   // участник: команда от посредника пришла целиком
 void relay_result(uint16_t seq, bool ok);             // участник: чем кончилась
+bool add_links(Out& o);
 void add_tel(Out& o); // тело пакета "vl"
 
 }  // namespace vl

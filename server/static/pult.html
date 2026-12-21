@@ -435,7 +435,7 @@ function hearingTable(d) {
   const cell = (a, id) => {
     if (a.id === id) return "·";
     const x = a.nbr.nb.find(n => n[0] === id);
-    if (!x || x[2] > 30) return `<span class="mut">—</span>`;
+    if (!x || x[2]+Date.now()/1000-a.nbr.t > 30) return `<span class="mut">—</span>`;
     return `${x[1]}${x[1] < -80 ? " ◐" : ""}`;
   };
   return `<div><b>Кто кого слышит</b> <span class="small mut">(сигнал, дБм; строка — кто слышит; ◐ — слабо)</span>
@@ -453,6 +453,7 @@ function renderSvc(d) {
     <div><b>Платы на USB</b>: ${usb.length ? usb.map(b => `${esc(b.port)} ${b.id ? "№" + b.id : "новая"} (${b.status === "online" ? "✓ на связи" : b.status === "new" ? "★ новая" : "✗ не на связи"})`).join(" · ") : "нет"}
       ${todo.length ? `<button class="btn" id="sUsb">прошить по USB: ${todo.map(b => esc(b.port)).join(", ")}</button>` : ""}</div>
     <div><b>Отдых в группах</b>: ${rr.on ? (rr.mode === "group" ? "вся группа" : "по очереди") : "выключен"} <span class="small mut">(опыты 06.10: прироста не дал)</span></div>
+    <a href="/radio">Карта связи и приём тактов залпа</a>
     ${hearingTable(d)}
     <div><b>Документация</b>: <a href="/docs/modes.html" target="docs">режимы</a> · <a href="/docs/how_it_works.html" target="docs">как всё работает</a> · <a href="/docs/thermal.html" target="docs">тепло</a> · <a href="/docs/program.html" target="docs">программа</a> · <a href="/docs/static_watch.html" target="docs">статика</a></div>`;
   $("sOta").onclick = async () => { if (!confirm("Обновить прошивку всех агентов на связи по Wi-Fi? Счёт остановится.")) return;

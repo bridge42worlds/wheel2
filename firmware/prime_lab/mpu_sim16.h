@@ -1,0 +1,240 @@
+#pragma once
+#ifdef MPU_TIGHT24
+// Do not yield in the 2.25 to 11.26 ms inter-window gap.
+static constexpr int SPIN_US=14000, READ_GUARD_US=1450;
+#elif defined(MPU_GUARD)
+static constexpr int SPIN_US=5200, READ_GUARD_US=1450;
+#else
+static constexpr int SPIN_US=2200, READ_GUARD_US=380;
+#endif
+// Diagnostic for isolated agent #24. One task owns both Wire buses.
+// Always record full 16-bit words. Filter/bypass selected via mode codes.
+struct SimSummary {
+  uint32_t windows, good, frames, changes, odd, prime, countMin, countMax;
+  uint32_t peak, ovf, fail, worstStart, worstWidth, maxDrain, reads, calc, bits;
+  uint32_t late, missed, batchCount, maxCompute, maxReady;
+};
+struct SimWindow {
+  uint16_t words[520][3];
+  uint32_t n, start, width, peak, reads, last, gap, late, ovf, err;
+};
+static SimWindow work[4];
+static constexpr uint32_t turnUs=810811;
+#ifdef MPU_SIM24
+// Four adjacent sensors on the same controller. Width = full arc.
+static constexpr unsigned arc[]={10,14,12};
+static uint32_t widthUs;
+static constexpr unsigned positions=24;
+#else
+static constexpr uint32_t widthUs=48649;
+static constexpr unsigned positions=16;
+#endif
+static uint32_t untilSlot(uint32_t target) {
+  while(int32_t(target-micros())>SPIN_US) vTaskDelay(1);
+  while(int32_t(target-micros())>0) delayMicroseconds(10);
+  return micros();
+}
+static void captureWord(SimWindow& w,const uint8_t* b) {
+  if(w.n>=520) {++w.err; return;}
+  for(int k=0;k<3;k++) w.words[w.n][k]=(uint16_t(b[k*2])<<8)|b[k*2+1];
+  ++w.n;
+}
+static bool drainChunk(BenchSensor& x,SimWindow& w,bool tail) {
+  uint8_t b[120],status;
+  uint32_t t=micros();
+  if(w.last && t-w.last>w.gap) w.gap=t-w.last;
+  w.last=t;
+  if(!x.readReg(0x3a,&status,1) || !x.readReg(0x72,b,2)) {w.err++; return false;}
+  unsigned count=256*b[0]+b[1];
+  if(count>w.peak) w.peak=count;
+  if((status&16) || count>=512) {w.ovf++; return false;}
+  if(tail && count%6) {w.err++; return false;}
+  count-=count%6;
+  while(count) {
+    unsigned len=count>120?120:count;
+    if(!x.readReg(0x74,b,len)) {w.err++;return false;}
+    for(unsigned j=0;j<len;j+=6) captureWord(w,b+j);
+    w.reads++;
+    count-=len;
+  }
+  return true;
+}
+#ifdef MPU_BURST
+static unsigned burstPlan;
+#ifdef MPU_SIM24
+static const unsigned chunkLen[]={396,366,480};
+static const unsigned chunkCount[]={2,3,2};
+#else
+static const unsigned chunkLen[]={480,318,240};
+static const unsigned chunkCount[]={4,6,8};
+#endif
+static void timedBurst(BenchSensor& x,SimWindow& w,uint32_t end) {
+  static uint8_t data[480];
+  const unsigned len=chunkLen[burstPlan];
+  // 8 kHz FIFO. Producer runs during the 400 kbit/s burst. Check that a
+  // non-empty lead exists, then verify overflow and tail after gate close.
+  untilSlot(w.start+900);
+  if(!x.readReg(0x72,data,2) || (data[0]*256u+data[1])<18) {w.err++;return;}
+  for(unsigned i=0;i<chunkCount[burstPlan];++i) {
+    if(int32_t(end-micros())<int32_t(len*225/10)) {w.err++;break;}
+    uint32_t t=micros();
+    if(!x.readReg(0x74,data,len)) {w.err++;break;}
+    uint32_t dt=micros()-t;
+    if(dt>w.gap) w.gap=dt;
+    ++w.reads;
+    for(unsigned k=0;k<len;k+=6) captureWord(w,data+k);
+  }
+}
+#endif
+static void takeSlot(BenchSensor& x,SimWindow& w,uint32_t due,bool direct) {
+  uint32_t end=due+widthUs;
+  w.start=untilSlot(due);
+  w.late=w.start-due;
+  if(w.late>=widthUs) {w.err++;return;}
+  if(direct) {
+    while(int32_t(end-micros())>READ_GUARD_US) {
+      uint8_t b[6];
+      if(!x.readReg(0x3b,b,6)) {w.err++;break;}
+#ifdef MPU_GUARD
+      if(int32_t(end-micros())<0) { w.err++; break; }
+#endif
+      captureWord(w,b); w.reads++;
+    }
+  } else {
+    if(!x.writeReg(0x23,8)) w.err++;
+#ifdef MPU_BURST
+    timedBurst(x,w,end);
+#else
+    w.last=due;
+    while(!w.err && int32_t(end-micros())>5500) {
+      untilSlot(w.last+3400);
+      if(int32_t(end-micros())<4500 || !drainChunk(x,w,false)) break;
+    }
+#endif
+  }
+  w.width=untilSlot(end)-w.start;
+  if(!direct && !x.writeReg(0x23,0)) ++w.err;
+}
+static void finishWindow(SimSummary& r,SimWindow& w) {
+  r.windows++; r.ovf+=w.ovf; r.fail+=w.err; r.reads+=w.reads;
+  uint32_t delta=abs(int32_t(w.width)-int32_t(widthUs));
+  if(delta>r.worstWidth) r.worstWidth=delta;
+  if(w.late>r.worstStart) r.worstStart=w.late;
+  if(w.late>500 || delta>500) ++r.late;
+  if(w.peak>r.peak) r.peak=w.peak;
+  if(w.gap>r.maxDrain) r.maxDrain=w.gap;
+  if(!w.n) ++r.missed;
+  if(w.err || w.ovf || !w.n || w.late>500 || delta>500) return;
+  if(!r.good || w.n<r.countMin) r.countMin=w.n;
+  if(w.n>r.countMax) r.countMax=w.n;
+  r.good++; r.frames+=w.n;
+  uint32_t start=micros();
+  for(unsigned j=0;j<w.n;j++) {
+    if(!j || memcmp(w.words[j],w.words[j-1],6)) ++r.changes;
+    for(uint16_t raw:w.words[j]) {
+      r.bits|=raw; r.odd+=raw&1;
+      if(prime_small(raw,checks)) r.prime++;
+    }
+  }
+  r.calc+=micros()-start;
+}
+struct SimPlan {uint8_t mode; bool direct; uint8_t turns;};
+#ifdef MPU_TIGHT24
+static constexpr SimPlan plans[]={{8,false,240},{8,false,240},{8,false,240}};
+#elif defined(MPU_SIM24)
+static constexpr SimPlan plans[]={{8,false,40},{8,false,40},{8,false,120}};
+#elif defined(MPU_BURST)
+static constexpr SimPlan plans[]={{8,false,40},{8,false,40},{8,false,40}};
+#elif defined(MPU_GUARD)
+static constexpr SimPlan plans[]={{8,true,160}};
+#else
+static constexpr SimPlan plans[]={{8,false,6},{9,false,40},{10,false,40},{8,true,80}};
+#endif
+static constexpr int NPLAN=sizeof(plans)/sizeof(plans[0]);
+static SimSummary summaries[NPLAN][4];
+static int simDone,simCurrent,simTurn;
+static bool simTel(Out& o) {
+  const int n=__atomic_load_n(&simDone,__ATOMIC_ACQUIRE);
+  static unsigned page=0;
+  int j=n?page++%n:0;
+  add(o,",\"s\":[],\"done\":%d,\"current\":%d,\"turn\":%d,\"page\":%d,\"mode\":%d,\"direct\":%d,\"sim\":[",
+      n,simCurrent,simTurn,j,int(plans[j].mode),int(plans[j].direct));
+  if(n) for(int i=0;i<4;i++) {
+    auto& r=summaries[j][i];
+    add(o,"%s[%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u]",
+      i?",":"",r.windows,r.good,r.frames,r.changes,r.odd,r.prime,r.countMin,r.countMax,
+      r.peak,r.ovf,r.fail,r.worstStart,r.worstWidth,r.maxDrain,r.reads,r.calc,r.bits,
+      r.late,r.missed,r.batchCount,r.maxCompute,r.maxReady);
+  }
+  add(o,"]");
+#ifdef MPU_SIM24
+  add(o,",\"positions\":24,\"arc\":%u",arc[j]);
+#endif
+  return true;
+}
+static void simulate16(BenchSensor* m) {
+#ifdef MPU_GUARD
+  // Keep flash confirmation outside the timed sample train.
+  delay(72000);
+#else
+  delay(5000);
+#endif
+#ifdef MPU_BURST
+  if(Wire.setBufferSize(512)<512 || Wire1.setBufferSize(512)<512) {simCurrent=-3; return;}
+#endif
+  for(int j=0;j<NPLAN;j++) {
+#ifdef MPU_BURST
+    burstPlan=j;
+#ifdef MPU_SIM24
+    widthUs=(turnUs*arc[j]+180)/360;
+#endif
+#endif
+    simCurrent=j+1;
+    const auto plan=plans[j];
+    const auto cfg=modes[plan.mode];
+    const uint8_t reg[]={0x1d,0x1a,0x19,0x1c};
+    for(int i=0;i<4;i++) {
+      for(int k=0;k<4;k++)
+        if(!m[i].writeReg(reg[k],cfg[k]) || !m[i].matches(reg[k],cfg[k])) {simCurrent=-1;return;}
+    }
+    delay(50);
+    uint32_t start=micros()+30000;
+    for(int t=0;t<plan.turns;t++) {
+      if(s_on) {simCurrent=-2;return;}
+      simTurn=t+1;
+      uint32_t due=start+t*turnUs;
+      memset(work,0,sizeof work);
+      for(int i=0;i<4;i++) {
+        uint8_t s;
+        if(!m[i].writeReg(0x23,0) || !m[i].writeReg(0x6a,4) || !m[i].readReg(0x3a,&s,1)
+          || !m[i].writeReg(0x6a,0x40)) ++work[i].err;
+      }
+      for(int i=0;i<4;i++) takeSlot(m[i],work[i],due+(turnUs*i+positions/2)/positions,plan.direct);
+      if(!plan.direct) for(int i=0;i<4;i++) {
+        work[i].last=0;
+        if(!work[i].ovf && drainChunk(m[i],work[i],true) && !m[i].drained()) ++work[i].err;
+      }
+#ifdef MPU_BURST
+      // A lost byte, under-run or stale word typically breaks the pair pattern.
+      // Keep all data including duplicates. Reject implausible windows separately.
+      for(auto& w:work) if(!w.err && !w.ovf) {
+        unsigned changes=0;
+        for(unsigned k=1;k<w.n;k++) if(memcmp(w.words[k-1],w.words[k],6)) ++changes;
+        const int expected=(widthUs+62)/125;
+        if(abs(int(w.n)-expected)>9 || abs(int(changes)-expected/2)>8) ++w.err;
+      }
+#endif
+      uint32_t calc=micros();
+      for(int i=0;i<4;i++) finishWindow(summaries[j][i],work[i]);
+      uint32_t compute=micros()-calc, ready=micros()-due;
+      auto& stats=summaries[j][0];
+      bool good=true;
+      for(int i=0;i<4;i++) if(work[i].err || work[i].ovf || !work[i].n || work[i].late>500 || abs(int32_t(work[i].width)-int32_t(widthUs))>500) good=false;
+      if(good) ++stats.batchCount;
+      if(compute>stats.maxCompute) stats.maxCompute=compute;
+      if(ready>stats.maxReady) stats.maxReady=ready;
+    }
+    __atomic_store_n(&simDone,j+1,__ATOMIC_RELEASE);
+  }
+  simCurrent=0;
+}

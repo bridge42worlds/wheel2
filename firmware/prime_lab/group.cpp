@@ -268,14 +268,18 @@ static int rsv_cap() {                          // сколько запаса �
 // Скорость ESP-NOW: настройка nr (0 — скорость по умолчанию, 1 Мбит/с;
 // 1 — 802.11g 24 Мбит/с). По попаданиям (vl=2) — всегда 24 Мбит/с: находка и излучение таблиц всеми должны
 // уложиться в щель между окнами (~11 мс), а 12 таблиц на 1 Мбит/с — это 15 мс.
-static void set_rate(const uint8_t* mac) {
-  const uint8_t nr = s_cfg.vl == 2 ? 1 : s_cfg.nrate;
+static volatile uint32_t s_rate_errors=0;
+uint32_t rate_errors(){return s_rate_errors;}
+static bool set_rate(const uint8_t* mac, uint8_t mbps=0) {
+  const uint8_t nr = mbps ? (mbps==24 ? 1 : mbps==6 ? 2 : 0) : (s_cfg.vl == 2 ? 1 : s_cfg.nrate);
   esp_now_rate_config_t rc = {};
   rc.phymode = nr ? WIFI_PHY_MODE_11G : WIFI_PHY_MODE_11B;
   rc.rate = nr == 1 ? WIFI_PHY_RATE_24M     // кадр 250 байт ~0.1 мс
           : nr == 2 ? WIFI_PHY_RATE_6M      // ~0.4 мс, берёт слабее сигнал
                     : WIFI_PHY_RATE_1M_L;   // ~2 мс
-  esp_now_set_peer_rate_config(mac, &rc);
+  if(esp_now_set_peer_rate_config(mac, &rc)==ESP_OK) return true;
+  ++s_rate_errors;
+  return false;
 }
 
 // У ESP-NOW предел адресатов (20). При смене состава прежних — убрать, кроме
@@ -302,7 +306,7 @@ static void ensure_peer(const uint8_t* mac) {
 // Кадры ESP-NOW уходят по одному: следующий — только после того, как радио
 // отчиталось о предыдущем (так советует Espressif). Сотни кадров в секунду
 // подряд забивали радио, и у агента пропадал обычный Wi-Fi (замер 03.10.2026).
-struct TxFrame { uint8_t mac[6]; uint16_t len; int64_t t_ok; uint8_t data[MSG_MAX]; };   // t_ok — не раньше (0 — сразу)
+struct TxFrame { uint8_t mbps; uint8_t mac[6]; uint16_t len; int64_t t_ok; uint8_t data[MSG_MAX]; };   // t_ok — не раньше (0 — сразу)
 static const int      TXQ = 32;      // итог — всем до 15 участникам, плюс рассеяние
 static TxFrame*       s_txq = nullptr;   // [TXQ] — в PSRAM: 32 × 624 байт
 // Выделяются до setup() (PSRAM и куча готовы раньше конструкторов): настройку группы применяют и роли, которые
@@ -315,6 +319,7 @@ static struct BigBufs {
   }
 } s_big_bufs;
 static int            s_txq_head = 0, s_txq_n = 0;
+static bool restore_rate=false;
 static bool           s_tx_busy = false;
 static int64_t        s_tx_t0 = 0;
 static volatile bool  s_tx_done = false;   // отчёт радио пришёл (из задачи Wi-Fi)
@@ -331,11 +336,18 @@ static void tx_kick() {
     if (!s_tx_done) ++s_stats.tx_stuck;      // отчёта нет 50 мс — считаем кадр ушедшим
     s_tx_busy = false;
   }
+  if(!s_tx_busy && restore_rate) {
+    // Never hold the radio queue indefinitely after a failed peer reconfiguration.
+    if(!set_rate(BCAST)) {++s_stats.tx_err;}
+    restore_rate=false;
+  }
   while (!s_tx_busy && s_txq_n > 0) {
     TxFrame& f = s_txq[s_txq_head];
     if (f.t_ok && now_us() < f.t_ok) break;        // кадр рассеяния ждёт своего окна
     s_tx_done = false;
-    esp_err_t e = esp_now_send(f.mac, f.data, f.len);
+    const bool ready=!f.mbps || set_rate(BCAST,f.mbps);
+    esp_err_t e = ready ? esp_now_send(f.mac, f.data, f.len) : ESP_FAIL;
+    if(ready && f.mbps) restore_rate=true;
     s_txq_head = (s_txq_head + 1) % TXQ;
     --s_txq_n;
     if (e == ESP_OK) {
@@ -344,6 +356,7 @@ static void tx_kick() {
     } else {
       ++s_tx_fail;
       ++s_stats.tx_err;
+      if(restore_rate) break; // restore before the next queued service frame
     }
   }
 }
@@ -358,13 +371,14 @@ static void hdr(Hdr& h, uint8_t type) {
   h.round = s_round;
 }
 
-static void send_to(const uint8_t* mac, const void* msg, size_t len, int64_t t_ok = 0) {
+static void send_to(const uint8_t* mac, const void* msg, size_t len, int64_t t_ok = 0, uint8_t mbps=0) {
   ++s_stats.tx;
-  if (s_txq_n == TXQ) {
+  if (s_txq_n == TXQ || len>MSG_MAX) {
     ++s_stats.tx_drop;
     return;
   }
   TxFrame& f = s_txq[(s_txq_head + s_txq_n) % TXQ];
+  f.mbps=mbps;
   memcpy(f.mac, mac, 6);
   f.len = (uint16_t)len;
   f.t_ok = t_ok;
@@ -2881,11 +2895,11 @@ void vl_tx_counts(uint32_t& cb, uint32_t& fail) {
 
 int vl_tx_queued() { return s_txq_n; }
 
-void vl_send(uint8_t type, uint8_t* frame, size_t len) {
+void vl_send(uint8_t type, uint8_t* frame, size_t len, bool emission) {
   Hdr& h = *(Hdr*)frame;
   hdr(h, type);
   h.from = (uint8_t)agent::device_id();        // у ведущего (агент моторов) группы нет — номер из реестра
-  send_all(frame, len);
+  send_to(BCAST,frame,len,0,emission?s_cfg.emitMbps:0);
 }
 
 void begin() {

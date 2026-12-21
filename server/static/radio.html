@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Колесо · Связь агентов</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eef3f5;color:#173147;font:16px/1.5 "Segoe UI",sans-serif}main{padding:22px;max-width:1440px;margin:auto}
+h1{margin:10px 0;font-size:30px}h2{font-size:19px;margin:0 0 8px}a{color:#00685c}section{background:white;border-radius:14px;padding:18px;margin:14px 0;border:1px solid #d7e2eb}
+header,nav{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px}
+select,button{font:inherit;padding:6px 12px;background:white;color:inherit;border:1px solid #adbfcd;border-radius:7px}
+small,.hint{color:#476075;font-size:14px}table{border-spacing:4px;text-align:center;font-variant-numeric:tabular-nums}
+th{white-space:nowrap}th:first-child{position:sticky;left:0;background:white;padding:4px 10px}
+td{min-width:68px;padding:8px 4px;background:#eff3f6;border-radius:6px;cursor:pointer}td small{display:block;font-size:12px}
+.ok{background:#cff2e7}.miss{background:#ffe5bc}.none{background:#ffccc8}.old{color:#697888;background:repeating-linear-gradient(135deg,#f6f7f9,#f6f7f9 4px,#e8edf2 4px,#e8edf2 6px)}
+#detail{font-weight:600;border-left:4px solid #258575;padding:8px 12px;margin:12px 0;background:#f0f9f6}
+#grid{overflow:auto}p{margin:8px 0}label{display:flex;align-items:center;gap:8px}
+</style>
+<main><nav><a href="/pult">← Пульт</a><a href="/old#emitRate">Настройки передачи</a><small id="status"></small></nav>
+<header><h1>Связь между агентами</h1><label>Показатель <select id="mode"><option value="archive">Архив 19 декабря · RSSI</option><option selected value="beat">Сигнал служебных пакетов</option><option value="rx">Приём тактов залпа</option><option value="votes">Финальная сверка</option><option value="dbm">Сигнал в залпе</option><option value="size">Максимальный кадр</option></select></label></header>
+<section><h2>Строка принимает · столбец передаёт</h2>
+<p class="hint" id="explain"></p><div id="grid"></div>
+<div id="detail">Выберите ячейку, чтобы увидеть направление, объём наблюдений и возраст данных.</div>
+<p class="hint">Прочерк означает отсутствие отчёта. Штриховка — последнее наблюдение старше 30 секунд. В режиме приёма зелёный означает все ожидаемые кадры, жёлтый — часть, красный — ни одного. Сила сигнала сама по себе не определяет доставку.</p>
+</section>
+<section><h2>Что проверить</h2><div id="issues"></div>
+<p class="hint">Счётчики накоплены с начала локальной настройки. Сравнивайте одинаковые составы и интервалы. Пропуск по расписанию может означать позднюю передачу, потерю кадра или задержку обработки. При отключении от роутера статистика доступна после возврата агента, если он сохранил настройку.</p></section>
+</main>
+<script>
+const el=id=>document.getElementById(id); let data,selection='';
+let archive;
+function historyView(){
+ el("grid").textContent="";
+ el("explain").textContent="Архив 19 декабря 2026 · медиана усреднённого RSSI, дБм. Темнее синий — слабее сигнал. Мелким шрифтом указано число интервалов с наблюдением.";
+ if(!archive){el("grid").textContent="Архив недоступен";return;}
+ const ids=[...new Set(archive.pairs.flatMap(x=>x.slice(0,2)))].sort((a,b)=>a-b);
+ const entry=(i,j)=>{
+  if(i===j)return '<td>·</td>';
+  const p=archive.pairs.find(x=>x[0]===i&&x[1]===j);
+  if(!p)return '<td>—</td>';
+  const alpha=p[2]==null?0:Math.min(.42,-p[2]/110);
+  return '<td tabindex="0" data-to="'+i+'" data-from="'+j+'" style="background:rgba(26,115,185,'+alpha+')">'+(p[2]??'н/д')+'<small>'+p[3]+'</small></td>';
+ };
+ el("grid").innerHTML='<table><tr><th>↓ от →</th>'+ids.map(i=>'<th>№'+i+'</th>').join('')+'</tr>'+ids.map(i=>'<tr><th>№'+i+'</th>'+ids.map(j=>entry(i,j)).join('')+'</tr>').join('')+'</table>';
+ el("detail").textContent="Выберите пару. Принято "+archive.intervals+" общих десятисекундных интервалов. Это исторические данные.";
+ el("grid").querySelectorAll("[data-to]").forEach(cell=>cell.onclick=cell.onfocus=()=>{
+  const a=+cell.dataset.to,b=+cell.dataset.from,p=archive.pairs.find(x=>x[0]===a&&x[1]===b);
+  el("detail").textContent="№"+b+" → №"+a+" · наблюдений "+p[3]+" из "+archive.intervals+", из них пригодных значений RSSI "+p[4]+".";
+ });
+ el("issues").textContent="Сопоставьте направления 12 → 6 и 6 → 12. Частота наблюдений зависит от расписания и телеметрии. Это не доля доставленных пакетов. Для 16 → 15 значения RSSI требуют проверки.";
+}
+const labels={beat:'Средний сигнал служебных пакетов ESP-NOW, дБм. Значение ближе к нулю означает более сильный сигнал.',
+rx:'Уникальные кадры от отправителя относительно числа ожидаемых тактов в завершённых локальных циклах.',
+votes:'Доля завершённых циклов, в которых получена финальная сверка от отправителя. Получение сверки не гарантирует совпадения таблиц.',
+dbm:'Средний сигнал принятых тактов, дБм. Включает только услышанные кадры.',size:'Самый длинный полученный кадр залпа, байты. Не является пределом радиоканала.'};
+function draw(){
+ if(el("mode").value==="archive"){historyView();return;}
+ if(!data)return;
+ const mode=el('mode').value;
+ el('explain').textContent=labels[mode];
+ const rows=data.rows,ids=[...new Set(rows.flatMap(a=>[a.id,...Object.keys(a.peers).map(Number)]))].sort((a,b)=>a-b);
+ const findings=[],notes={};let count=0;
+ const cell=(to,from)=>{
+  if(to===from)return '<td>·</td>';
+  const row=rows.find(x=>x.id===to),p=row?.peers[from],r=row?.report;
+  if(!p)return '<td>—</td>';
+  const hist=mode!=='beat',age=hist?r?.age:p.age,ratio=mode==='rx'||mode==='votes';
+  const val=mode==='beat'?p.heartbeat:mode==='size'?p.max_bytes||null:p[mode], key=to+'-'+from;
+  if(val==null||age==null)return '<td>—</td>';
+  const den=mode==='votes'?r?.cycles:r?.expected,old=age>data.fresh;
+  let color=old?'old':ratio?(val===den?'ok':val?'miss':'none'):'';
+  const value=ratio?(100*val/den).toFixed(1)+'%<small>'+val+'/'+den+'</small>':val;
+  count++;
+  notes[key]='№'+from+' → №'+to+' · '+age+' с назад · '+(hist?
+    'состав '+r.vid+', настройка '+r.cid+', последний цикл '+r.cycle+', принято '+p.rx+'/'+r.expected+', сверки '+p.votes+'/'+r.cycles+', RSSI '+(p.dbm??'—')+' дБм, до '+p.max_bytes+' Б. Версия ESP-NOW приёмника '+(r.espnow||'неизвестна')+', ошибок настройки скорости с запуска '+r.rateErrors:
+    p.count+' служебных кадров, '+val+' дБм');
+  if(!old && ratio && val<den)findings.push({missing:den-val,text:'№'+from+' → №'+to+' · не получено '+(den-val)+' из '+den});
+  return '<td tabindex="0" data-k="'+key+'" class="'+color+'">'+value+'</td>';
+ };
+ const html='<table><tr><th>↓ от →</th>'+ids.map(i=>'<th>№'+i+'</th>').join('')+'</tr>'+ids.map(i=>'<tr><th>№'+i+'</th>'+ids.map(j=>cell(i,j)).join('')+'</tr>').join('')+'</table>';
+ el('grid').innerHTML=count?html:'Нет наблюдений для этого показателя. '+(mode==='beat'?'Нужны служебные пакеты от агентов.':'Нужна прошивка turns3-v2 и хотя бы один завершённый цикл залпа.');
+ const detail=()=>el('detail').textContent=notes[selection]||'Выберите ячейку для просмотра деталей.';
+ detail(); el('grid').querySelectorAll('[data-k]').forEach(td=>td.onclick=td.onfocus=()=>{selection=td.dataset.k;detail()});
+ el('issues').textContent=findings.length?findings.sort((a,b)=>b.missing-a.missing).slice(0,6).map(x=>x.text).join('   /   '):'Сравните приём тактов и финальную сверку в обоих направлениях. Пустые и устаревшие пары не считаются успешными.';
+}
+async function refresh(){
+ try{if(!archive){const h=await fetch("/api/radio/archive19");if(h.ok)archive=await h.json();}const r=await fetch('/api/radio',{cache:'no-store'});if(!r.ok)throw Error();data=await r.json();if(el("mode").value!=="archive" || !el("grid").querySelector("table"))draw();el('status').textContent='Обновлено '+new Date().toLocaleTimeString('ru');}
+ catch{el('status').textContent='Нет ответа сервера';el('grid').textContent='Данные недоступны';el('detail').textContent=el('issues').textContent='';data=null}
+ setTimeout(refresh,5000);
+}
+if(location.hash==="#archive")el("mode").value="archive";
+el('mode').onchange=draw;refresh();
+</script></html>

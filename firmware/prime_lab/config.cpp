@@ -43,7 +43,7 @@ bool same_work(const GenConfig& a, const GenConfig& b) {
   return a.rb==b.rb && (!a.rb || (a.wa==b.wa && a.ohz==b.ohz && a.rr==b.rr && a.wo==b.wo)) &&
          a.src == b.src && a.raw == b.raw && a.xf == b.xf && a.rw == b.rw && a.sq == b.sq && a.tc == b.tc && a.p3 == b.p3 && a.hs == b.hs && a.nx == b.nx && a.vl == b.vl && a.vm == b.vm && a.det == b.det && a.bits == b.bits && a.nb == b.nb && a.all == b.all && a.td == b.td &&
          a.mode == b.mode && a.ng == b.ng && memcmp(a.grp, b.grp, sizeof a.grp) == 0 &&
-         a.nrate == b.nrate && a.has_gmac == b.has_gmac && memcmp(a.gmac, b.gmac, sizeof a.gmac) == 0 &&
+         a.emitMbps == b.emitMbps && a.nrate == b.nrate && a.has_gmac == b.has_gmac && memcmp(a.gmac, b.gmac, sizeof a.gmac) == 0 &&
          a.kmax == b.kmax && a.pre == b.pre && a.cpu == b.cpu && a.dc == b.dc &&
          a.gv == b.gv && a.rk == b.rk && a.pw == b.pw &&
          a.role == b.role && a.sm == b.sm && a.sf == b.sf && a.cf == b.cf && a.nbg == b.nbg &&
@@ -67,6 +67,7 @@ bool parse_config(const char* line, const GenConfig& cur, GenConfig& out, char* 
     return false;
   }
   long cid = -1, src = cur.src, bits = cur.bits, nb = cur.nb, all = cur.all, td = cur.td;
+  long er=cur.emitMbps;
   long tmax = cur.tmax, mode = cur.mode, nrate = cur.nrate, run = cur.run;
   long kmax = cur.kmax, pre = cur.pre, cpu = cur.cpu, txp = cur.txp, ping = cur.ping, led = cur.led, tp = cur.tp;
   long role = cur.role, sm = cur.sm, sf = cur.sf, cf = cur.cf, sh = cur.sh, bgr = cur.bgr, ss = cur.ss;
@@ -117,6 +118,7 @@ bool parse_config(const char* line, const GenConfig& cur, GenConfig& out, char* 
     else if (!strcmp(tok, "td"))   td = v;
     else if (!strcmp(tok, "tmax")) tmax = v;
     else if (!strcmp(tok, "mode")) mode = v;
+    else if (!strcmp(tok,"er")) er=v;
     else if (!strcmp(tok, "nr"))   nrate = v;
     else if (!strcmp(tok, "run"))  run = v;
     else if (!strcmp(tok, "k"))    kmax = v;
@@ -211,6 +213,7 @@ bool parse_config(const char* line, const GenConfig& cur, GenConfig& out, char* 
   else if (tmax < 40 || tmax > 75)         snprintf(err, errlen, "bad tmax=%ld", tmax);
   else if (mode != MODE_SOLO && mode != MODE_GROUP) snprintf(err, errlen, "bad mode=%ld", mode);
   else if (bad_grp)                        snprintf(err, errlen, "bad grp");
+  else if (er!=0 && er!=1 && er!=6 && er!=24) snprintf(err,errlen,"bad er");
   else if (nrate < 0 || nrate > 2)         snprintf(err, errlen, "bad nr=%ld", nrate);
   else if (bad_gm || (has_gmac && ngm != ng)) snprintf(err, errlen, "bad gm");
   else if (mode == MODE_GROUP && ng < 1)   snprintf(err, errlen, "grp missing");
@@ -301,6 +304,7 @@ bool parse_config(const char* line, const GenConfig& cur, GenConfig& out, char* 
     out.tmax = (uint8_t)tmax;
     out.mode = (uint8_t)mode;
     out.ng   = (uint8_t)ng;
+    out.emitMbps = (uint8_t)er;
     out.nrate = (uint8_t)nrate;
     out.run = run ? 1 : 0;
     out.kmax = (uint8_t)kmax;

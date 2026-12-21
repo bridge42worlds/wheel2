@@ -66,7 +66,27 @@
 #ifdef WHEEL_TURNS
 #include "turns.h"
 #undef FW_VERSION
-#define FW_VERSION "turns3-v1"
+#define FW_VERSION "turns3-v2"
+#endif
+#ifdef MPU_BOOT_TEST
+#undef FW_VERSION
+#if defined(MPU_TIGHT24)
+#define FW_VERSION "mpu24-net11"
+#elif defined(MPU_SIM24)
+#define FW_VERSION "mpu24-net10"
+#elif defined(MPU_BURST)
+#define FW_VERSION "mpu24-net9"
+#elif defined(MPU_GUARD)
+#define FW_VERSION "mpu24-net8"
+#elif defined(MPU_SIM16)
+#define FW_VERSION "mpu24-net7"
+#elif defined(MPU_RAW_PROBE)
+#define FW_VERSION "mpu24-net6"
+#elif defined(MPU_BIT_AUDIT)
+#define FW_VERSION "mpu24-net5"
+#else
+#define FW_VERSION "mpu24-net4"
+#endif
 #endif
 
 const uint16_t BEACON_PORT = 5006;
@@ -1887,6 +1907,12 @@ static void comms_task(void*) {
           const int64_t tn = esp_timer_get_time();
           out.n = 0;
           out.over = false;
+          add_head(out,"links",seq,now);
+          if(vl::add_links(out)){
+            add(out,"}");
+            if(!out.over)send_out(udp,out);
+          }
+          out.n=0;out.over=false;
           add_head(out, "nbr", seq, now);
           add(out, ",\"nb\":[");
           for (int i = 0; i < n; ++i)

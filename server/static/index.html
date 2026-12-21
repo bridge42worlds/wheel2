@@ -277,7 +277,7 @@ dialog#helpDlg .kv2 { display:grid; grid-template-columns:auto 1fr; gap:4px 10px
           <fieldset style="border:1px solid #77889966;border-radius:8px;padding:12px;margin:8px 0">
             <legend id="turns3">Фаза 3 · Сбор по оборотам</legend>
             <div id="turnVersion" class="small"></div>
-            <label><input type="checkbox" id="byTurns" disabled> Сырые XYZ по оборотам · turns3-v1</label>
+            <label><input type="checkbox" id="byTurns" disabled> Сырые XYZ по оборотам · turns3-v1/v2</label>
             <div class="small mut">Один ICM-42688 на агенте. Локальная проверка без залпа. Центр задаётся сдвигом выше.</div>
             <div style="display:flex;gap:12px;flex-wrap:wrap;margin:8px 0">
               <label>Оборотов за опыт <input id="rr" type="number" min="1" max="1000000" step="1" value="100" style="width:90px"></label>
@@ -301,6 +301,10 @@ dialog#helpDlg .kv2 { display:grid; grid-template-columns:auto 1fr; gap:4px 10px
             <span class="small">без меток ведущего <input type="number" id="gt" min="5" max="120" step="1" value="20" style="width:60px"> с — сами назад</span></label>
           <label><input type="checkbox" id="ve"> такт излучения: платы без роутера передают находки в один миг на каналах 1, 6, 11
             <span class="mut small">только вместе с посредником</span></label>
+          <label>Скорость отдельного такта излучения
+            <select id="emitRate" disabled><option value="0">Как у обмена</option><option value="1">1 Мбит/с</option><option value="6">6 Мбит/с</option><option value="24">24 Мбит/с</option></select>
+          </label>
+          <div class="small">Только turns3-v2, залп с отдельным тактом вне роутера. <a href="/radio">Карта связи</a></div>
           <div id="p3Status" class="small"></div>
         </fieldset>
         <div class="mut small">Свои значения у каждого агента — в блоке «Свои параметры агентов» ниже плиток.</div>
@@ -925,6 +929,7 @@ function formCfg() {
            p3: $("p3").checked ? 1 : 0, win: +$("win").value || 30, wo: +$("wo").value || 0, fm: $("fm").checked ? 1 : 0,
            vl: $("vl").checked ? 1 : 0, vn: +$("vn").value || 5, vj: +$("vj").value || 0, vr: +$("vr").value || 1,
            vs: +$("vs").value || 80, vc: +$("vc").value, gw: $("gw").checked ? 1 : 0, gt: +$("gt").value || 20,
+           er: $("ve").checked && $("vl").checked ? +$("emitRate").value : 0,
            ve: $("ve").checked ? 1 : 0 };
 }
 
@@ -971,7 +976,7 @@ function setForm(c) {
   $("p3").checked = !!c.p3; $("win").value = c.win ?? 30; $("wo").value = c.wo ?? 0; turnPreview(); $("fm").checked = !!c.fm;
   $("vl").checked = !!c.vl; $("vn").value = c.vn ?? 5; $("vj").value = c.vj ?? 40; $("vr").value = c.vr ?? 1;
   $("vs").value = c.vs ?? 80; $("vc").value = c.vc ?? 0; $("gw").checked = !!c.gw; $("gt").value = c.gt ?? 20;
-  $("ve").checked = !!c.ve;
+  $("ve").checked = !!c.ve; $("emitRate").value=c.er??0;
   showNbList();
 }
 
@@ -2005,7 +2010,7 @@ function render() {
   if (!d) return;
   if (!opts) { opts = d.options; buildForm(opts); }
   const supported = d.default?.wa !== undefined && d.default?.rb !== undefined;
-  $("byTurns").disabled=!supported;
+  $("byTurns").disabled=!supported; $("emitRate").disabled=d.default?.er===undefined;
   $("turnVersion").textContent=supported ? "" : "Для настройки по оборотам перезапустите сервер и обновите страницу.";
   if (!selected || !d.agents.some(a => a.mac === selected))
     selected = (d.agents.find(a => d.gen[a.mac]) || d.agents[0] || {}).mac || null;

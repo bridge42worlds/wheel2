@@ -207,7 +207,8 @@ void    share_stats(uint32_t out[7]);
 // Кадры залпа идут через очередь задачи протокола. HDR_LEN — место под заголовок в начале кадра; vl_send
 // заполняет его и ставит кадр в очередь всем. Звать только из задачи протокола (vl::tick, vl::on_rx).
 static const int HDR_LEN = 13;
-void vl_send(uint8_t type, uint8_t* frame, size_t len);
+void vl_send(uint8_t type, uint8_t* frame, size_t len, bool emission=false);
+uint32_t rate_errors();
 bool started();                                // group::begin уже звали
 bool vl_tx_idle();                             // очередь отправки пуста и радио отчиталось (зовёт задача протокола)
 void vl_tx_counts(uint32_t& cb, uint32_t& fail);

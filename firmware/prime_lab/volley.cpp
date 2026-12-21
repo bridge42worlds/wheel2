@@ -4,6 +4,7 @@
 #include "rim_sensors.h"
 #include "esp_timer.h"
 #include "esp_wifi.h"
+#include "esp_now.h"
 #include "esp_random.h"
 #include "mbedtls/sha256.h"
 #include "esp_heap_caps.h"
@@ -208,6 +209,21 @@ static int      s_nown = 0;
 static E2       s_tab[96];
 static int      s_ntab = 0;
 static uint8_t  s_ck[MAX_GROUP][8];
+// Count a scheduled transmitter at most once per phase, before application filtering.
+struct LinkRow {
+  uint32_t rx=0, checks=0, samples=0;
+  int64_t signal=0;
+  uint16_t maxBytes=0;
+  uint8_t id=0;
+};
+struct LinkMap {
+  uint32_t cid=0,vid=0,cycle=0,cycles=0,expected=0;
+  int64_t finished=0;
+  LinkRow row[MAX_GROUP];
+};
+static LinkMap links,lastLinks;
+static uint16_t linkSeen[MAX_TAKTS];
+static LinkRow current[MAX_GROUP];
 static uint16_t s_got[MAX_TAKTS];               // от каких слотов слышали такт
 static int64_t  s_late_sum = 0;
 static int32_t  s_late_max = 0;
@@ -392,6 +408,10 @@ static void reset_all() {
   s_new_batch_mode = false;
   portEXIT_CRITICAL(&s_mux);
 #endif
+  portENTER_CRITICAL(&s_mux);
+  if(links.cycles)lastLinks=links; // gateway may reconnect only after the run
+  links=LinkMap{};
+  portEXIT_CRITICAL(&s_mux);
   s_cur = Plan();
   s_next = Plan();
   s_noff = 0;
@@ -761,6 +781,8 @@ static void a_begin(int64_t now) {              // залп начинается
   s_final = false;
   memset(s_sent, 0, sizeof s_sent);
   memset(s_got, 0, sizeof s_got);
+  memset(linkSeen,0,sizeof linkSeen);
+  for(auto &row:current) row=LinkRow{};
   s_ntab = 0;
   s_late_sum = 0;
   s_late_max = 0;
@@ -886,7 +908,7 @@ static void a_send(int k) {
       }
     }
   }
-  group::vl_send(M_VOL, buf, len);
+  group::vl_send(M_VOL, buf, len, k==K_EMIT);
   ++s_st.tx;
 }
 
@@ -933,6 +955,19 @@ static void a_final() {
   for (int s = 0; s < s_cur.nslots && s < MAX_GROUP; ++s) {
     if (!(votes >> s & 1)) { bal = false; break; }
     if (memcmp(s_ck[s], s_ck[s_c.slot], 8)) { bal = false; break; }
+  }
+  if(s_cur.nslots==s_c.ng && s_c.ng<=MAX_GROUP){
+    portENTER_CRITICAL(&s_mux);
+    links.cid=s_c.cid;links.vid=s_c.vid;links.cycle=s_cur.cyc;
+    links.finished=esp_timer_get_time();
+    links.expected+=s_cur.takts(); ++links.cycles;
+    for(int i=0;i<s_c.ng;i++) if(i!=s_c.slot){
+      auto &d=links.row[i];const auto &r=current[i];
+      d.id=s_c.grp[i]; d.rx+=r.rx;d.samples+=r.samples;d.signal+=r.signal;
+      if(r.maxBytes>d.maxBytes)d.maxBytes=r.maxBytes;
+      if(r.rx && (votes>>i & 1)) ++d.checks;
+    }
+    portEXIT_CRITICAL(&s_mux);
   }
   ++s_st.vol;
   if (bal) ++s_st.bal;
@@ -1005,6 +1040,12 @@ static void a_on_vol(const Vol& v, size_t len, int8_t rssi, int64_t t_rx) {
   if (!s_cur.ok || s_final || v.cyc != s_cur.cyc || v.slot >= s_cur.nslots || v.slot >= MAX_GROUP) return;
   if (v.takt >= s_cur.takts() || (int)v.slot == s_c.slot) return;
   const uint8_t from = v.h[3];                  // номер автора — в заголовке кадра
+  if(v.slot<s_c.ng && from==s_c.grp[v.slot] && v.kind==s_cur.kind && !(linkSeen[v.takt]>>v.slot&1)){
+    linkSeen[v.takt]|=uint16_t(1u<<v.slot);
+    auto &r=current[v.slot];++r.rx;
+    if(rssi<0){++r.samples;r.signal+=rssi;}
+    if(len>r.maxBytes)r.maxBytes=len;
+  }
   if (repeated_check()) {
     if (v.kind != s_cur.kind || from != s_c.grp[v.slot]) return;
     if (v.takt >= 4) {
@@ -1631,6 +1672,26 @@ uint32_t sync_age_ms() {
   if (!t) return 0xffffffffu;
   const int64_t d = (esp_timer_get_time() - t) / 1000;
   return d < 0 ? 0 : d > 0x7fffffff ? 0x7fffffffu : (uint32_t)d;
+}
+
+bool add_links(Out& o) {
+  portENTER_CRITICAL(&s_mux);
+  const LinkMap m=links.cycles?links:lastLinks;
+  portEXIT_CRITICAL(&s_mux);
+  if(!m.cycles || esp_timer_get_time()-m.finished>600000000LL)return false;
+  uint32_t version=0;
+  if(esp_now_get_version(&version)!=ESP_OK) version=0;
+  add(o,",\"cid\":%u,\"vid\":%u,\"cycle\":%u,\"cycles\":%u,\"expected\":%u,\"age\":%u,"
+        "\"espnow\":%u,\"rateErrors\":%u,\"links\":[",m.cid,m.vid,m.cycle,m.cycles,m.expected,
+        (uint32_t)((esp_timer_get_time()-m.finished)/1000000),version,group::rate_errors());
+  bool comma=false;
+  for(auto &r:m.row)if(r.id){
+    add(o,"%s[%u,%u,%u,%d,%u]",comma?",":"",r.id,r.rx,r.checks,
+        r.samples ? int(r.signal/int64_t(r.samples)):0,r.maxBytes);
+    comma=true;
+  }
+  add(o,"]");
+  return true;
 }
 
 void add_tel(Out& o) {
