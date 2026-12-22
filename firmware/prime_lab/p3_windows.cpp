@@ -1014,6 +1014,7 @@ bool window_open() {
 }
 
 void found(const Window& w, int i, const uint8_t* num, const uint8_t* sham, uint8_t ax) {
+  if(!s_find) return;
   Find f;
   memcpy(f.num, num, sizeof f.num);
   memcpy(f.sham, sham, sizeof f.sham);
@@ -1038,6 +1039,7 @@ void done(const Window& w, uint32_t cands, uint32_t primes, uint32_t us) {
 }
 
 int finds(Find* out, int max) {
+  if(!s_find || !out || max<=0)return 0;
   portENTER_CRITICAL(&s_mux);
   const uint32_t total = s_nfind;
   int n = total < (uint32_t)NFIND ? (int)total : NFIND;

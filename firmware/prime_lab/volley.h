@@ -108,6 +108,9 @@ struct Report {               // отчёт ведущего о кончивше
   int16_t  d12_10;                    // фаза: насколько колесо 2 отстаёт от колеса 1, десятые градуса (−1 — нет)
   uint16_t nmk[2];                    // меток верха колеса за отчёт
   RepFind  f[REP_FINDS];
+  RepFind* extra; // optional PSRAM tail on gateway, swapped on publication
+  RepFind& at(int i){return i<REP_FINDS?f[i]:extra[i-REP_FINDS];}
+  const RepFind& at(int i) const {return i<REP_FINDS?f[i]:extra[i-REP_FINDS];}
 };
 
 void configure(const GenConfig& c, int my_id);      // задача связи: новые настройки

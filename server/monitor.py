@@ -44,6 +44,7 @@ from safety import Guard
 from rimcal import RimCal
 import p3cal
 import radio_map
+import prime_profile
 from analysis import G as G_STD, gyro_eps, rim_fit
 from primecheck import BASES, is_probable_prime, Pool as PrimePool
 import nullmodel
@@ -177,7 +178,7 @@ DEFAULT_CFG = {"src": 1, "bits": 256, "nb": 8, "all": 0, "td": 1000, "tmax": 73,
                "xf": 4, "rw": 4, "sq": 0, "tc": 1, "sx": 0, "det": 0, "seg": 0, "ba": [],
                # фаза 3: окна невесомости датчиков (p3, ширина win °, сдвиг wo °, чтение fm) и залп (vl; ведущий vm;
                # накачка vn оборотов, ожидание vj мс, пар тактов vr, окно сервера vs мс, сверка vc)
-               "er": 0, "rb": 0, "rr": 100, "wa": 216, "ohz": 1000,
+               "nbh": 1, "er": 0, "rb": 0, "rr": 100, "wa": 216, "ohz": 1000,
                "p3": 0, "win": 30, "wo": 0, "fm": 0, "vl": 0, "vm": 0, "vn": 5, "vj": 40, "vr": 1, "vs": 80, "vc": 0,
                # через посредника: агент обода уходит с роутера, пока слышит ведущего (gw); без меток gt с — сам возвращается
                "gw": 0, "gt": 20,
@@ -205,7 +206,7 @@ SOFT_KEYS = ("tmax", "txp", "ping", "hb", "led", "tp", "tl", "tq", "rmm", "afs",
 HARD_KEYS = ("src", "bits", "nb", "all", "td", "mode", "nr", "k", "pre", "cpu", "run", "grp", "gm",
              "role", "sm", "sf", "cf", "sh", "bgr", "ss", "sg", "bg", "bm", "ba", "dc", "gv", "rk", "pw", "raw", "xf", "rw", "sq", "tc", "det",
              "p3", "win", "wo", "fm", "vl", "vm", "vn", "vj", "vr", "vs", "vc", "gw", "gt", "ve", "mg", "kn", "pp", "ea", "wd", "hs", "nx",
-             "va", "rb", "rr", "wa", "ohz", "er")
+             "va", "rb", "rr", "wa", "ohz", "er", "nbh")
 SCAT_KEYS = ("role", "sm", "sf", "cf", "sh", "bgr", "ann", "adrop", "heard", "prx", "stx", "sdrop", "swait",
              "chs", "chf", "chd", "slat", "sn", "sbg", "bclost", "rxdrop")
 
@@ -442,6 +443,7 @@ def ingest(t, ip, text, live=False):
         if p.get("type") in ("p3", "vl"):              # фаза 3: окна невесомости датчиков; залп (общее время, такты)
             a[p["type"]] = {"t": round(t, 3), **{k: v for k, v in p.items() if k not in ("v", "type", "mac", "fw", "sk")}}
             if p["type"] == "p3":                      # калибровка медленным вращением: новые отрезки по номеру
+                prime_profile.take(mac, p, t)
                 p3cal_take(mac, t, p)
             recent.setdefault(mac, deque(maxlen=RECENT_LEN)).append({"rx": round(t, 3), **p})
             return
@@ -1348,6 +1350,8 @@ def cfg_line(c):
             f" ba={','.join(str(i) for i in c.get('ba', []))}")          # чьи простые поглощать (пусто — всех)
     line += f" p3={c.get('p3', 0)} vl={c.get('vl', 0)} gw={c.get('gw', 0) if c.get('vl') else 0}"           # фаза 3: всегда, иначе не выключить; прежняя прошивка их не знает и пропускает
     line += " er=" + str(c.get("er",0) if c.get("ve") and c.get("vl")==1 else 0)
+    if c.get("p3"):
+        line += " nbh=" + str(c.get("nbh",1))
     line += f" rb={c.get('rb', 0)}"
     if c.get("rb"):
         line += f" rr={c['rr']} wa={c['wa']} ohz={c['ohz']}"
@@ -1596,7 +1600,7 @@ def validate_cfg(c):
         raise ValueError("сдвиг нуля c0x…c1z — целые, 0,1 мg")
     if any(abs(out[k]) > 2000 for k in ("c0x", "c0y", "c0z", "c1x", "c1y", "c1z")):
         raise ValueError("сдвиг нуля c0x…c1z: не больше ±2000 (±200 мg)")
-    for key, low, high in (("rb",0,200), ("rr",1,1000000), ("wa",1,3600), ("ohz",200,1000)):
+    for key, low, high in (("nbh",0,1), ("rb",0,200), ("rr",1,1000000), ("wa",1,3600), ("ohz",200,1000)):
         value = c.get(key, DEFAULT_CFG[key])
         if type(value) is not int or not low <= value <= high:
             raise ValueError(f"{key} — целое число от {low} до {high}")
@@ -1688,12 +1692,12 @@ def apply_control(targets, cfg, own=None, force=False, remember=True, label=None
     with lock:
         if cfg["er"] and cfg["run"]:
             selected = list(agents) if targets == "all" else [m.lower() for m in targets]
-            if any(agents.get(m,{}).get("fw")!="turns3-v2" for m in selected):
-                raise ValueError("Для отдельной скорости излучения выберите участников turns3-v2")
+            if any(agents.get(m,{}).get("fw") not in ("turns3-v2","turns3-v3") for m in selected):
+                raise ValueError("Для отдельной скорости излучения выберите участников turns3-v2/v3")
         if cfg["rb"] and cfg["run"]:
             selected = list(agents) if targets == "all" else [m.lower() for m in targets]
-            if not selected or any(agents.get(m,{}).get("fw") not in ("turns3-v1","turns3-v2") for m in selected):
-                raise ValueError("Выберите агент с прошивкой turns3-v1 или turns3-v2 и подключённым ICM-42688")
+            if not selected or any(agents.get(m,{}).get("fw") not in ("turns3-v1","turns3-v2","turns3-v3") for m in selected):
+                raise ValueError("Выберите агент с прошивкой turns3-v1/v2/v3 и подключённым ICM-42688")
         if own is None:
             own = control.get("own") or {}
         else:                                      # свои параметры дополняют прежние (не стирают остальных агентов);
@@ -3936,6 +3940,12 @@ class Handler(BaseHTTPRequestHandler):
                                    if ratings else []})
         if u.path == "/api/fw":
             return self.send_json({"fw": fw_info(), "key": bool(ota_key())})
+        if u.path == "/prime-profile":
+            return self.send_file(os.path.join(STATIC,"prime_profile.html"),"text/html; charset=utf-8")
+        if u.path == "/api/prime-profile":
+            with lock:
+                data = prime_profile.snapshot()
+            return self.send_json(data)
         if u.path == "/radio":
             return self.send_file(os.path.join(STATIC, "radio.html"), "text/html; charset=utf-8")
         if u.path == "/api/radio/archive19":

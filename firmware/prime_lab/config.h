@@ -142,6 +142,7 @@ struct GenConfig {
                             // запись датчика целиком → SHA-256 → кандидат 256 бит; счёт из шума (src) стоит;
                             // 2 — заземление: окна той же длины, но в случайные моменты, без связи с вращением
                             // (плата стоит рядом с колесом или на колесе «паразитно» — docs/safety.md)
+  bool nbh=true; // raw XYZ: include odd neighbours of even words
   uint16_t rb=0, wa=216, ohz=1000;  // turns/group (0 legacy), full angle x10, FIFO Hz
   uint32_t rr=100;                  // total complete turns
   uint8_t  win  = 30;       // ширина окна, градусы дуги вокруг верхней точки (5..120); на ходу

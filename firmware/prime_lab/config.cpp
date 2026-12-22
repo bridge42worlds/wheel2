@@ -40,7 +40,7 @@ static bool parse_macs(const char* val, uint8_t (*macs)[6], int& n) {
 }
 
 bool same_work(const GenConfig& a, const GenConfig& b) {
-  return a.rb==b.rb && (!a.rb || (a.wa==b.wa && a.ohz==b.ohz && a.rr==b.rr && a.wo==b.wo)) &&
+  return a.nbh==b.nbh && a.rb==b.rb && (!a.rb || (a.wa==b.wa && a.ohz==b.ohz && a.rr==b.rr && a.wo==b.wo)) &&
          a.src == b.src && a.raw == b.raw && a.xf == b.xf && a.rw == b.rw && a.sq == b.sq && a.tc == b.tc && a.p3 == b.p3 && a.hs == b.hs && a.nx == b.nx && a.vl == b.vl && a.vm == b.vm && a.det == b.det && a.bits == b.bits && a.nb == b.nb && a.all == b.all && a.td == b.td &&
          a.mode == b.mode && a.ng == b.ng && memcmp(a.grp, b.grp, sizeof a.grp) == 0 &&
          a.emitMbps == b.emitMbps && a.nrate == b.nrate && a.has_gmac == b.has_gmac && memcmp(a.gmac, b.gmac, sizeof a.gmac) == 0 &&
@@ -74,7 +74,7 @@ bool parse_config(const char* line, const GenConfig& cur, GenConfig& out, char* 
   long tl = cur.tl, tq = cur.tq, rmm = cur.rmm, afs = cur.afs, avg = cur.avg, pl = cur.pl, dc = cur.dc;
   long gv = cur.gv, rk = cur.rk, pw = cur.pw, raw = cur.raw, hb = cur.hb, dur = cur.dur, ro = cur.ro, rt = cur.rt,
        sg = cur.sg, xf = cur.xf, rw = cur.rw, sq = cur.sq, sx = cur.sx, det = cur.det, seg = cur.seg, tc = cur.tc;
-  long rb=cur.rb, rr=cur.rr, wa=cur.wa, ohz=cur.ohz;
+  long nbh=cur.nbh, rb=cur.rb, rr=cur.rr, wa=cur.wa, ohz=cur.ohz;
   long p3 = cur.p3, win = cur.win, wo = cur.wo, fm = cur.fm, mg = cur.mg, kn = cur.kn, pp = cur.pp, ea = cur.ea, wd = cur.wd, pc = cur.pc, hs = cur.hs, nx = cur.nx;
   long cb[2][3];
   for (int i = 0; i < 2; ++i)
@@ -159,9 +159,10 @@ bool parse_config(const char* line, const GenConfig& cur, GenConfig& out, char* 
     else if (!strcmp(tok, "det"))  det = v;
     else if (!strcmp(tok, "seg"))  seg = v;
     else if (!strcmp(tok, "p3"))   p3 = v;
-    else if (!strcmp(tok,"rb") || !strcmp(tok,"rr") || !strcmp(tok,"wa") || !strcmp(tok,"ohz")) {
+    else if (!strcmp(tok,"nbh") || !strcmp(tok,"rb") || !strcmp(tok,"rr") || !strcmp(tok,"wa") || !strcmp(tok,"ohz")) {
       if (!*val || strspn(val,"0123456789")!=strlen(val)) { snprintf(err,errlen,"bad turns field"); return false; }
-      if (!strcmp(tok,"rb")) rb=v;
+      if (!strcmp(tok,"nbh")) nbh=v;
+      else if (!strcmp(tok,"rb")) rb=v;
       else if (!strcmp(tok,"rr")) rr=v;
       else if (!strcmp(tok,"wa")) wa=v;
       else ohz=v;
@@ -256,6 +257,7 @@ bool parse_config(const char* line, const GenConfig& cur, GenConfig& out, char* 
   else if (p3 < 0 || p3 > 2)               snprintf(err, errlen, "bad p3=%ld", p3);
   else if (p3 && (role != ROLE_A || mode != MODE_SOLO || bits != 256 || det))   // окна: каждый сам, 256 бит
                                            snprintf(err, errlen, "p3: role A, solo, bits=256, det=0");
+  else if(nbh!=0 && nbh!=1) snprintf(err,errlen,"bad nbh");
   else if (rb<0 || rb>200 || rr<1 || rr>1000000 || wa<1 || wa>3600 ||
            (ohz!=200 && ohz!=500 && ohz!=1000)) snprintf(err,errlen,"bad turns range");
 #ifndef WHEEL_TURNS
@@ -346,7 +348,7 @@ bool parse_config(const char* line, const GenConfig& cur, GenConfig& out, char* 
     out.det = (uint16_t)det;
     out.seg = (uint8_t)seg;
     out.p3 = (uint8_t)p3;
-    out.rb=rb; out.rr=rr; out.wa=wa; out.ohz=ohz;
+    out.nbh=nbh; out.rb=rb; out.rr=rr; out.wa=wa; out.ohz=ohz;
     out.win = (uint8_t)win;
     out.wo = (int8_t)wo;
     out.fm = (uint8_t)fm;

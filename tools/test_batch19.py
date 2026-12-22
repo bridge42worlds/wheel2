@@ -20,6 +20,12 @@ class BatchTest(unittest.TestCase):
         d = decode([fragment(i) for i in [24,0,12,0]])
         self.assertEqual((d['hits'], d['power'], d['duration_ms']), (50,75,50))
 
+    def test_neighbors(self):
+        parts=[fragment(i,hits=75) for i in (0,12,24)]
+        self.assertEqual(decode(parts,neighbors=True)['hits'],75)
+        with self.assertRaisesRegex(ValueError,'prime count'):
+            decode(parts)
+
     def test_missing(self):
         with self.assertRaisesRegex(ValueError, 'missing'):
             decode([fragment(0),fragment(24)])

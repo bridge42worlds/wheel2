@@ -13,7 +13,7 @@ def prime(n):
     return n >= 2 and all(n % j for j in range(2, isqrt(n) + 1))
 
 
-def decode(parts):
+def decode(parts, neighbors=False):
     """One acquisition. Reject missing, conflicting or malformed data."""
     rows = {}
     meta = None
@@ -39,13 +39,15 @@ def decode(parts):
         raise ValueError("missing")
     values = [(x >> 2) & 0x3ffff for i in range(count) for x in rows[i][:3]]
     found = sum(map(prime, values))
+    if neighbors:
+        found += sum(prime(v-1)+prime(v+1) for v in values if not v%2)
     if found != hits:
         raise ValueError("prime count")
     return dict(seq=seq, top_us=top, hz=hz, samples=count, power=len(values),
                 hits=hits, amin_mg=amin, position=pos, duration_ms=count*1000/hz)
 
 
-def report(path, agents, start, end):
+def report(path, agents, start, end, neighbors=False):
     parts, events = defaultdict(list), defaultdict(dict)
     first_seen, exchanges = {}, defaultdict(dict)
     bad = 0
@@ -87,7 +89,7 @@ def report(path, agents, start, end):
     stats = defaultdict(list)
     for (node, cid, seq, top), packets in parts.items():
         try:
-            stats[node].append(decode(packets))
+            stats[node].append(decode(packets,neighbors))
         except ValueError:
             bad += 1
     result = {"invalid_windows_or_fragments":bad, "agents":{}, "cycles_seen":len(events)}
@@ -127,5 +129,6 @@ if __name__ == "__main__":
     p.add_argument("--start", type=float, required=True)
     p.add_argument("--end", type=float, required=True)
     p.add_argument("--agents", type=int, nargs="+", default=[6,14])
+    p.add_argument("--neighbors",action="store_true",help="Include both odd neighbours of even XYZ codes (nbh=1)")
     a = p.parse_args()
-    print(json.dumps(report(a.path,a.agents,a.start,a.end), indent=2))
+    print(json.dumps(report(a.path,a.agents,a.start,a.end,a.neighbors), indent=2))

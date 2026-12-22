@@ -199,14 +199,21 @@ static int64_t  s_off_now = 0;
 static int      s_miss = 0;
 static bool     s_sent[MAX_TAKTS], s_final = false;
 #ifdef WHEEL_BATCH_HZ
-// Two rim sensors, at most 30 rows per author so that the whole table fits in takt 2.
-static constexpr int MAX_BATCH = 30;
-static E1 s_own[MAX_BATCH];
+static constexpr int MAX_BATCH = p3::NFIND;
+static_assert(MAX_BATCH<=64*rawpages::firstRows,"gateway page bitmap");
+static E1* s_own=(E1*)ps_zalloc(sizeof(E1)*MAX_BATCH);
 #else
 static E1 s_own[MAX_OWN];
 #endif
 static int      s_nown = 0;
-static E2       s_tab[96];
+#ifdef WHEEL_BATCH_HZ
+static constexpr int tabCapacity=MAX_BATCH*MAX_GROUP;
+#else
+static constexpr int tabCapacity=96;
+#endif
+static E2* s_tab=(E2*)ps_zalloc(sizeof(E2)*tabCapacity);
+static E2* sortedTab=(E2*)ps_zalloc(sizeof(E2)*tabCapacity);
+static uint64_t pageSeen[MAX_GROUP];
 static int      s_ntab = 0;
 static uint8_t  s_ck[MAX_GROUP][8];
 // Count a scheduled transmitter at most once per phase, before application filtering.
@@ -303,7 +310,7 @@ static inline const uint8_t* dg_of(const uint8_t* num) { return s_c.hs ? num : n
 static void tab_add(uint8_t author, const uint8_t* dg) {
   for (int i = 0; i < s_ntab; ++i)
     if (s_tab[i].author == author && memcmp(s_tab[i].dg, dg, 8) == 0) return;
-  if (s_ntab >= (int)(sizeof s_tab / sizeof s_tab[0])) {
+  if (s_ntab >= tabCapacity) {
     ++s_st.tab_full;
     return;
   }
@@ -313,17 +320,9 @@ static void tab_add(uint8_t author, const uint8_t* dg) {
 }
 
 static void tab_sum(uint8_t out[8]) {           // сумма таблицы: строки по порядку (автор, число) → SHA-256
-  static E2 t[96];
-  memcpy(t, s_tab, sizeof(E2) * s_ntab);
-  for (int i = 1; i < s_ntab; ++i) {            // вставками: строк немного
-    E2 x = t[i];
-    int j = i - 1;
-    while (j >= 0 && memcmp(&t[j], &x, sizeof(E2)) > 0) {
-      t[j + 1] = t[j];
-      --j;
-    }
-    t[j + 1] = x;
-  }
+  E2* t=sortedTab;
+  memcpy(t,s_tab,sizeof(E2)*s_ntab);
+  qsort(t,s_ntab,sizeof(E2),[](const void* a,const void* b){return memcmp(a,b,sizeof(E2));});
   uint8_t h[32];
   mbedtls_sha256((const uint8_t*)t, sizeof(E2) * s_ntab, h, 0);
   memcpy(out, h, 8);
@@ -596,6 +595,7 @@ static void m_plan(int64_t from, int64_t now, bool first) {
   m_kind = pick_kind(s_c);
   m_final = false;
   memset(m_got, 0, sizeof m_got);
+  memset(pageSeen,0,sizeof pageSeen);
   m_rep.nf = 0;
   m_rep.st_mask = 0;
   m_rep.ax_mask = 0;
@@ -696,7 +696,7 @@ static void m_tick(int64_t now) {
     ++s_nev;
     portEXIT_CRITICAL(&s_mux);
     if (!s_rep_ready) {
-      memcpy(&s_rep, &m_rep, sizeof s_rep);
+      { auto spare=s_rep.extra; memcpy(&s_rep, &m_rep, sizeof s_rep); m_rep.extra=spare; }
       s_rep_ready = true;
     } else {
       ++s_rep_lost;
@@ -723,15 +723,21 @@ static E1 first_entry(const Vol& v, int i) {
 
 static void m_on_vol(const Vol& v, size_t len, int8_t rssi) {
   if (v.cyc != m_cyc || v.slot >= MAX_GROUP || v.takt >= MAX_TAKTS) return;
-  const bool dup = m_got[v.takt] >> v.slot & 1;
+  const unsigned page=(v.rev_ms & 0x8000) ? (v.rev_ms & 0x7fff) : 0;
+  const bool dup = v.takt==0 ? !rawpages::acceptPage(pageSeen[v.slot],page)
+                              : bool(m_got[v.takt] >> v.slot & 1);
   m_got[v.takt] |= (uint16_t)(1u << v.slot);
   const size_t body = len - VOL_HDR;
   if (v.takt == 0 && v.rev_ms >= 200 && v.rev_ms <= 5000) m_rev_ms = 0.8f * m_rev_ms + 0.2f * v.rev_ms;
   if (v.takt == 0 && !dup) {                    // находки участника — в отчёт серверу
     const int n = first_count(v, body);
-    for (int i = 0; i < n && m_rep.nf < REP_FINDS; ++i) {
-      const E1 e = first_entry(v, i);
-      RepFind& r = m_rep.f[m_rep.nf++];
+    const int capacity=MAX_GROUP*p3::NFIND;
+    if(m_rep.nf+n>REP_FINDS && !m_rep.extra)
+      m_rep.extra=(RepFind*)ps_zalloc((capacity-REP_FINDS)*sizeof(RepFind));
+    for(int i=0;i<n;i++){
+      if(m_rep.nf>=capacity || (m_rep.nf>=REP_FINDS && !m_rep.extra)){++s_rep_lost;break;}
+      const E1 e=first_entry(v,i);
+      RepFind& r=m_rep.at(m_rep.nf++);
       r.author = v.h[3];
       r.sensor = e.sensor;
       r.dt_ms = e.dt_ms;
@@ -789,7 +795,11 @@ static void a_begin(int64_t now) {              // залп начинается
   s_late_n = s_rssi_sum = s_rssi_n = 0;
   s_em = 0;
   static p3::Find* f = (p3::Find*)ps_zalloc(sizeof(p3::Find) * p3::NFIND);
-  int n = p3::finds(f, p3::NFIND);
+  int n=0;
+#ifdef WHEEL_BATCH_HZ
+  if(!s_c.batch)
+#endif
+    n=p3::finds(f,64);
 #ifdef WHEEL_BATCH_HZ
   if (s_c.batch) {
     portENTER_CRITICAL(&s_mux);
@@ -813,6 +823,7 @@ static void a_begin(int64_t now) {              // залп начинается
       }
       return;
     }
+    if(ready) n=p3::finds(f,int(hits));
     int keep = 0;
     if (ready) for (int i = 0; i < n; ++i)
       if (f[i].seq == seq && !f[i].sensor) f[keep++] = f[i];
@@ -864,6 +875,22 @@ static void a_send(int k) {
   v.kind = s_cur.kind;
   v.rev_ms = p3::period_ms();
   size_t len = VOL_HDR;
+#ifdef WHEEL_BATCH_HZ
+  if(s_c.batch && (k==0 || k==K_EMIT) && s_nown>rawpages::firstRows){
+    rawpages::pages(s_nown,rawpages::firstRows,[&](int start,int count){
+      if(start)v.rev_ms=uint16_t(0x8000 | (start/rawpages::firstRows));
+      v.n=uint8_t(128|count);
+      for(int i=0;i<count;++i){
+        auto& row=s_own[start+i];
+        memcpy(v.data+8*i,row.num+28,4);
+        memcpy(v.data+8*i+4,&row.sensor,4);
+      }
+      group::vl_send(M_VOL,buf,VOL_HDR+8*count,k==K_EMIT);
+      ++s_st.tx;
+    });
+    return;
+  }
+#endif
   if (k == 0 || k == K_EMIT) {
     v.n = (uint8_t)s_nown;
     if (s_nown > MAX_OWN) {
@@ -878,14 +905,23 @@ static void a_send(int k) {
       len += sizeof(E1) * s_nown;
     }
   } else if ((k & 1) && !(repeated_check() && k >= 4)) {
-    const int n = s_ntab > MAX_TAB ? MAX_TAB : s_ntab;
+    if(s_ntab>MAX_TAB){
+      rawpages::pages(s_ntab,MAX_TAB,[&](int start,int count){
+        v.n=uint8_t(count);
+        memcpy(v.data,s_tab+start,sizeof(E2)*count);
+        group::vl_send(M_VOL,buf,VOL_HDR+sizeof(E2)*count,false);
+        ++s_st.tx;
+      });
+      return;
+    }
+    const int n=s_ntab;
     v.n = (uint8_t)n;
     memcpy(v.data, s_tab, sizeof(E2) * n);
     len += sizeof(E2) * n;
   } else {
     E3 e;
     tab_sum(e.ck);
-    e.cnt = (uint8_t)s_ntab;
+    e.cnt = (uint8_t)(s_ntab>255?255:s_ntab); // exact count in Status.tab
     memcpy(s_ck[s_c.slot], e.ck, 8);
     s_got[k] |= (uint16_t)(1u << s_c.slot);
     v.n = 1;
@@ -1291,8 +1327,8 @@ static void p_take(int64_t now) {               // посчитанные окн
     p.kind = pick_kind(s_c);
     p.fmt = s_c.va && !s_c.hs ? 1 : 0;          // накопление без хеша: по 4 байта, все простые окна
     p.n = 0;
-    static p3::Find* f = (p3::Find*)ps_zalloc(sizeof(p3::Find) * p3::NFIND);
-    const int nf = p3::finds(f, p3::NFIND);
+    static p3::Find* f = (p3::Find*)ps_zalloc(sizeof(p3::Find) * 64);
+    const int nf = p3::finds(f,64);
     for (int i = 0; i < nf; ++i) {
       if (f[i].sensor != x.sensor || f[i].seq != x.seq) continue;
       const uint8_t* src = p.kind ? f[i].sham : f[i].num;
@@ -1463,7 +1499,7 @@ static void m_p_tick(int64_t now) {             // ведущий: метка р
   m_rep.d12_10 = td && now - td < 2000000 ? (int16_t)lroundf(d12 * 10.0f) : -1;
   m_rep.rev_ms = m_ph[0].T_us > 0 ? (uint16_t)(m_ph[0].T_us / 1000) : 0;
   if (!s_rep_ready) {
-    memcpy(&s_rep, &m_rep, sizeof s_rep);
+    { auto spare=s_rep.extra; memcpy(&s_rep, &m_rep, sizeof s_rep); m_rep.extra=spare; }
     s_rep_ready = true;
   } else {
     ++s_rep_lost;
@@ -1478,7 +1514,7 @@ static void m_p_tick(int64_t now) {             // ведущий: метка р
 // ---------- снаружи ----------
 void configure(const GenConfig& c, int my_id) {
   Cfg n;
-  n.on = c.vl && c.run && c.ng > 0;
+  n.on = c.vl && c.run && c.ng > 0 && s_tab && sortedTab && s_own;
   n.mode = c.vl == 2 ? 2 : 1;
   n.win = c.win;
   n.wd = c.wd;

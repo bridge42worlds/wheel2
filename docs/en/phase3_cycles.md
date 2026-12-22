@@ -2,6 +2,10 @@
 
 ## Current builds
 
+**22 December 2026.** The new mpu24-net14 bench build uses two I²C tasks, with sensor order A–B–A–B. Compare it to the serial net12 build at 14–18 degrees. The timing model passed 960 windows per simulated run with parallel buses. The new builds have not been run on agent 24. The turns3-v3 build adds optional checks of both neighbours of even raw XYZ codes. Keep raw observations, derived candidates and prime hits separate. See [bench details](../mpu24_results.md) and [assembly order](../phase3_mount.md).
+
+### Earlier builds
+
 The two firmware targets serve different purposes. Both compile for XIAO ESP32-S3. Simulated data verified grouping and USB transfer. Loss-free throughput on hardware remains unmeasured.
 
 | Build | Hardware | Scope |

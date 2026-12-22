@@ -34,6 +34,7 @@
 #include "motor.h"
 #include "entropy.h"
 #include "primes.h"
+#include "axis_candidates.h"
 #include "thermal.h"
 #include "group.h"
 #include "jsonout.h"
@@ -66,11 +67,15 @@
 #ifdef WHEEL_TURNS
 #include "turns.h"
 #undef FW_VERSION
-#define FW_VERSION "turns3-v2"
+#define FW_VERSION "turns3-v3"
 #endif
 #ifdef MPU_BOOT_TEST
 #undef FW_VERSION
-#if defined(MPU_TIGHT24)
+#if defined(MPU_PARALLEL24)
+#define FW_VERSION "mpu24-net14"
+#elif defined(MPU_OVERLAP24)
+#define FW_VERSION "mpu24-net12"
+#elif defined(MPU_TIGHT24)
 #define FW_VERSION "mpu24-net11"
 #elif defined(MPU_SIM24)
 #define FW_VERSION "mpu24-net10"
@@ -647,18 +652,20 @@ static void gen_task(void*) {
             v[6] = (uint32_t)llround(sqrt((double)e[0] * e[0] + (double)e[1] * e[1] + (double)e[2] * e[2]));
             for (int ax = 0; ax < 7; ++ax) {
               if (!(c.nx & (ax < 3 ? 1 : ax < 6 ? 2 : 4))) continue;
-              uint8_t num[32] = {};
-              num[28] = (uint8_t)(v[ax] >> 24);
-              num[29] = (uint8_t)(v[ax] >> 16);
-              num[30] = (uint8_t)(v[ax] >> 8);
-              num[31] = (uint8_t)v[ax];
-              ++checks;
-              if (!prime_small(v[ax], s_st.p)) {
-                if (v[ax] & 1) memcpy(sham, num, 32);   // нечётное составное — про запас, для контрольного залпа
-                continue;
-              }
-              snprintf(hex, sizeof hex, "%lu", (unsigned long)v[ax]);
-              on_prime(i, num, num + 28, 4, (uint8_t)(4 + w->sensor), (uint8_t)ax);
+              axisCandidates(v[ax],c.nbh && ax<3,[&](uint32_t candidate){
+                uint8_t num[32] = {};
+                num[28] = (uint8_t)(candidate >> 24);
+                num[29] = (uint8_t)(candidate >> 16);
+                num[30] = (uint8_t)(candidate >> 8);
+                num[31] = (uint8_t)candidate;
+                ++checks;
+                if (!prime_small(candidate, s_st.p)) {
+                  if (candidate & 1) memcpy(sham, num, 32);   // нечётное составное — про запас, для контрольного залпа
+                  return;
+                }
+                snprintf(hex, sizeof hex, "%lu", (unsigned long)candidate);
+                on_prime(i, num, num + 28, 4, (uint8_t)(4 + w->sensor), (uint8_t)ax);
+              });
             }
           }
 #ifdef WHEEL_BATCH_HZ
@@ -1687,7 +1694,7 @@ static void comms_task(void*) {
           add_head(out, "vp", vp_seq++, tnow);
           add(out, ",\"cid\":%lu,\"cyc\":%lu,\"kind\":%u,\"f\":[", (unsigned long)r->cid, (unsigned long)r->cyc, r->kind);
           for (int k = 0; i < r->nf && k < 14; ++i, ++k) {
-            const vl::RepFind& f = r->f[i];
+            const vl::RepFind& f = r->at(i);
             char hx[65];
             for (int b = 0; b < 32; ++b) snprintf(hx + 2 * b, 3, "%02X", f.num[b]);
             add(out, "%s[%u,%u,%u,\"%s\"]", k ? "," : "", f.author, f.sensor, f.dt_ms, hx);

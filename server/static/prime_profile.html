@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Фаза 3 · Доля простых</title>
+<style>
+body{background:#101b25;color:#edf6f9;max-width:940px;margin:auto;padding:4vw;font:16px/1.5 system-ui}
+a,strong{color:#76dfca}p,small,th{color:#b2c7d7}article{background:#192c3b;padding:18px;border-radius:12px;margin:18px 0;overflow:auto}
+h2{margin:0;font-size:18px}table{width:100%;white-space:nowrap;border-collapse:collapse}
+td,th{text-align:right;padding:10px 6px;border-bottom:1px solid #385066;font-variant-numeric:tabular-nums}
+td:first-child,th:first-child{text-align:left}td:nth-child(3){color:#76dfca;font-weight:bold}
+</style>
+<a href="/">← Монитор</a><h1>Доля простых · XYZ</h1>
+<p>Каждое вхождение учитывается, включая повторы. Основной результат — исходный код. Вторая строка показывает те же измерения по модулю каждой оси.</p>
+<div id="status" role="status"></div><main></main>
+<p>Ориентир предполагает равномерное распределение нечётных чисел одинаковой двоичной длины. Двойки учтены точно. Разница дана в процентных пунктах. Сдвиг может быть связан с распределением сигнала и повторами. Это не тест статистической значимости.</p>
+<script>
+const main=document.querySelector('main'), statusLine=document.querySelector('#status');
+const fmt=n=>n.toLocaleString('ru-RU',{maximumFractionDigits:3});
+function render(x){
+ const box=document.createElement('article');
+ const title=document.createElement('h2');
+ title.textContent=x.kind==='ICM'?'Опыт '+x.id+' · ICM · агентов '+x.agents:'Стенд MPU · '+x.id+' · серий '+x.parts;
+ box.append(title);
+ const info=document.createElement('p');
+ info.textContent=fmt(x.words)+' слов · '+fmt(x.negative)+' отрицательных · последнее сообщение '+new Date(x.updated*1000).toLocaleString('ru-RU');
+ box.append(info);
+ const table=document.createElement('table');
+ table.innerHTML='<tr><th>Трактовка</th><th>Простых</th><th>Доля</th><th>Ориентир</th><th>Δ, п. п.</th></tr>';
+ for(const [label,m] of [['Исходный код',x.raw],['Модуль',x.magnitude]]){
+  const row=table.insertRow();
+  for(const v of [label,fmt(m.hits),fmt(m.pct)+' %',fmt(m.expected)+' %',(m.delta>0?'+':'')+fmt(m.delta)]) row.insertCell().textContent=v;
+ }
+ box.append(table);
+ const e=x.neighbors;
+ const note=document.createElement('p');
+ note.textContent=e ? 'Чётных '+fmt(e.even)+' · простых слева '+fmt(e.below)+' · справа '+fmt(e.above)+' · оба соседа простые у '+fmt(e.both)+' отсчётов.' : 'Нет статистики соседей.';
+ box.append(note);
+ if(e){
+  const total=document.createElement('strong');
+  total.textContent='С учётом соседей найдено '+fmt(e.total)+' простых из '+fmt(e.candidates)+' кандидатов ('+fmt(100*e.total/e.candidates)+' %).';
+  box.append(total);
+ }
+ return box;
+}
+async function update(){
+ try{
+  const r=await fetch('/api/prime-profile',{cache:'no-store'});
+  if(!r.ok)throw Error();
+  const data=await r.json();
+  main.replaceChildren(...data.map(render));
+  statusLine.textContent=data.length?'':'Нет данных. Нужна прошивка с профилем и хотя бы одна завершённая группа.';
+ }catch{statusLine.textContent='Нет связи с сервером. Данные не обновляются.'}
+ setTimeout(update,3000);
+}
+update();
+</script></html>

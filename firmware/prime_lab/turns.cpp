@@ -1,11 +1,13 @@
 #include "turns.h"
 #ifdef WHEEL_TURNS
 #include "turn_math.h"
+#include "prime_profile.h"
+static PrimeStats diagnostic;
 #include "esp_heap_caps.h"
 namespace turns {
 // FIFO task owns the producer. Generator task owns history and accumulated XYZ.
 struct Event { int64_t t; uint32_t cid; uint32_t xyz[3]; };
-struct Status { uint32_t cid, turns, groups, buffered, lastHits, error; uint64_t checked,hits; };
+struct Status { uint32_t cid, turns, groups, buffered, lastHits, error; uint64_t checked,hits; PrimeProfile<18> profile; };
 static constexpr unsigned HISTORY=16384, CAP=200000;
 static Event *history;
 static uint32_t (*batch)[3];
@@ -82,7 +84,9 @@ static void window(const GenConfig &c, int64_t next, PrimeStats &stats, const vo
   local.lastHits=0;
   for(unsigned i=0;i<local.buffered && !cancel;++i) {
     for(auto v:batch[i]) {
-      if(prime_small(v,stats)) ++local.lastHits;
+      const bool hit=prime_small(v,stats);
+      local.profile.observe(v,hit,diagnostic,c.nbh);
+      if(hit) ++local.lastHits;
       ++local.checked;
     }
     if((i&2047)==2047) vTaskDelay(1);
@@ -120,8 +124,10 @@ void telemetry(Out &out,const GenConfig &c) {
   Status s=published;
   portEXIT_CRITICAL(&mux);
   add(out,",\"turns\":{\"cid\":%u,\"rb\":%u,\"rr\":%u,\"wa\":%u,\"wo\":%d,\"ohz\":%u,"
-          "\"done\":%u,\"groups\":%u,\"pendingXYZ\":%u,\"checked\":%llu,\"hits\":%llu,\"lastHits\":%u,\"error\":%u}",
+          "\"done\":%u,\"groups\":%u,\"pendingXYZ\":%u,\"checked\":%llu,\"hits\":%llu,\"lastHits\":%u,\"error\":%u",
           s.cid,c.rb,c.rr,c.wa,c.wo,c.ohz,s.turns,s.groups,s.buffered*3,s.checked,s.hits,s.lastHits,s.error);
+  s.profile.emit(out);
+  add(out,"}");
 }
 }
 #endif

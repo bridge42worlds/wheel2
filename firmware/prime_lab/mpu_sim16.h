@@ -1,4 +1,6 @@
 #pragma once
+#include "prime_profile.h"
+static PrimeStats simDiagnostic;
 #ifdef MPU_TIGHT24
 // Do not yield in the 2.25 to 11.26 ms inter-window gap.
 static constexpr int SPIN_US=14000, READ_GUARD_US=1450;
@@ -22,7 +24,12 @@ static SimWindow work[4];
 static constexpr uint32_t turnUs=810811;
 #ifdef MPU_SIM24
 // Four adjacent sensors on the same controller. Width = full arc.
+#ifdef MPU_OVERLAP24
+static constexpr unsigned arc[]={14,15,16,17,18,18};
+static constexpr uint32_t periodUs(unsigned page){return page==5?827264:turnUs;}
+#else
 static constexpr unsigned arc[]={10,14,12};
+#endif
 static uint32_t widthUs;
 static constexpr unsigned positions=24;
 #else
@@ -115,7 +122,7 @@ static void takeSlot(BenchSensor& x,SimWindow& w,uint32_t due,bool direct) {
   w.width=untilSlot(end)-w.start;
   if(!direct && !x.writeReg(0x23,0)) ++w.err;
 }
-static void finishWindow(SimSummary& r,SimWindow& w) {
+static void finishWindow(SimSummary& r,SimWindow& w,PrimeProfile<16>& profile) {
   r.windows++; r.ovf+=w.ovf; r.fail+=w.err; r.reads+=w.reads;
   uint32_t delta=abs(int32_t(w.width)-int32_t(widthUs));
   if(delta>r.worstWidth) r.worstWidth=delta;
@@ -133,13 +140,54 @@ static void finishWindow(SimSummary& r,SimWindow& w) {
     if(!j || memcmp(w.words[j],w.words[j-1],6)) ++r.changes;
     for(uint16_t raw:w.words[j]) {
       r.bits|=raw; r.odd+=raw&1;
-      if(prime_small(raw,checks)) r.prime++;
+      const bool hit=prime_small(raw,checks);
+      profile.observe(raw,hit,simDiagnostic);
+      if(hit) r.prime++;
     }
   }
   r.calc+=micros()-start;
 }
 struct SimPlan {uint8_t mode; bool direct; uint8_t turns;};
-#ifdef MPU_TIGHT24
+#ifdef MPU_OVERLAP24
+#include "adjacent_gates.h"
+static GateAudit gates[sizeof(arc)/sizeof(arc[0])];
+#ifdef MPU_PARALLEL24
+#include "independent_pair.h"
+struct BusJob { BenchSensor *m; uint32_t due,period,angle; };
+static QueueHandle_t busJobs, busDone;
+static void secondBus(void*) {
+  BusJob job{};
+  for(;;){
+    if(xQueueReceive(busJobs,&job,portMAX_DELAY)!=pdTRUE) continue;
+    independentPair(job.m,work,1,job.due,job.period,job.angle);
+    xQueueSend(busDone,&job.due,portMAX_DELAY);
+  }
+}
+static bool parallelInit(){
+  busJobs=xQueueCreate(1,sizeof(BusJob));
+  busDone=xQueueCreate(1,sizeof(uint32_t));
+  return busJobs && busDone && xTaskCreatePinnedToCore(secondBus,"p3busB",4096,nullptr,3,nullptr,0)==pdPASS;
+}
+static void parallelGates(BenchSensor* m,uint32_t due,uint32_t period,unsigned angle,GateAudit& audit){
+  BusJob job{m,due,period,angle};
+  xQueueSend(busJobs,&job,portMAX_DELAY);
+  independentPair(m,work,0,due,period,angle);
+  uint32_t done;
+  xQueueReceive(busDone,&done,portMAX_DELAY);
+  const int order[]={0,2,1,3};
+  for(int k=1;k<4;k++){
+    auto& prev=work[order[k-1]];
+    int32_t overlap=int32_t(prev.start+prev.width-work[order[k]].start);
+    if(overlap<audit.minOverlap)audit.minOverlap=overlap;
+    if(overlap>audit.maxOverlap)audit.maxOverlap=overlap;
+    if(angle>=15 && overlap<0)++audit.extraGap;
+  }
+}
+#endif
+// Match net11: raw bypass at +/-16 g. On #24 +/-2 g yields multiples of 8.
+static constexpr SimPlan plans[]={{8,false,240},{8,false,240},{8,false,240},{8,false,240},{8,false,240},{8,false,240}};
+static_assert(sizeof(plans)/sizeof(plans[0])==sizeof(arc)/sizeof(arc[0]),"one plan per angle");
+#elif defined(MPU_TIGHT24)
 static constexpr SimPlan plans[]={{8,false,240},{8,false,240},{8,false,240}};
 #elif defined(MPU_SIM24)
 static constexpr SimPlan plans[]={{8,false,40},{8,false,40},{8,false,120}};
@@ -151,6 +199,7 @@ static constexpr SimPlan plans[]={{8,true,160}};
 static constexpr SimPlan plans[]={{8,false,6},{9,false,40},{10,false,40},{8,true,80}};
 #endif
 static constexpr int NPLAN=sizeof(plans)/sizeof(plans[0]);
+static PrimeProfile<16> profiles[NPLAN];
 static SimSummary summaries[NPLAN][4];
 static int simDone,simCurrent,simTurn;
 static bool simTel(Out& o) {
@@ -167,6 +216,12 @@ static bool simTel(Out& o) {
       r.late,r.missed,r.batchCount,r.maxCompute,r.maxReady);
   }
   add(o,"]");
+  if(n) profiles[j].emit(o);
+#ifdef MPU_OVERLAP24
+  add(o,",\"periodUs\":%u",periodUs(j));
+  if(n) add(o,",\"gateUs\":[%d,%d,%u,%u]",int(gates[j].minOverlap),int(gates[j].maxOverlap),
+             gates[j].extraGap,gates[j].offCount);
+#endif
 #ifdef MPU_SIM24
   add(o,",\"positions\":24,\"arc\":%u",arc[j]);
 #endif
@@ -182,11 +237,19 @@ static void simulate16(BenchSensor* m) {
 #ifdef MPU_BURST
   if(Wire.setBufferSize(512)<512 || Wire1.setBufferSize(512)<512) {simCurrent=-3; return;}
 #endif
+#ifdef MPU_PARALLEL24
+  if(!parallelInit()){simCurrent=-4;return;}
+#endif
   for(int j=0;j<NPLAN;j++) {
 #ifdef MPU_BURST
+#ifdef MPU_OVERLAP24
+    const uint32_t cycleUs=periodUs(j);
+#else
+    const uint32_t cycleUs=turnUs;
+#endif
     burstPlan=j;
 #ifdef MPU_SIM24
-    widthUs=(turnUs*arc[j]+180)/360;
+    widthUs=(cycleUs*arc[j]+180)/360;
 #endif
 #endif
     simCurrent=j+1;
@@ -202,14 +265,24 @@ static void simulate16(BenchSensor* m) {
     for(int t=0;t<plan.turns;t++) {
       if(s_on) {simCurrent=-2;return;}
       simTurn=t+1;
+#ifdef MPU_OVERLAP24
+      uint32_t due=start+t*cycleUs;
+#else
       uint32_t due=start+t*turnUs;
+#endif
       memset(work,0,sizeof work);
       for(int i=0;i<4;i++) {
         uint8_t s;
         if(!m[i].writeReg(0x23,0) || !m[i].writeReg(0x6a,4) || !m[i].readReg(0x3a,&s,1)
           || !m[i].writeReg(0x6a,0x40)) ++work[i].err;
       }
+#ifdef MPU_PARALLEL24
+      parallelGates(m,due,cycleUs,arc[j],gates[j]);
+#elif defined(MPU_OVERLAP24)
+      adjacentGates(m,work,due,arc[j],cycleUs,gates[j]);
+#else
       for(int i=0;i<4;i++) takeSlot(m[i],work[i],due+(turnUs*i+positions/2)/positions,plan.direct);
+#endif
       if(!plan.direct) for(int i=0;i<4;i++) {
         work[i].last=0;
         if(!work[i].ovf && drainChunk(m[i],work[i],true) && !m[i].drained()) ++work[i].err;
@@ -221,11 +294,15 @@ static void simulate16(BenchSensor* m) {
         unsigned changes=0;
         for(unsigned k=1;k<w.n;k++) if(memcmp(w.words[k-1],w.words[k],6)) ++changes;
         const int expected=(widthUs+62)/125;
+#ifdef MPU_OVERLAP24
+        // Free-running FIFO phase allows either floor or ceil of width / 125 us.
+        if(w.n<w.width/125 || w.n>(w.width+124)/125) { ++gates[j].offCount; ++w.err; }
+#endif
         if(abs(int(w.n)-expected)>9 || abs(int(changes)-expected/2)>8) ++w.err;
       }
 #endif
       uint32_t calc=micros();
-      for(int i=0;i<4;i++) finishWindow(summaries[j][i],work[i]);
+      for(int i=0;i<4;i++) finishWindow(summaries[j][i],work[i],profiles[j]);
       uint32_t compute=micros()-calc, ready=micros()-due;
       auto& stats=summaries[j][0];
       bool good=true;

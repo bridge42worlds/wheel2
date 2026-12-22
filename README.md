@@ -6,11 +6,13 @@
 
 ## Project status · December 2026
 
+**22 December.** [Agent 24 bench plan and simulations](docs/mpu24_results.md) · [Wiring order](docs/phase3_mount.md). The new parallel firmware has been built for offline testing. Hardware verification of overlapping windows is pending.
+
 The two December 19 runs yielded 464 usable intervals out of 468 cycles. The central accelerometer reading differed by −5.13 parts per million of g between fresh prime computation and replay (p = 0.620). No statistically significant decrease was detected. An accelerometer on a support alone cannot establish a change in gravity.
 
 [Protocol and results in Russian](docs/protocol19e.md) · [Turn settings and bench tests](docs/en/phase3_cycles.md) · [Mounting plan in Russian](docs/phase3_mount.md)
 
-Tests with simulated sensors passed. Actual loss-free throughput with two and four MPU-6050 boards remains unmeasured. Synchronized computation with two independent six-agent tables is a Phase 3 goal.
+The previous four-module bench run accepted 956 of 960 windows at 12°. Synchronized computation with two independent six-agent tables is a Phase 3 goal.
 
 
 **An experimental rig that looks for information anomalies in the generation of prime numbers.**
@@ -86,13 +88,15 @@ Licence: MIT ([LICENSE](LICENSE)).
 
 ## Состояние проекта · декабрь 2026
 
+**22 декабря.** [Итоги дня и план проверки №24](docs/phase3_cycles.md) · [Сравнение расписаний FIFO](docs/mpu24_results.md) · [Монтаж A–B–A–B](docs/phase3_mount.md). Собраны turns3-v3 и mpu24-net14. Модель двух независимых шин прошла испытания. Прошивки на платы не загружали.
+
 **21 декабря 2026.** На №24 по Wi-Fi проверены четыре модуля с WHO_AM_I 0x70 на двух шинах. [Стенд, измерения и ограничения](docs/mpu24_results.md) · [Геометрия третьей фазы](docs/phase3_mount.md). Считаем все исходные слова XYZ и повторные вхождения простых. Вращение, радиозалп и питание полного колеса в этот тест не входили.
 
 В двух контрольных сериях 19 декабря из 468 циклов для основного сравнения пригодны 464 интервала. Средняя разность показаний центрального акселерометра между вычислением простых и передачей подготовленных чисел составила −5,13 миллионных долей g (p = 0,620). Статистически значимого снижения не обнаружено. Датчик измеряет ускорение опоры, сам по себе он не подтверждает изменение гравитации.
 
 [Протокол и результаты](docs/protocol19e.md) · [Сбор по оборотам и проверка №24](docs/phase3_cycles.md) · [План монтажа](docs/phase3_mount.md)
 
-Сейчас проверяем пропускную способность одного агента с двумя и четырьмя MPU-6050. Проверка программной модели прошла. Реальная скорость без потерь ещё не измерена. Синхронная работа двух групп по шесть агентов с отдельными таблицами остаётся целью третьей фазы.
+На стенде с четырьмя модулями при ширине 12° прошли 956 из 960 окон. Сбор без потерь и работа двух независимых таблиц на вращающейся установке остаются целями третьей фазы.
 
 
 Экспериментальная установка: платы Seeed XIAO ESP32-S3 («агенты») на двух вращающихся колёсах,

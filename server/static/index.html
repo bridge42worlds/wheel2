@@ -277,7 +277,8 @@ dialog#helpDlg .kv2 { display:grid; grid-template-columns:auto 1fr; gap:4px 10px
           <fieldset style="border:1px solid #77889966;border-radius:8px;padding:12px;margin:8px 0">
             <legend id="turns3">Фаза 3 · Сбор по оборотам</legend>
             <div id="turnVersion" class="small"></div>
-            <label><input type="checkbox" id="byTurns" disabled> Сырые XYZ по оборотам · turns3-v1/v2</label>
+            <label><input type="checkbox" id="nbh" checked> Проверять также n−1 и n+1 у чётных XYZ · без хеша, turns3-v3</label>
+            <label><input type="checkbox" id="byTurns" disabled> Сырые XYZ по оборотам · turns3-v1/v2/v3</label>
             <div class="small mut">Один ICM-42688 на агенте. Локальная проверка без залпа. Центр задаётся сдвигом выше.</div>
             <div style="display:flex;gap:12px;flex-wrap:wrap;margin:8px 0">
               <label>Оборотов за опыт <input id="rr" type="number" min="1" max="1000000" step="1" value="100" style="width:90px"></label>
@@ -304,7 +305,7 @@ dialog#helpDlg .kv2 { display:grid; grid-template-columns:auto 1fr; gap:4px 10px
           <label>Скорость отдельного такта излучения
             <select id="emitRate" disabled><option value="0">Как у обмена</option><option value="1">1 Мбит/с</option><option value="6">6 Мбит/с</option><option value="24">24 Мбит/с</option></select>
           </label>
-          <div class="small">Только turns3-v2, залп с отдельным тактом вне роутера. <a href="/radio">Карта связи</a></div>
+          <div class="small">Только turns3-v2/v3, залп с отдельным тактом вне роутера. <a href="/prime-profile">Доля простых</a> · <a href="/radio">Карта связи</a></div>
           <div id="p3Status" class="small"></div>
         </fieldset>
         <div class="mut small">Свои значения у каждого агента — в блоке «Свои параметры агентов» ниже плиток.</div>
@@ -926,7 +927,7 @@ function formCfg() {
            ...($("byTurns").checked ? {rb:+$("rb").value || -1,
              rr:+$("rr").value, wa:$("wa").validity.valid ? Math.round(10*+$("wa").value) : -1,
              ohz:+$("ohz").value} : {rb:0}),
-           p3: $("p3").checked ? 1 : 0, win: +$("win").value || 30, wo: +$("wo").value || 0, fm: $("fm").checked ? 1 : 0,
+           nbh: +$("nbh").checked, p3: $("p3").checked ? 1 : 0, win: +$("win").value || 30, wo: +$("wo").value || 0, fm: $("fm").checked ? 1 : 0,
            vl: $("vl").checked ? 1 : 0, vn: +$("vn").value || 5, vj: +$("vj").value || 0, vr: +$("vr").value || 1,
            vs: +$("vs").value || 80, vc: +$("vc").value, gw: $("gw").checked ? 1 : 0, gt: +$("gt").value || 20,
            er: $("ve").checked && $("vl").checked ? +$("emitRate").value : 0,
@@ -971,6 +972,7 @@ function setForm(c) {
   $("tl").value = c.tl ?? 0; $("tq").value = c.tq ?? 0; $("rmm").value = c.rmm ?? 450; $("afs").value = c.afs ?? 2;
   $("pl").checked = !!c.pl; $("dc").checked = !!c.dc;
   $("gv").value = c.gv ?? 0; $("rk").value = c.rk ?? 1; $("pw").value = c.pw ?? 0; $("raw").value = c.raw ?? 0;
+  $("nbh").checked=c.nbh!==0;
   $("byTurns").checked=!!c.rb; $("rb").value=c.rb||1; $("rr").value=c.rr??100;
   $("wa").value=(c.wa??216)/10; $("ohz").value=c.ohz??1000;
   $("p3").checked = !!c.p3; $("win").value = c.win ?? 30; $("wo").value = c.wo ?? 0; turnPreview(); $("fm").checked = !!c.fm;
