@@ -1,7 +1,10 @@
 #pragma once
 #include "prime_profile.h"
 static PrimeStats simDiagnostic;
-#ifdef MPU_TIGHT24
+#ifdef MPU_TUNE18
+// Let protocol tasks run between gates. Reserve only the last five ticks.
+static constexpr int SPIN_US=5000, READ_GUARD_US=1450;
+#elif defined(MPU_TIGHT24)
 // Do not yield in the 2.25 to 11.26 ms inter-window gap.
 static constexpr int SPIN_US=14000, READ_GUARD_US=1450;
 #elif defined(MPU_GUARD)
@@ -25,8 +28,16 @@ static constexpr uint32_t turnUs=810811;
 #ifdef MPU_SIM24
 // Four adjacent sensors on the same controller. Width = full arc.
 #ifdef MPU_OVERLAP24
+#ifdef MPU_TUNE18
+static constexpr unsigned arc[]={18,18};
+static constexpr uint32_t periodUs(unsigned page){return page?827264:turnUs;}
+
+uint32_t quietUntil18;
+static uint32_t live18[14];
+#else
 static constexpr unsigned arc[]={14,15,16,17,18,18};
 static constexpr uint32_t periodUs(unsigned page){return page==5?827264:turnUs;}
+#endif
 #else
 static constexpr unsigned arc[]={10,14,12};
 #endif
@@ -166,12 +177,25 @@ static void secondBus(void*) {
 static bool parallelInit(){
   busJobs=xQueueCreate(1,sizeof(BusJob));
   busDone=xQueueCreate(1,sizeof(uint32_t));
-  return busJobs && busDone && xTaskCreatePinnedToCore(secondBus,"p3busB",4096,nullptr,3,nullptr,0)==pdPASS;
+  return busJobs && busDone && xTaskCreatePinnedToCore(secondBus,"p3busB",4096,nullptr,
+#ifdef MPU_TUNE18
+  24,
+#else
+  3,
+#endif
+  nullptr,0)==pdPASS;
 }
 static void parallelGates(BenchSensor* m,uint32_t due,uint32_t period,unsigned angle,GateAudit& audit){
   BusJob job{m,due,period,angle};
+#ifdef MPU_TUNE18
+  const auto prevPriority=uxTaskPriorityGet(nullptr);
+  vTaskPrioritySet(nullptr,24);
+#endif
   xQueueSend(busJobs,&job,portMAX_DELAY);
   independentPair(m,work,0,due,period,angle);
+#ifdef MPU_TUNE18
+  vTaskPrioritySet(nullptr,prevPriority);
+#endif
   uint32_t done;
   xQueueReceive(busDone,&done,portMAX_DELAY);
   const int order[]={0,2,1,3};
@@ -185,7 +209,11 @@ static void parallelGates(BenchSensor* m,uint32_t due,uint32_t period,unsigned a
 }
 #endif
 // Match net11: raw bypass at +/-16 g. On #24 +/-2 g yields multiples of 8.
-static constexpr SimPlan plans[]={{8,false,240},{8,false,240},{8,false,240},{8,false,240},{8,false,240},{8,false,240}};
+#ifdef MPU_TUNE18
+static constexpr SimPlan plans[]={{8,false,240},{8,false,240}};
+#else
+static constexpr SimPlan plans[]={{8,false,240},{8,false,240},{8,false,240},{8,false,240},{8,false,240}};
+#endif
 static_assert(sizeof(plans)/sizeof(plans[0])==sizeof(arc)/sizeof(arc[0]),"one plan per angle");
 #elif defined(MPU_TIGHT24)
 static constexpr SimPlan plans[]={{8,false,240},{8,false,240},{8,false,240}};
@@ -216,6 +244,13 @@ static bool simTel(Out& o) {
       r.late,r.missed,r.batchCount,r.maxCompute,r.maxReady);
   }
   add(o,"]");
+#ifdef MPU_TUNE18
+  if(!n || simCurrent){
+    add(o,",\"trace18\":[");
+    for(int k=0;k<14;k++)add(o,"%s%u",k?",":"",__atomic_load_n(live18+k,__ATOMIC_RELAXED));
+    add(o,"]");
+  }
+#endif
   if(n) profiles[j].emit(o);
 #ifdef MPU_OVERLAP24
   add(o,",\"periodUs\":%u",periodUs(j));
@@ -270,6 +305,10 @@ static void simulate16(BenchSensor* m) {
 #else
       uint32_t due=start+t*turnUs;
 #endif
+#ifdef MPU_TUNE18
+      untilSlot(due-22000);
+      __atomic_store_n(&quietUntil18,due+148000,__ATOMIC_RELEASE);
+#endif
       memset(work,0,sizeof work);
       for(int i=0;i<4;i++) {
         uint8_t s;
@@ -308,6 +347,19 @@ static void simulate16(BenchSensor* m) {
       bool good=true;
       for(int i=0;i<4;i++) if(work[i].err || work[i].ovf || !work[i].n || work[i].late>500 || abs(int32_t(work[i].width)-int32_t(widthUs))>500) good=false;
       if(good) ++stats.batchCount;
+#ifdef MPU_TUNE18
+      static unsigned bad[5];
+      if(!t) memset(bad,0,sizeof bad);
+      for(unsigned k=0;k<4;k++){
+        auto& x=work[k];
+        if(x.err || x.ovf || x.late>500 || abs(int32_t(x.width)-int32_t(widthUs))>500){
+          bad[0]=k;bad[1]=x.late;bad[2]=x.width;bad[3]=x.n;bad[4]=x.gap;
+        }
+      }
+      auto& z=work[(t/4)%4];
+      uint32_t trace[]={stats.batchCount,gates[j].offCount,unsigned((t/4)%4),z.width,z.n,z.peak,z.gap,z.err,z.ovf,bad[0],bad[1],bad[2],bad[3],bad[4]};
+      for(int k=0;k<14;k++)__atomic_store_n(live18+k,trace[k],__ATOMIC_RELAXED);
+#endif
       if(compute>stats.maxCompute) stats.maxCompute=compute;
       if(ready>stats.maxReady) stats.maxReady=ready;
     }

@@ -1,6 +1,9 @@
 #include "esp_heap_caps.h"
 #include "p3_windows.h"
 #include <Wire.h>
+#ifdef MPU_TUNE18
+#include "hal/i2c_ll.h"
+#endif
 #include <icm20948.h>
 #include <mpu6050.h>
 #include "battery.h"
@@ -8,7 +11,7 @@
 #include "esp_timer.h"
 #include "esp_random.h"
 #include "psram.h"
-#ifdef MPU_BOOT_TEST
+#if defined(MPU_BOOT_TEST) || defined(BMI25_TEST)
 #include "primes.h"
 #endif
 
@@ -635,7 +638,32 @@ static void check_mpu_bus(TwoWire& bus, int n, int sda, int scl) {
   }
 }
 #endif
+#ifdef BMI25_TEST
+#ifdef BMI25_FOUR
+#include "bmi25_four.h"
+#else
+#include "bmi25.h"
+#endif
+#endif
 void begin(bool bus1_taken) {
+#ifdef BMI160_PROBE
+  // Single dedicated diagnostic bus. No emulation or legacy IMU probes.
+#ifdef BMI25_TEST
+#ifdef BMI25_FOUR
+  Wire.begin(SDA1_PIN,SCL1_PIN,400000);
+  Wire1.begin(SDA2_PIN,SCL2_PIN,400000);
+  Wire1.setTimeOut(20);
+#else
+  Wire.begin(SDA2_PIN,SCL2_PIN,400000);
+#endif
+  xTaskCreatePinnedToCore(bmi25::run,"bmi25",6144,nullptr,3,nullptr,1);
+#else
+  Wire.begin(SDA2_PIN,SCL2_PIN,100000);
+#endif
+  Wire.setTimeOut(20);
+  s_present=1;
+  return;
+#endif
   if (!bus1_taken) {                  // на D4/D5 уже работает датчик обода прежнего типа — шину не трогаем
     Wire.begin(SDA1_PIN, SCL1_PIN, 400000);
     Wire.setClock(400000);            // поиск датчиков обода мог оставить шину на 100 кГц
@@ -1062,7 +1090,45 @@ void totals(uint32_t& wins, uint32_t& drop, uint32_t& err) {
   }
 }
 
+#ifdef BMI160_PROBE
+static bool bmiRead(uint8_t addr,uint8_t reg,uint8_t* data,size_t len){
+  Wire.beginTransmission(addr);
+  Wire.write(reg);
+  if(Wire.endTransmission(false)!=0 || Wire.requestFrom(addr,len)!=len)return false;
+  while(len--) *data++=Wire.read();
+  return true;
+}
+static void bmiProbe(Out& o){
+  uint8_t id,pmu,xyz[6];
+  add(o,",\"s\":[],\"bmi160\":[");
+  for(int a=0x68;a<=0x69;a++){
+    if(a!=0x68)add(o,",");
+    if(!bmiRead(a,0,&id,1)){add(o,"[%d,-1]",a);continue;}
+    add(o,"[%d,%u",a,id);
+    if(id==0xd1 && bmiRead(a,3,&pmu,1)){
+      add(o,",%u",pmu);
+      if((pmu&0x30)!=0x10){
+        Wire.beginTransmission(a);
+        Wire.write(0x7e); Wire.write(0x11);
+        Wire.endTransmission();
+      }else if(bmiRead(a,0x12,xyz,6)){
+        for(int k=0;k<6;k+=2)add(o,",%d",int(int16_t(xyz[k]|(xyz[k+1]<<8))));
+      }
+    }
+    add(o,"]");
+  }
+  add(o,"]");
+}
+#endif
 void add_tel(Out& o) {
+#ifdef BMI160_PROBE
+#ifdef BMI25_TEST
+  bmi25::tel(o);
+#else
+  bmiProbe(o);
+#endif
+  return;
+#endif
 #ifdef MPU_BOOT_TEST
   if (long_tel(o)) return;
 #endif

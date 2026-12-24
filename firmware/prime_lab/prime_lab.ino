@@ -53,6 +53,20 @@
 #define FW_SKETCH  "prime_lab"
 #endif
 
+#ifdef BMI160_PROBE
+#undef FW_VERSION
+#ifdef BMI25_TEST
+#ifdef BMI25_FOUR
+#define FW_VERSION "bmi25-four1"
+#elif defined(BMI25_CADENCE)
+#define FW_VERSION "bmi25-test2"
+#else
+#define FW_VERSION "bmi25-test1"
+#endif
+#else
+#define FW_VERSION "bmi25-probe1"
+#endif
+#endif
 #ifdef WHEEL_BATCH_HZ
 #undef FW_VERSION
 #define WHEEL_STR_1(x) #x
@@ -71,7 +85,9 @@
 #endif
 #ifdef MPU_BOOT_TEST
 #undef FW_VERSION
-#if defined(MPU_PARALLEL24)
+#if defined(MPU_TUNE18)
+#define FW_VERSION "mpu24-net19"
+#elif defined(MPU_PARALLEL24)
 #define FW_VERSION "mpu24-net14"
 #elif defined(MPU_OVERLAP24)
 #define FW_VERSION "mpu24-net12"
@@ -1569,6 +1585,9 @@ static void handle_cmd(char* line, IPAddress from, WiFiUDP& udp) {
   send_ack(udp, cid, ok, err);
 }
 
+#if defined(MPU_TUNE18) || defined(BMI25_CADENCE) || defined(BMI25_FOUR)
+namespace p3 { extern uint32_t quietUntil18; }
+#endif
 static void comms_task(void*) {
   WiFiUDP udp, beacon, cmd;
   beacon.begin(BEACON_PORT);
@@ -1589,6 +1608,11 @@ static void comms_task(void*) {
 #ifdef DBG_HANG
     ++dbg_n;
     if (millis() - dbg_t > 2000) { dbg_t = millis(); Serial.printf("DBG comms alive n=%lu srv=%u heap=%u\n", (unsigned long)dbg_n, g_srv_port, ESP.getFreeHeap()); }
+#endif
+#if defined(MPU_TUNE18) || defined(BMI25_CADENCE) || defined(BMI25_FOUR)
+    // Bench only. Keep application telemetry outside the four adjacent gates.
+    uint32_t remaining=__atomic_load_n(&p3::quietUntil18,__ATOMIC_ACQUIRE)-micros();
+    if(remaining>0 && remaining<200000){vTaskDelay(1);continue;}
 #endif
     int n = beacon.parsePacket();
     if (n > 0) {
@@ -2037,9 +2061,13 @@ void setup() {
   }
   entropy_init();
   group::begin();          // ESP-NOW и задача протокола группы (ядро 0)
+#ifdef BMI160_PROBE
+  p3::begin(false);
+#else
   rim::begin();            // датчики на ободе, если подключены (I2C: D4, D5)
   bat::begin(false);       // аккумуляторы шины (INA219) на той же I2C, если подключён
   p3::begin(rim::present() & rim::HAS_IMU);   // фаза 3: датчики ICM-20948 или MPU-6050 (GY-521) на D4/D5 и D8/D9, окна невесомости
+#endif
   apply_config(def);
   g_candq = xQueueCreate(16, sizeof(Cand));
   xTaskCreatePinnedToCore(prod_task, "prod", 6144, nullptr, 1, nullptr, 0);   // два ядра: производитель, ниже связи
