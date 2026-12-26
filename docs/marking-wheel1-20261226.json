@@ -1,0 +1,87 @@
+{
+  "direction": "from supply",
+  "SA0": {
+    "-": "0x68",
+    "+": "0x69"
+  },
+  "cells": [
+    {
+      "position_from_supply": 1,
+      "expected_agent": 22,
+      "confirmed_agent": 22,
+      "bus_A": "D4/D1",
+      "bus_B": "D8/D9",
+      "physical_channels": [
+        "A69",
+        "B69",
+        "A68",
+        "B68"
+      ]
+    },
+    {
+      "position_from_supply": 2,
+      "expected_agent": 25,
+      "confirmed_agent": 25,
+      "bus_A": "D4/D5",
+      "bus_B": "D8/D9",
+      "physical_channels": [
+        "B69",
+        "A69",
+        "B68",
+        "A68"
+      ]
+    },
+    {
+      "position_from_supply": 3,
+      "expected_agent": 23,
+      "confirmed_agent": 23,
+      "bus_A": "D4/D1",
+      "bus_B": "D8/D9",
+      "physical_channels": [
+        "A69",
+        "B69",
+        "A68",
+        "B68"
+      ]
+    },
+    {
+      "position_from_supply": 4,
+      "expected_agent": 26,
+      "confirmed_agent": 26,
+      "bus_A": "D4/D5",
+      "bus_B": "D8/D9",
+      "physical_channels": [
+        "A69",
+        "B69",
+        "A68",
+        "B68"
+      ]
+    },
+    {
+      "position_from_supply": 5,
+      "expected_agent": 27,
+      "confirmed_agent": 27,
+      "bus_A": "D4/D5",
+      "bus_B": "D8/D9",
+      "physical_channels": [
+        "A69",
+        "B69",
+        "A68",
+        "B68"
+      ]
+    },
+    {
+      "position_from_supply": 6,
+      "expected_agent": 28,
+      "confirmed_agent": 28,
+      "bus_A": "D4/D5",
+      "bus_B": "D8/D9",
+      "physical_channels": [
+        "A69",
+        "B69",
+        "A68",
+        "B68"
+      ]
+    }
+  ]
+}

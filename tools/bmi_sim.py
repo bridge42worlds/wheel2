@@ -38,7 +38,7 @@ def check_targets():
     for i in IDS:
         a = agents.get(i, {})
         if not (a.get('status')=='online' and a['age']<4 and a['mac']==macs[i]
-                and a['fw'] in ('bmi-sim8','bmi-sim9') and not a['ota'][1] and not a['values']['run'] and a['values']['role']==0
+                and a['fw'] in ('bmi-sim8','bmi-sim9','bmi-sim10') and not a['ota'][1] and not a['values']['run'] and a['values']['role']==0
                 and 'bw' in a['p3']):
             raise RuntimeError(f'Agent {i} is not ready')
     if len({a['fw'] for a in agents.values()})!=1:
@@ -90,8 +90,8 @@ def run(n,schedule):
     agents=check_targets()
     if not 1<=n<=3000 or schedule not in range(32):
         raise ValueError("invalid simulation parameters")
-    if schedule>=30 and agents[IDS[0]]['fw']!='bmi-sim9':
-        raise RuntimeError("schedule requires bmi-sim9")
+    if schedule>=30 and agents[IDS[0]]['fw']=='bmi-sim8':
+        raise RuntimeError("schedule requires bmi-sim9 or later")
     rev=int(time.time())
     out=ROOT/'data'/'bmi-sim'/str(rev)
     out.mkdir(parents=True)

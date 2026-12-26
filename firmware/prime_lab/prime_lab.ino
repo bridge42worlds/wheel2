@@ -29,6 +29,7 @@
 #include <errno.h>
 #include "esp_timer.h"
 #include <agent_common.h>
+#include "number_light.h"
 #include "config.h"
 #include "static_role.h"
 #include "motor.h"
@@ -65,7 +66,7 @@
 #ifdef BMI_WINDOWS
 #ifdef BMI_RADIO
 #ifdef BMI_SIM
-#define FW_VERSION "bmi-sim9"
+#define FW_VERSION "bmi-sim10"
 #else
 #define FW_VERSION "bmi-air2"
 #endif
@@ -156,6 +157,9 @@ static GenConfig         g_new;      // новые настройки от яд�
 static volatile bool     g_pending = false;
 static portMUX_TYPE      g_mux = portMUX_INITIALIZER_UNLOCKED;
 static volatile bool     g_sig_done = false;
+#ifdef BMI_SIM
+static uint32_t g_number_epoch=0;  // zero stops the marking cycle
+#endif
 static volatile int      g_selftest = -1;   // -1 не было, 0 ошибка, 1 норма
 static volatile uint32_t g_udp_fail = 0;    // пакетов телеметрии, которые стек не отправил
 static volatile int      g_udp_err = 0;     // errno последней неудачной отправки (12 ENOMEM — нет буферов передачи)
@@ -833,7 +837,39 @@ static void gen_task(void*) {
 
 // ---------- заставка: отдельная задача, чтобы не задерживать связь ----------
 static void sig_task(void*) {
+#if defined(BMI_WINDOWS) || defined(BMI_CAL)
+  const unsigned id=agent::device_id();
+#ifdef BMI_SIM
+  bool owned=false;
+  for(;;){
+    uint32_t start=__atomic_load_n(&g_number_epoch,__ATOMIC_ACQUIRE);
+    int32_t elapsed=int32_t(millis()-start);
+    if(start && elapsed>=int32_t(number_light::hour)){
+      __atomic_compare_exchange_n(&g_number_epoch,&start,0,false,__ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE);
+      continue;
+    }
+    if(start && !g_ident_until){
+      g_sig_done=false;
+      owned=true;
+      agent::led_quiet(elapsed>=0 && number_light::on(id,uint32_t(elapsed)));
+    }else{
+      if(owned && !g_ident_until)agent::led_quiet(false);
+      owned=false;
+      g_sig_done=true;
+    }
+    delay(10);
+  }
+#else
+  const uint32_t start=millis();
+  while(millis()-start<number_light::cycle && !g_ident_until){
+    agent::led_quiet(number_light::on(id,millis()-start));
+    delay(10);
+  }
+  agent::led_quiet(false);
+#endif
+#else
   agent::boot_signature();
+#endif
   g_sig_done = true;
   vTaskDelete(nullptr);
 }
@@ -1516,7 +1552,23 @@ static void handle_cmd(char* line, IPAddress from, WiFiUDP& udp) {
     send_ack(udp, s_cur.cid, false, "info: что?");
     return;
   }
+#ifdef BMI_SIM
+  if(strncmp(line,"NUMBER ",7)==0){
+    unsigned id,enable;char extra;
+    if(sscanf(line+7,"%u %u %c",&id,&enable,&extra)!=2 ||
+       id!=unsigned(agent::device_id()) || enable>1)return;
+    g_ident_until=0;
+    agent::led_quiet(false);
+    uint32_t epoch=millis()+2000;
+    __atomic_store_n(&g_number_epoch,enable?(epoch?epoch:1u):0u,__ATOMIC_RELEASE);
+    send_ack(udp,s_cur.cid,true,enable?"number":"number off");
+    return;
+  }
+#endif
   if (strncmp(line, "IDENT", 5) == 0) {              // найти плату: IDENT s=секунд — светодиод мигает, видно, какая это (0 — перестать)
+#ifdef BMI_SIM
+    __atomic_store_n(&g_number_epoch,0u,__ATOMIC_RELEASE);
+#endif
     const char* sp = strstr(line, "s=");
     unsigned long secs = sp ? strtoul(sp + 2, nullptr, 10) : 20;
     if (secs > 120) secs = 120;
@@ -2042,6 +2094,9 @@ void setup() {
   g_rbt_why = RBT_NONE;                              // следующий перезапуск (прошивка по Wi-Fi) — не наш
   Serial.printf("BOOT reset=%d watchdog=%lu (#%lu)\n", g_boot_rst, (unsigned long)g_boot_why, (unsigned long)g_rbt_n);
 
+#ifdef BMI_SIM
+  __atomic_store_n(&g_number_epoch,millis(),__ATOMIC_RELEASE);
+#endif
   xTaskCreatePinnedToCore(sig_task, "sig", 4096, nullptr, 1, nullptr, 0);
 
   WiFi.onEvent([](WiFiEvent_t, WiFiEventInfo_t info) {
