@@ -285,25 +285,37 @@ def load_windows(directory, name, revision):
         raise ValueError("Не удалось загрузить профиль") from exc
 
 
-def dispatch(directory, name, registry, send, *, stop=False):
+RADIO_VERSIONS = ("bmi-air1", "bmi-air2")
+WINDOW_VERSIONS = ("bmi-win1", *RADIO_VERSIONS)
+
+
+def dispatch(directory, name, registry, send, *, stop=False, turns=240):
     """Resolve entire group before arming. A stop reaches every available member."""
     revision = 0 if stop else (time.time_ns() % 2147483646 + 1)
     commands = load_windows(directory, name, revision or 1)
     pending, offline = [], []
-    radio = len(commands)==6 and all(
-        registry.get(mac, {}).get("fw")=="bmi-air1" for mac, _, _ in commands)
+    versions = {registry.get(mac, {}).get("fw") for mac, _, _ in commands}
+    radio = len(commands)==6 and len(versions)==1 and next(iter(versions)) in RADIO_VERSIONS
+    live = radio and versions == {"bmi-air2"}
+    if not stop:
+        if type(turns) is not int or not 1 <= turns <= 3000:
+            raise ValueError("Укажите целое число оборотов от 1 до 3000")
+        if turns != 240 and not live:
+            raise ValueError("Настройка числа оборотов доступна для шести плат bmi-air2")
     for slot, (mac, agent, cmd) in enumerate(commands):
         if radio:
             cmd += f" {slot}"
+            if live:
+                cmd += f" {turns}"
         a = registry.get(mac, {})
         if (not a.get("registered") or a.get("id") != agent or (not (stop or radio) and a.get("fw") != "bmi-win1")
-                or a.get("fw") not in ("bmi-win1", "bmi-air1")
+                or a.get("fw") not in WINDOW_VERSIONS
                 or not a.get("ip") or time.time()-(a.get("last") or 0) > 5):
             offline.append(agent)
         else:
             pending.append((agent, a["ip"], f"BW1 {agent} 0" if stop else cmd))
     if offline and not stop:
-        raise ValueError(f"Проверьте связь и единую прошивку (bmi-air1 требует 6 агентов), номера {offline}")
+        raise ValueError(f"Проверьте связь и единую прошивку (bmi-air требует 6 агентов), номера {offline}")
     for agent, ip, cmd in pending:
         send(cmd, ip)
     return dict(revision=revision, sent=[a for a, _, _ in pending], offline=offline)
@@ -313,7 +325,7 @@ def windows(directory, registry):
     profiles = sorted((Path(directory)/"bmi-cal").glob("[0-9]*.json"), reverse=True)
     status = []
     for a in registry.values():
-        if a.get("fw") in ("bmi-win1", "bmi-air1") and a.get("registered"):
+        if a.get("fw") in WINDOW_VERSIONS and a.get("registered"):
             p = a.get("p3") or {}
             status.append(dict(agent=a["id"], age=round(time.time()-p.get("t", 0), 2),
                                report=p.get("bw")))

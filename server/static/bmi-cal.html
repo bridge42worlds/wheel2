@@ -40,11 +40,13 @@ td,th{text-align:left;white-space:nowrap;padding:9px 12px;border-bottom:1px soli
 <section><h2>Перекрытие соседних окон</h2><div id="edges">Полный круг требует шести агентов с общей меткой времени.</div>
 <small>Положительное перекрытие — расчётная оценка. Разброс показывает отклонение от медианы. Систематическую ошибку синхронизации проверяем отдельно.</small></section>
 <section>
-<h2>Окна по профилю · bmi-win1 / bmi-air1</h2>
-<p>Выберите файл для собранного колеса. Применение запускает сбор до 240 проходов на каждом агенте при устойчивом вращении. Моторы управляются отдельно. Повторное применение начинает новый прогон.</p>
+<h2>Окна по профилю · 18° · ±8 g</h2>
+<p>Проверьте порядок ячеек в профиле. Сбор начинается при устойчивом вращении. Моторы управляются отдельно. Для шести плат bmi-air2 можно задать от 1 до 3000 рабочих оборотов. Первый проход служит для выравнивания. Для старых версий оставьте 240.</p>
 <div class="row"><select id="profile" aria-label="Профиль"></select>
+<label>Оборотов <input type="number" min="1" max="3000" step="1" value="240" id="airTurns"></label>
 <button id="apply">Применить и начать</button><button id="disarm">Остановить сбор</button></div>
 <div id="notice" role="status"></div><div id="boards"></div>
+<div id="radioStats"></div>
 <small>Подтверждение — совпадение номера запуска в свежих отчётах всех выбранных агентов. Потери привязки до первого окна в число пропусков не входят.</small>
 </section>
 </main>
@@ -117,7 +119,7 @@ let revision=null, targets=[], stale=false
 async function windows(action){
  try{
   if(action){
-   const r=await fetch('/api/bmi-cal',{method:'POST',body:JSON.stringify({action,profile:el('profile').value})})
+   const r=await fetch('/api/bmi-cal',{method:'POST',body:JSON.stringify({action,profile:el('profile').value,turns:Number(el('airTurns').value)})})
    const res=await r.json()
    if(!r.ok||res.error)throw Error(res.error||r.status)
    revision=res.revision
@@ -136,9 +138,18 @@ async function windows(action){
   el('apply').disabled=el('disarm').disabled=!sel.value
   table('boards',['Агент','Запуск','Об/мин','Окно, мс','Полных / начато','Пропуски','ABS с ±1','Таблиц собрано','Отправлено / циклов','Услышаны все 6','Последний пакет, пик мс','Состояние'],d.boards.map(b=>{
     const p=b.report||{}
-    const status=b.age>5?'Нет связи':p.fault?'Ошибка '+p.fault:targets.includes(b.agent)&&revision!==p.rev?'Ждём ответа':!p.rev?'Ожидание':p.armed===(p.air?241:240)?'Завершено':p.armed?'Сбор':'Поиск фазы'
+    const target=p.target??(p.air?241:240)
+    const end=p.armed===target
+    const done=p.air&&p.air.heard_all<target-1?'Сбор окон окончен, обмен неполный':p.good!==target||p.miss?'Есть пропуски':'Завершено'
+    const status=b.age>5?'Нет связи':p.fault?'Ошибка '+p.fault:targets.includes(b.agent)&&revision!==p.rev?'Ждём ответа':!p.rev?'Ожидание':end?done:p.armed?'Сбор':'Поиск фазы'
     return [b.agent,p.rev,p.period?(60e6/p.period).toFixed(2):null,p.width?(p.width/1000).toFixed(2):null,(p.good??0)+' / '+(p.armed??0),p.miss,p.abs,p.air?.formed,p.air?(p.air.sent+" / "+p.air.rounds):null,p.air?.heard_all,p.air?.peak_ms,status]
   }))
+  const live=d.boards.filter(b=>b.report?.capture)
+  if(live.length)table('radioStats',['Агент','Цель, об.','FIFO, байт','Ошибки I²C','Ошибки границ','Разногласия расчётов','Запросы / повторы DATA','Запросы / повторы AIR','Приём, пик мс','Пропущено START'],live.map(b=>{
+   const p=b.report,c=p.capture
+   return [b.agent,p.rev?p.target-1:null,c.peak,c.io,c.off+c.late+c.full,p.edges[0]+p.edges[1]-p.edges[2],p.local_fix.slice(0,2).join(' / '),p.repairs.join(' / '),p.rt[2],p.start_gaps]
+  }))
+  else el('radioStats').replaceChildren()
  }catch(e){el('notice').textContent=e.message}
 }
 for(const id of ['apply','disarm'])el(id).onclick=()=>windows(id)

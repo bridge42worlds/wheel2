@@ -10,10 +10,8 @@ static RadioBuffers* buffers;
 static unsigned requestedSlot=6;
 struct Metrics {unsigned rev,rounds,formed,sent,failed,late,peak,errors,confirmed,total,hash;};
 static Metrics stats;
-#ifdef BMI_SIM
-struct Timing {unsigned form,ready,air,missing,late,repairs,requests,asks,retries,missingSlots;uint32_t heard[8],sent[8];};
+struct Timing {unsigned form,ready,air,missing,late,repairs,requests,asks,retries,missingSlots,startGaps;uint32_t heard[8],sent[8];};
 static Timing radioTiming;
-#endif
 static void radioTask(void*){
   auto& r=buffers->state;
   auto& pkt=buffers->pkt;
@@ -53,19 +51,16 @@ static void radioTask(void*){
         &&link.write((const uint8_t*)&pkt,pkt.size())==pkt.size()&&link.endPacket();
       r.result(pkt,ok);
     }
-#ifdef BMI_SIM
     r.timing(millis());
-#endif
     portENTER_CRITICAL(&bwLock);
-#ifdef BMI_SIM
     radioTiming.form=r.rxForm;radioTiming.ready=r.rxReady;radioTiming.air=r.rxAir;
     radioTiming.missing=r.missing;radioTiming.late=r.rxLate;
     radioTiming.repairs=r.repairs;radioTiming.requests=r.requests;
     radioTiming.asks=r.localAsks;radioTiming.retries=r.localRetries;
     radioTiming.missingSlots=r.missingSlots;
+    radioTiming.startGaps=r.startGaps;
     memcpy(radioTiming.heard,r.heardBits,sizeof r.heardBits);
     memcpy(radioTiming.sent,r.sentBits,sizeof r.sentBits);
-#endif
     stats={r.rev,r.rounds,r.formed,r.sent,r.failed,r.late,r.peak,r.errors,r.confirmed,r.total,r.hash};
     portEXIT_CRITICAL(&bwLock);
     delay(1);

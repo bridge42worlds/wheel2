@@ -4128,7 +4128,8 @@ class Handler(BaseHTTPRequestHandler):
                     with lock:
                         boards = {k: dict(v) for k, v in agents.items()}
                     return self.send_json(bmi_cal.dispatch(DATA, body.get("profile"), boards,
-                                                          send_line, stop=action == "disarm"))
+                                                          send_line, stop=action == "disarm",
+                                                          turns=body.get("turns", 240)))
                 session = bmi_cal.session
                 if action == "start":
                     session.start(body.get("agents"))

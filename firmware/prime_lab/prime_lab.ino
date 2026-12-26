@@ -67,7 +67,7 @@
 #ifdef BMI_SIM
 #define FW_VERSION "bmi-sim9"
 #else
-#define FW_VERSION "bmi-air1"
+#define FW_VERSION "bmi-air2"
 #endif
 #else
 #define FW_VERSION "bmi-win1"

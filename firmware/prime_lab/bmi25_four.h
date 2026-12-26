@@ -7,9 +7,9 @@ uint32_t quietUntil18;
 #endif
 namespace bmi25 {
 constexpr unsigned period=810811, width=40541;
-#if defined(BMI_SIM)
+#if defined(BMI_RADIO)
 constexpr unsigned turns=3001; // 3000 exchanges, one initial alignment
-#elif defined(BMI_RADIO) || defined(BMI_AIR_REPLAY)
+#elif defined(BMI_AIR_REPLAY)
 constexpr unsigned turns=241; // one acquisition for startup alignment
 #else
 constexpr unsigned turns=240;
@@ -33,13 +33,13 @@ static uint8_t bytes[4][1024];
 #endif
 struct Gate {unsigned prefix,end; uint32_t at,elapsed; bool valid;};
 static Gate gate[4];
-#ifdef BMI_SIM
+#if defined(BMI_RADIO) || defined(BMI_AIR_REPLAY)
 // Capture the BMI clock and FIFO length in the same I2C read on both
 // boundaries. The two registers are sampled at different offsets in the
 // burst, so compare *differences* and retain both tests independently.
 struct EdgeStats {unsigned cpuOff,chipOff,both,frames,elapsed,span,index;};
 static EdgeStats edges;
-static unsigned edgeMode;
+static unsigned edgeMode=30;
 static uint32_t sensorStart[4],sensorStop[4];
 #endif
 static uint32_t ticks[4],clockUs[4];
@@ -67,7 +67,7 @@ static bool stamp(unsigned i,uint32_t& stamp,uint32_t& at){
   return true;
 }
 static bool length(unsigned i,unsigned& n,uint32_t& at){
-#ifdef BMI_SIM
+#if defined(BMI_RADIO) || defined(BMI_AIR_REPLAY)
   if(edgeMode>=16){
     uint8_t snap[12];
     if(!read(i,0x18,snap,sizeof snap))return false;
@@ -93,7 +93,7 @@ static void openGate(unsigned i,uint32_t due){
   g={};
   waitFor(due-5000);
   if(!set(i,0x7e,0xb0))return;
-#ifdef BMI_SIM
+#if defined(BMI_RADIO) || defined(BMI_AIR_REPLAY)
   waitFor(due-(edgeMode>=16?525:300));
 #else
   waitFor(due-300);
@@ -104,7 +104,7 @@ static void closeGate(unsigned i,uint32_t due,Result& r,unsigned width=40541){
   auto& g=gate[i];
   if(!g.valid){++r.io;return;}
   g.valid=false;
-#ifdef BMI_SIM
+#if defined(BMI_RADIO) || defined(BMI_AIR_REPLAY)
   waitFor(due+width-(edgeMode>=16?525:300));
 #else
   waitFor(due+width-300);
@@ -125,7 +125,7 @@ static void closeGate(unsigned i,uint32_t due,Result& r,unsigned width=40541){
   double expected=double(g.elapsed)*ticks[i]/(16.0*clockUs[i]);
   unsigned frames=(g.end-g.prefix)/6;
   bool off=frames<floor(expected)||frames>ceil(expected);
-#ifdef BMI_SIM
+#if defined(BMI_RADIO) || defined(BMI_AIR_REPLAY)
   if(edgeMode>=16){
     unsigned span=(sensorStop[i]-sensorStart[i])&0xffffffu;
     bool chipOff=frames<span/16||frames>(span+15)/16;

@@ -5,6 +5,27 @@ using portMUX_TYPE=int;
 #define portMUX_INITIALIZER_UNLOCKED 0
 #define portENTER_CRITICAL(x) ((void)(x))
 #define portEXIT_CRITICAL(x) ((void)(x))
+#ifdef BMI_AIR_REPLAY
+#define BMI_RADIO
+#include "../firmware/prime_lab/bmi_wheel.h"
+// Execute the normal BW1 parser, tracker, FIFO and producer. The radio
+// consumer and on-wire decoding are exercised separately by test_bmi_air.
+using QueueHandle_t=int;
+static uint32_t millis(){return now/1000;}
+constexpr bool pdPASS=true;
+static bool xQueueReceive(int,wheel::Batch*,int){return false;}
+static void xQueueOverwrite(int,wheel::Batch* b);
+struct IPAddress{IPAddress(int,int,int,int){}};
+struct WiFiUDP {
+  bool begin(int){return true;}
+  int parsePacket(){return 0;}
+  int read(uint8_t*,int){return 0;}
+  void clear(){}
+  bool beginPacket(IPAddress,int){return true;}
+  unsigned write(const uint8_t*,unsigned n){return n;}
+  bool endPacket(){return true;}
+};
+#endif
 #include "../firmware/prime_lab/bmi25_four.h"
 #include <random>
 static std::mt19937 rng(942);
@@ -15,14 +36,8 @@ static bool drift;
 static double physical(double us){
   return drift ? us/(1+(int(cell)-2)*19e-6)+cell*3700.0 : us;
 }
-static void sensorReading(bool second,unsigned addr,uint8_t* b){
+static void renderXYZ(bool second,unsigned addr,double time,uint8_t* b){
   unsigned i=cell*4+2*addr+second;
-  // Simulate the latest ODR register, independent free-running sensor clocks.
-  double time=physical(now-140);
-  if(drift){
-    const double hz=1591+(i*13)%29;
-    time=floor(time*hz*1.e-6)*1.e6/hz;
-  }
   double a=time*1.e-6*omega-offsets[i]*3.141592653589793/180;
   double x=.163*omega*omega/9.80665-cos(a),y=sin(a);
   double c=cos(i),s=sin(i);
@@ -32,11 +47,50 @@ static void sensorReading(bool second,unsigned addr,uint8_t* b){
     memcpy(b+2*j,&q,2);
   }
 }
+static void sensorReading(bool second,unsigned addr,uint8_t* b){
+  double time=physical(now-140);
+  if(drift){
+    const double hz=1591+((cell*4+2*addr+second)*13)%29;
+    time=floor(time*hz*1.e-6)*1.e6/hz;
+  }
+  renderXYZ(second,addr,time,b);
+}
+#ifdef BMI_AIR_REPLAY
+static void fifoReading(bool second,unsigned addr,unsigned time,uint8_t* b){
+  renderXYZ(second,addr,physical(time),b);
+}
+static void xQueueOverwrite(int,wheel::Batch* b){
+  if(!b->rev)return;
+  assert(b->schedule==30 && b->rev==42 && b->slot==cell && b->n && b->n<=wheel::limit);
+  // Check the exact order and multiplicity against the selected bytes.
+  unsigned n=0;
+  PrimeStats stats;
+  for(unsigned i=0;i<4;i++){
+    auto& g=bmi25::gate[i];
+    for(unsigned k=g.prefix;k<g.end;k+=2){
+      int16_t word;memcpy(&word,bmi25::bytes[i]+k,2);
+      int v=abs(int(word));
+      for(int x:{v,v-1,v+1}){
+        if(x!=v && v%2)continue;
+        if(x>=2 && prime_small(x,stats))assert(n<b->n && b->v[n++]==x);
+      }
+    }
+  }
+  assert(n==b->n);
+  printf("B %u %u %u %u",unsigned(physical(now)/1000),cell,b->turn,b->n);
+  for(unsigned i=0;i<n;i++)printf(" %u",b->v[i]);
+  printf("\n");
+}
+#endif
 static unsigned emitted;
 static void tick(unsigned ms){
   using namespace bmi25;
   if(now>300000000)throw Finished{};
+#ifdef BMI_AIR_REPLAY
+  if(ms==50&&emitted==241)throw Finished{};
+#else
   if(ms==100&&emitted==turns)throw Finished{};
+#endif
   if(published.armed>emitted){
     for(int j=0;j<4;j++){
       auto& g=gate[j];
@@ -93,12 +147,29 @@ int main(int argc,char**){
     using namespace bmi25;
     now=0;emitted=0;requested={};published={};
     assert(receive(line,cell+11)&&requested.revision);
+#ifdef BMI_AIR_REPLAY
+    assert(requestedLimit==241 && requestedSlot==cell);
+    static RadioBuffers storage;
+    static uint8_t fifo[4][1024];
+    bytes=fifo;
+    buffers=&storage;
+    mailbox=1;
+#endif
     checkLock(requested);
     assert(receive("BW1 11 12 nan",cell+11)&&requested.revision==42);
     try {run(nullptr);} catch(Finished&){}
     fprintf(stderr,"%u %u %u %u %u %u\n",cell,published.armed,published.good,published.miss,published.unstable,published.fault);
+#ifdef BMI_AIR_REPLAY
+    assert(published.armed==241 && published.good==241 && !published.miss);
+    assert(!metrics.io && !metrics.off && !metrics.late && !metrics.full);
+    Out out;tel(out);
+    assert(strstr(out.buf,"\"target\":241") && strstr(out.buf,"\"capture\":"));
+#else
     assert(published.armed==turns&&published.good==turns&&!published.miss);
+#endif
+#ifndef BMI_AIR_REPLAY
     // Synthetic FIFO has three codes (-3,2,6): 5 ABS and 4 RAW hits, unchanged.
     assert(published.absHits*4==published.raw*5 && published.absHits);
+#endif
   }
 }

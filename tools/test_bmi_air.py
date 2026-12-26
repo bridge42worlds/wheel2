@@ -1,6 +1,6 @@
 """Run after compiling test_bmi_windows.cpp (-DBMI_AIR_REPLAY) and test_bmi_air.cpp."""
 import math, subprocess, tempfile, json, os, struct
-from bmi_air_watch import Turn, HEADER, AIR
+from bmi_air_watch import Turn, HEADER, DATA, AIR
 from test_bmi_cal import Path,bc,wheel
 ids=list(range(11,17))
 angles=[i*15+1.08*math.sin(1.82*i)+.26*math.sin(.94*i) for i in range(24)]
@@ -20,31 +20,43 @@ with tempfile.TemporaryDirectory() as tmp:
     try: bc.dispatch(tmp,'1.json',reg,lambda *_:None)
     except ValueError: pass
     else: raise AssertionError('mixed firmware')
-payload=' '.join(map(str,angles))+'\n74\n'+'\n'.join(bc.window_commands(profile,42).values())+'\n'
-run=subprocess.run([str(root/'build/bw_air.exe'),'drift'],input=payload,text=True,capture_output=True,check=True)
-rows=[list(map(int,s.split())) for s in run.stdout.splitlines()]
-assert len(rows)==5784
-print([t+w for i,n,t,w,_,_ in rows if n==0 and i%4==3])
-# Preserve physical order across the 360-degree seam. Simulate raw XYZ near top.
-import random
-rng=random.Random(25)
-events=[]
+    for board in reg.values():
+        board['fw']='bmi-air2'
+    for n in (1,240,1480,3000):
+        lines=[]
+        bc.dispatch(tmp,'1.json',reg,lambda line,ip: lines.append(line),turns=n)
+        assert [s.split()[-2:] for s in lines]==[[str(k),str(n)] for k in range(6)]
+    assert len(bc.windows(tmp,reg)['boards'])==6
+    for n in (0,False,1.5,3001):
+        try:bc.dispatch(tmp,'1.json',reg,lambda *_:None,turns=n)
+        except ValueError:pass
+        else:raise AssertionError('invalid turn count')
+    reg['11']['fw']='bmi-air1'
+    try:bc.dispatch(tmp,'1.json',reg,lambda *_:None)
+    except ValueError:pass
+    else:raise AssertionError('mixed radio firmware')
+    lines=[]
+    bc.dispatch(tmp,'1.json',reg,lambda line,ip: lines.append(line),turns=0,stop=True)
+    assert lines==[f'BW1 {i} 0' for i in ids]
+payload=' '.join(map(str,angles))+'\n74\n'+'\n'.join(
+    f'{cmd} {slot} 240' for slot,cmd in enumerate(bc.window_commands(profile,42).values()))+'\n'
+run=subprocess.run([str(root/'build/bw_air.exe'),'drift'],input=payload,text=True,capture_output=True)
+if run.returncode:raise RuntimeError(run.stderr)
+# Keep actual FIFO-derived payloads and measured local capture times.
+rows=[list(map(int,s.split())) for s in run.stdout.splitlines() if not s.startswith("B ")]
+assert len(rows)==5784 and all(valid and peak<1020 for _,_,_,_,valid,peak in rows)
+centers=[abs(math.remainder((t+w/2)*74*6e-6-angles[i],360)) for i,n,t,w,_,_ in rows]
+ordered=sorted((t,t+w,i) for i,n,t,w,_,_ in rows)
+assert all(j==(i+1)%24 for (_,_,i),(_,_,j) in zip(ordered,ordered[1:]))
+overlap=min(stop-start for (_,stop,_),(start,_,_) in zip(ordered,ordered[1:]))
+assert max(centers)<.6 and overlap>0
+print('tracker peak error deg',round(max(centers),4),'min overlap us',overlap)
+events=sorted(tuple(map(int,s.split()[1:])) for s in run.stdout.splitlines() if s.startswith("B "))
+assert len(events)==1446
 cells={}
-for i,n,t,w,valid,peak in rows:
-    assert valid and peak<1020
-    primes=cells.setdefault((i//4,n),[])
-    for k in range(round(w*.0016)):
-        a=math.radians(18*((k+.5)/(w*.0016)-.5))
-        x=.163*(74*math.pi/30)**2/9.80665-math.cos(a)
-        y=math.sin(a)
-        for g in [x*math.cos(i)-y*math.sin(i)+.03,x*math.sin(i)+y*math.cos(i)-.04,.05]:
-            v=abs(round(4096*(g+rng.gauss(0,.004))))
-            for q in ([v] if v%2 else [v,v-1,v+1]):
-                if q>1 and all(q%d for d in range(2,math.isqrt(q)+1)):
-                    primes.append(q)
-    if i%4==3:
-        events.append(((t+w)//1000+3,i//4,n+1,len(primes),*primes))
-events.sort()
+for time,slot,n,size,*primes in events:
+    assert size==len(primes) and (slot,n) not in cells
+    cells[slot,n]=primes
 print('cell min/max/mean', min(map(len,cells.values())), max(map(len,cells.values())),
       sum(map(len,cells.values()))/len(cells))
 trace=root/'build/air-trace.bin'
@@ -59,6 +71,8 @@ with trace.open("rb") as f:
         ms,n=struct.unpack("<II",record)
         wire=f.read(n)
         magic,rev,num,h,kind,src,*_=HEADER.unpack_from(wire)
+        if kind in (5,6): # control traffic carries no table values
+            continue
         assert turns.setdefault(num,Turn()).add(ms/1000,wire)
         if num==1:
             if kind!=AIR or src!=2:
@@ -67,7 +81,16 @@ with trace.open("rb") as f:
             if kind==AIR and src==2:
                 assert conflict.add(ms/1000,wire[:-1]+bytes([wire[-1]^1]))
 assert len(turns)==240
+expected={}
+fresh={}
+for time,slot,n,size,*primes in events:
+    fresh[slot]=primes
+    if slot==5 and n>1:
+        expected[n-1]=fresh.copy()
 for i,t in turns.items():
+    for slot in range(6):
+        block=expected[i][slot]
+        assert t.table(DATA,slot)==struct.pack(f'<{len(block)}H',*block)
     row=t.report(turns[i+1].start if i<240 else None)
     assert row["verified"] and row["before_next"] is not False
 assert not incomplete.report()["verified"] and incomplete.report()["air"]==5

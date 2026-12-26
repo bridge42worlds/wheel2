@@ -1,4 +1,4 @@
-"""Receive-only observer for bmi-air1 broadcasts on the installation LAN."""
+"""Receive-only observer for bmi-air1 and bmi-air2 broadcasts."""
 import argparse
 import json
 from pathlib import Path
@@ -90,8 +90,11 @@ class Turn:
 def main():
     ap=argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--seconds',type=int,default=300)
+    ap.add_argument('--turns',type=int,default=240)
     ap.add_argument('--out',type=Path,required=True)
     a=ap.parse_args()
+    if not 1<=a.turns<=3000:
+        ap.error("expected 1..3000 turns")
     turns={}
     # Restrict to one experiment. Start listener before applying the profile.
     revision=None
@@ -114,14 +117,14 @@ def main():
             if revision is not None and rev!=revision:
                 ignored+=1
                 continue
-            turn=turns.get(num) or Turn()
+            turn=turns.get(num) or Turn(max_turn=a.turns)
             if not turn.add(t,message):
                 ignored+=1
                 continue
             revision=rev
             turns[num]=turn
     rows={i:tr.report(turns[i+1].start if i+1 in turns else None) for i,tr in sorted(turns.items())}
-    summary=dict(revision=revision,seen=len(rows),expected=240,ignored=ignored,
+    summary=dict(revision=revision,seen=len(rows),expected=a.turns,ignored=ignored,
                  matching=sum(r['matching'] for r in rows.values()),
                  verified=sum(r['verified'] for r in rows.values()),
                  late=sum(r['before_next'] is False for r in rows.values()))

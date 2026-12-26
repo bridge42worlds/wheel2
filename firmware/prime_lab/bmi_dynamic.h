@@ -10,10 +10,14 @@ struct Status {
   unsigned rev,armed,good,miss,unstable,period,width,spread,counts[4],ok[4],fault,raw,absHits;
 };
 static Status published;
-#ifdef BMI_SIM
+#ifdef BMI_RADIO
 // Stationary wheel only. The server sends a relative delay to the common
 // epoch. Only the phase source is replaced; use the normal FIFO and radio.
-static uint32_t simEpoch,simTurns,simSchedule;
+#ifdef BMI_SIM
+static uint32_t simEpoch,simSchedule;
+#endif
+static unsigned requestedLimit=241;
+static unsigned activeLimit;
 struct Diagnostics {
   unsigned frames[4],io,late,full,off,peak,calc,first,actual[4],last;
 };
@@ -29,7 +33,7 @@ static bool receive(const char* line,unsigned me){
     uint32_t epoch=micros()+1000u*ms;
     portENTER_CRITICAL(&bwLock);
     if(requested.revision!=rev){
-      requested.revision=rev;requestedSlot=idx;simEpoch=epoch;simTurns=cycles+1;simSchedule=schedule;
+      requested.revision=rev;requestedSlot=idx;simEpoch=epoch;requestedLimit=cycles+1;simSchedule=schedule;
     }
     portEXIT_CRITICAL(&bwLock);
     return true;
@@ -58,17 +62,21 @@ static bool receive(const char* line,unsigned me){
     if(!bw::valid(p))return true;
   }
 #ifdef BMI_RADIO
-  unsigned index=6;
+  unsigned index=6,cyclesWanted=240;
   if(p.revision){
     cur=end;index=strtoul(cur,&end,10);
     if(cur==end||index>=6)return true;
+    if(*end){
+      cur=end;cyclesWanted=strtoul(cur,&end,10);
+      if(cur==end || cyclesWanted==0 || cyclesWanted>=turns)return true;
+    }
   }
 #endif
   if(*end)return true;
   portENTER_CRITICAL(&bwLock);
   requested=p;
 #ifdef BMI_RADIO
-  requestedSlot=index;
+  requestedSlot=index;requestedLimit=cyclesWanted+1;
 #endif
   portEXIT_CRITICAL(&bwLock);
   return true;
@@ -85,7 +93,7 @@ static bool sample(const bw::Profile& p){
   }
   return tracking.add(p,t,xyz);
 }
-#ifdef BMI_SIM
+#ifdef BMI_RADIO
 static unsigned computeUs;
 #endif
 static bool acquire(const bw::Plan& plan,Page& p){
@@ -95,7 +103,7 @@ static bool acquire(const bw::Plan& plan,Page& p){
     if(i<3)openGate(i+1,plan.entry[i+1]);
     closeGate(i,plan.entry[i],p.sensor[i],plan.width);
   }
-#ifdef BMI_SIM
+#ifdef BMI_RADIO
   uint32_t started=micros();
 #endif
   bool all=true;
@@ -103,7 +111,7 @@ static bool acquire(const bw::Plan& plan,Page& p){
     if(gate[i].valid)analyze(i,p.sensor[i]);
     else all=false;
   }
-#ifdef BMI_SIM
+#ifdef BMI_RADIO
   computeUs=micros()-started;
 #endif
   p.complete+=all;
@@ -118,8 +126,11 @@ static void run(void*){
   Status st{};
   uint32_t last=0;
   bool seen=false;
+#ifdef BMI_RADIO
 #ifdef BMI_SIM
-  uint32_t epoch=0,limit=0;
+  uint32_t epoch=0;
+#endif
+  unsigned limit=0;
   Diagnostics diag{};
 #endif
   for(;;){
@@ -128,9 +139,14 @@ static void run(void*){
     if(change)p=requested;
 #ifdef BMI_RADIO
     unsigned slot=requestedSlot;
-#endif
+    if(change){
+      limit=activeLimit=requestedLimit;
 #ifdef BMI_SIM
-    if(change){epoch=simEpoch;limit=simTurns;batch.schedule=simSchedule;}
+      epoch=simEpoch;batch.schedule=simSchedule;
+#else
+      batch.schedule=30;
+#endif
+    }
     metrics=diag;edgeStats=edges;
 #endif
     published=st;
@@ -141,14 +157,14 @@ static void run(void*){
       if(mailbox)xQueueOverwrite(mailbox,&batch);
 #endif
       page={};st={};seen=false;tracking.clear();
-#ifdef BMI_SIM
+#ifdef BMI_RADIO
       diag={};edges={};edgeMode=batch.schedule;
 #endif
       if(!p.revision){
         for(unsigned i=0;i<4;i++)set(i,0x47,0);
       }else{
         st.fault=configure(2); // range index 2 = +/-8 g
-#ifdef BMI_SIM
+#ifdef BMI_RADIO
         if(!mailbox)st.fault|=16;
         if(!st.fault)for(unsigned i=0;i<4;i++)
           diag.actual[i]=lround(62500.0*ticks[i]/clockUs[i]*1000.0); // millihertz
@@ -158,8 +174,10 @@ static void run(void*){
       continue;
     }
     if(!st.rev||st.fault||st.armed>=turns){delay(100);continue;}
-#ifdef BMI_SIM
+#ifdef BMI_RADIO
     if(st.armed>=limit){delay(50);continue;}
+#endif
+#ifdef BMI_SIM
     bw::Plan plan{};
     plan.period=period;plan.width=width;
     for(unsigned i=0;i<4;i++)plan.entry[i]=epoch+period*st.armed+(period*(slot*4+i)+12)/24;
@@ -189,7 +207,7 @@ static void run(void*){
         bool full=acquire(plan,page);
         batch.rev=p.revision;batch.at=millis();batch.period=plan.period;
         batch.turn=st.armed+1;batch.slot=slot;
-#ifdef BMI_SIM
+#ifdef BMI_RADIO
         if(!st.armed)diag.first=batch.n;
         diag.last=batch.n;
         diag.calc=max(diag.calc,computeUs);
@@ -212,7 +230,7 @@ static void run(void*){
           st.counts[i]=r.mag.direct+r.mag.below+r.mag.above;
           st.absHits+=st.counts[i];st.raw+=r.raw.direct+r.raw.below+r.raw.above;
         }
-#ifdef BMI_SIM
+#ifdef BMI_RADIO
         if(st.armed==limit)for(unsigned i=0;i<4;i++)set(i,0x47,0);
 #else
         if(st.armed==turns)for(unsigned i=0;i<4;i++)set(i,0x47,0);
@@ -226,8 +244,8 @@ static void run(void*){
 static void tel(Out& o){
   portENTER_CRITICAL(&bwLock);
   auto r=published;
-#ifdef BMI_SIM
-  auto d=metrics;auto timing=radioTiming;auto ed=edgeStats;
+#ifdef BMI_RADIO
+  auto d=metrics;auto timing=radioTiming;auto ed=edgeStats;auto target=activeLimit;
 #endif
 #ifdef BMI_RADIO
   auto m=stats;
@@ -238,7 +256,8 @@ static void tel(Out& o){
 #ifdef BMI_RADIO
   add(o,",\"air\":{\"rev\":%u,\"rounds\":%u,\"formed\":%u,\"sent\":%u,\"failed\":%u,\"late\":%u,\"peak_ms\":%u,\"errors\":%u,\"heard_all\":%u,\"total\":%u,\"hash\":%u}",m.rev,m.rounds,m.formed,m.sent,m.failed,m.late,m.peak,m.errors,m.confirmed,m.total,m.hash);
 #endif
-#ifdef BMI_SIM
+#ifdef BMI_RADIO
+  add(o,",\"target\":%u,\"start_gaps\":%u",target,timing.startGaps);
   add(o,",\"heard_bits\":\"");
   for(auto v:timing.heard)add(o,"%08x",unsigned(v));
   add(o,"\",\"sent_bits\":\"");
@@ -248,7 +267,12 @@ static void tel(Out& o){
   add(o,",\"local_fix\":[%u,%u,%u]",timing.asks,timing.retries,timing.missingSlots);
   add(o,",\"repairs\":[%u,%u]",timing.requests,timing.repairs);
   add(o,",\"rt\":[%u,%u,%u,%u,%u]",timing.form,timing.ready,timing.air,timing.missing,timing.late);
-  add(o,",\"sim\":{\"frames\":[%u,%u,%u,%u],\"mHz\":[%u,%u,%u,%u],\"io\":%u,\"late\":%u,\"full\":%u,\"off\":%u,\"peak\":%u,\"calc_us\":%u,\"first\":%u,\"last\":%u}",d.frames[0],d.frames[1],d.frames[2],d.frames[3],d.actual[0],d.actual[1],d.actual[2],d.actual[3],d.io,d.late,d.full,d.off,d.peak,d.calc,d.first,d.last);
+#ifdef BMI_SIM
+  const char* captureKey="sim";
+#else
+  const char* captureKey="capture";
+#endif
+  add(o,",\"%s\":{\"frames\":[%u,%u,%u,%u],\"mHz\":[%u,%u,%u,%u],\"io\":%u,\"late\":%u,\"full\":%u,\"off\":%u,\"peak\":%u,\"calc_us\":%u,\"first\":%u,\"last\":%u}",captureKey,d.frames[0],d.frames[1],d.frames[2],d.frames[3],d.actual[0],d.actual[1],d.actual[2],d.actual[3],d.io,d.late,d.full,d.off,d.peak,d.calc,d.first,d.last);
 #endif
   add(o,",\"ok\":[%u,%u,%u,%u],\"counts\":[%u,%u,%u,%u]}",r.ok[0],r.ok[1],r.ok[2],r.ok[3],r.counts[0],r.counts[1],r.counts[2],r.counts[3]);
 }

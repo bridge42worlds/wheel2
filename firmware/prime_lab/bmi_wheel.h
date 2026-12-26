@@ -11,9 +11,7 @@ struct Packet {
 };
 struct Batch {
   uint32_t rev,at,period,turn,slot,n;
-#ifdef BMI_SIM
-  unsigned schedule;
-#endif
+  unsigned schedule=30; // physical wheel default, bench can override
   uint16_t v[limit];
   void push(unsigned x){if(n<limit)v[n]=x;n++;}
 };
@@ -21,10 +19,9 @@ struct Radio {
   Batch latest{};
   uint32_t rev=0,turn=0,base=0,slot=0,deadline=0,last=0;
   unsigned received[6]{},length[6]{},ready=0,total=0,hash=0;
-  unsigned rounds=0,formed=0,sent=0,failed=0,late=0,peak=0,errors=0;
+  unsigned rounds=0,formed=0,sent=0,failed=0,late=0,peak=0,errors=0,startGaps=0;
   unsigned air=0,confirmed=0,heard[6]{};
   uint16_t table[6][limit];
-#ifdef BMI_SIM
   unsigned resend=0;
   unsigned expectThrough=0,requested[6]{},repairs=0,requests=0;
   unsigned repaired=0,nextRequest=0,nextRepair=0;
@@ -120,14 +117,12 @@ struct Radio {
     rxAir=max(rxAir,ms);haveAir=true;
   }
   bool haveForm=false,haveReady=false,haveAir=false;
-#endif
   void finish(){
     if(!turn||!deadline)return;
     if(total && air==((1u<<parts(total))-1))sent++;else failed++;
     bool ok=total;
     for(auto bits:heard)ok=ok&&bits==air;
     if(ok&&air==((1u<<parts(total))-1))confirmed++;
-#ifdef BMI_SIM
     {
       // The telemetry carries a rolling history of the last 256 outcomes.
       // sent+failed is its end index. Never reuse a bit without clearing it.
@@ -142,7 +137,6 @@ struct Radio {
       unsigned mask=(1u<<parts(total))-1;
       for(unsigned i=0;i<6;i++)missing+=__builtin_popcount(mask&~heard[i]);
     }
-#endif
     deadline=0;
   }
   static unsigned parts(unsigned n){return (n+chunk-1)/chunk;}
@@ -159,15 +153,22 @@ struct Radio {
     ready=1u<<slot;formed++;
   }
   void begin(unsigned seq,uint32_t t){
-    finish();turn=seq;base=t;last=0;rounds++;
+    if(seq<=turn || seq>3000)return;
+    finish();
+    // A missed group of STARTs must leave a failed turn, including when
+    // its bit position still contains a success from 256 revolutions ago.
+    for(unsigned k=turn;k<seq-1;k++){
+      unsigned ix=k/32%8,bit=1u<<(k%32);
+      sentBits[ix]&=~bit;heardBits[ix]&=~bit;
+      startGaps++;failed++;rounds++;
+    }
+    turn=seq;base=t;last=0;rounds++;
     deadline=latest.period/1000-20;
     ready=total=hash=air=0;
-#ifdef BMI_SIM
     resend=repaired=nextRequest=nextRepair=expectThrough=finalSeen=0;
     finalSent=announced=false;needLocal=askedLocal=resentLocal=0;
     for(auto& mask:requested)mask=0;
     haveForm=haveReady=haveAir=false;
-#endif
     for(int i=0;i<6;i++)received[i]=length[i]=heard[i]=0;
     // Freshness relative to physical spacing, reject previous/next revolution.
     int age=int32_t(t-latest.at);
@@ -181,28 +182,24 @@ struct Radio {
     if(rev!=b.rev){finish();rev=b.rev;turn=deadline=0;slot=b.slot;}
     latest=b;
 #ifndef BMI_SIM
-    if(rev&&slot==5&&b.turn>1)begin(b.turn-1,b.at);
+    if(rev && slot==5 && b.turn>1 && b.turn-1>turn)begin(b.turn-1,b.at);
 #endif
   }
   void input(const Packet& p,unsigned bytes,uint32_t t){
     if(bytes<28||p.magic!=0x31545742||!rev||p.rev!=rev||p.src>=6||p.src==slot||
        p.n>chunk||bytes!=p.size())return;
-    if(p.kind==START&&p.src==5&&p.turn>turn&&p.stamp<=16){
+    if(p.kind==START && p.src==5 && !p.n && p.turn>turn && p.turn<=3000 && p.stamp<=16){
 #ifndef BMI_SIM
       begin(p.turn,t-p.stamp);
 #endif
       return;
     }
-#ifdef BMI_SIM
     if(p.kind==AIR&&(!deadline||p.turn!=turn||t-base>=deadline))rxLate++;
-#endif
     if(!deadline||p.turn!=turn||t-base>=deadline)return;
     unsigned i=p.src;
-#ifdef BMI_SIM
     if(latest.schedule>=30 && p.kind==NEED_DATA && p.n==6){
       needLocal|=p.v[slot]&7u;return;
     }
-#endif
     if(p.kind==DATA&&p.total&&p.total<=limit&&p.part<parts(p.total)&&
        p.n==min(chunk,unsigned(p.total-p.part*chunk))&&(!length[i]||length[i]==p.total)){
       unsigned bit=1u<<p.part;
@@ -212,24 +209,19 @@ struct Radio {
     }
     if(!total||p.hash!=hash||p.total!=total)return;
     if(p.kind==READY)ready|=1u<<i;
-#ifdef BMI_SIM
     if(p.kind==READY && p.stamp>=540)finalSeen|=1u<<i;
     if(p.kind==NEED && p.n==12)
       resend|=p.v[2*slot]|(unsigned(p.v[2*slot+1])<<16);
-#endif
     if(p.kind==AIR&&p.part<parts(total)&&p.n==min(chunk,total-p.part*chunk)){
       for(unsigned j=0;j<p.n;j++)if(p.v[j]!=value(chunk*p.part+j))return;
       heard[i]|=1u<<p.part;
-#ifdef BMI_SIM
       expectThrough=max(expectThrough,6u*p.part+i);
-#endif
     }
   }
   uint16_t value(unsigned k)const{
     for(int i=0;i<6;i++){if(k<length[i])return table[i][k];k-=length[i];}
     return 0;
   }
-#ifdef BMI_SIM
   // 74 rpm. Space large packets, leave a gap for the access point to drain.
   // 1 = one pass, 2 = two passes, 3 = missing parts requested by peers.
   bool scheduled(unsigned dt,Packet& p){
@@ -299,7 +291,15 @@ struct Radio {
     last=key;
     p.magic=0x31545742;p.rev=rev;p.turn=turn;p.src=slot;p.stamp=dt;
     p.n=p.part=0;p.total=total;p.hash=hash;p.kind=phase;
-    if(phase==START)return slot==5 && (mode<4 || k==0);
+    if(phase==START){
+#ifdef BMI_SIM
+      return slot==5 && (mode<4 || k==0);
+#else
+      // The real wheel is triggered by the last cell. Each START carries its
+      // original offset so receiving the second or third one is sufficient.
+      return slot==5;
+#endif
+    }
     if(k%6!=slot)return false;
     k/=6;
     if(phase==DATA){
@@ -330,12 +330,10 @@ struct Radio {
     for(unsigned j=0;j<p.n;j++)p.v[j]=value(chunk*p.part+j);
     return true;
   }
-#endif
   bool poll(uint32_t t,Packet& p){
     if(!deadline)return false;
     unsigned dt=t-base;
     if(dt>=deadline){finish();return false;}
-#ifdef BMI_SIM
     if(latest.schedule){
       if(scheduled(dt,p))return true;
       if(latest.schedule<16)return false;
@@ -343,7 +341,6 @@ struct Radio {
       if(latest.schedule>=30&&recoverLocal(dt,p))return true;
       return repair(dt,p);
     }
-#endif
     unsigned k=dt/5;
     if(k+1<=last)return false;
     last=k+1;

@@ -4,6 +4,39 @@
 #include <random>
 using namespace wheel; static PrimeStats bmiChecks;
 struct Event {unsigned at,src; Packet p;};
+static void testStarts(){
+  Radio master{},peer{};
+  Batch b{42,1000,810811,2,5,0};
+  b.push(7);
+  master.feed(b);
+  b.slot=0;b.at=324;b.v[0]=13;
+  peer.feed(b);
+  Packet start{};
+  for(unsigned dt:{0u,5u,10u}){
+    assert(master.poll(1000+dt,start)&&start.kind==START);
+    if(dt==10)peer.input(start,start.size(),1002+dt);
+  }
+  assert(peer.turn==1 && peer.base==1002 && peer.length[0]==1);
+  peer.input(start,start.size(),1014);
+  assert(peer.rounds==1);
+  // Drop all STARTs for turn 2, and lose the local capture for turn 3.
+  start.turn=3;
+  peer.input(start,start.size(),2634);
+  assert(peer.rounds==3 && peer.startGaps==1 && peer.late==1 && !peer.length[0]);
+  Packet p{};
+  for(unsigned t=2634;t<3434;t++)
+    assert(!peer.poll(t,p) || p.kind!=DATA);
+  assert(peer.failed==3 && !peer.sent);
+  // A new valid batch restores the exchange without restarting the profile.
+  b.at=2757;b.turn=5;b.v[0]=17;peer.feed(b);
+  start.turn=4;peer.input(start,start.size(),3445);
+  assert(peer.poll(3450,p)&&p.kind==DATA&&p.v[0]==17);
+  start.turn=3;peer.input(start,start.size(),3451);
+  assert(peer.turn==4 && peer.startGaps==1);
+  peer.sentBits[0]=peer.heardBits[0]=1;
+  start.turn=258;peer.input(start,start.size(),210000);
+  assert(!(peer.sentBits[0]&1) && !(peer.heardBits[0]&1));
+}
 static void test(unsigned rate,unsigned loss,unsigned hits,unsigned rpm){
   static Radio r[6];
   for(auto& a:r)a=Radio{};
@@ -32,6 +65,7 @@ static void test(unsigned rate,unsigned loss,unsigned hits,unsigned rpm){
         q.pop();
       }
       for(unsigned i=0;i<6;i++){
+        r[i].timing(t);
         Packet p{};
         if(!r[i].poll(t,p))continue;
         if(p.kind==AIR){
@@ -82,6 +116,7 @@ static void replay(){
       q.pop();
     }
     for(unsigned i=0;i<6;i++){
+      r[i].timing(t);
       Packet p{};
       if(!r[i].poll(t,p))continue;
       wire=std::max(wire,t*1000)+500+16*(p.size()+76)/6;
@@ -103,6 +138,7 @@ static void replay(){
   }
 }
 int main(){
+  testStarts();
   replay();
   test(6,0,320,74);test(6,10,320,74);test(6,50,320,74);
   test(1,0,320,74);test(6,0,600,74);test(6,0,320,88);
