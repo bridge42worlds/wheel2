@@ -1,6 +1,14 @@
 #include "esp_heap_caps.h"
 #include "p3_windows.h"
 #include <Wire.h>
+#include <agent_common.h>
+#ifdef BMI_RADIO
+#include <WiFiUdp.h>
+#include "bmi_wheel.h"
+#endif
+#ifdef BMI_CAL
+#include "volley.h"
+#endif
 #ifdef MPU_TUNE18
 #include "hal/i2c_ll.h"
 #endif
@@ -17,7 +25,8 @@
 
 namespace p3 {
 
-static const int SDA1_PIN = 5, SCL1_PIN = 6;    // XIAO ESP32-S3: D4 — SDA, D5 — SCL
+static const int SDA1_PIN = 5;
+static int SCL1_PIN = 6;    // XIAO ESP32-S3: D4 — SDA, D5 — SCL
 static const int SDA2_PIN = 7, SCL2_PIN = 8;    //                D8 — SDA, D9 — SCL
 static const float ODR_HZ = 1125.0f;            // записей ускорения и вращения в секунду (делитель 0)
 static const float W_MIN = 3.0f;                // рад/с: медленнее 29 об/мин окон не ищем
@@ -530,6 +539,9 @@ static void task(void*) {
 #endif
   for (;;) {
     vTaskDelay(1);
+#ifdef MPU_TEMP24
+    if(!s_on||s_pc)sampleTemp24();
+#endif
     const int64_t now = esp_timer_get_time();
     for (int i = 0; i < NSENS; ++i)
       if (s_s[i].ok && !s_s[i].fed) step(s_s[i], i, now);
@@ -641,11 +653,25 @@ static void check_mpu_bus(TwoWire& bus, int n, int sda, int scl) {
 #ifdef BMI25_TEST
 #ifdef BMI25_FOUR
 #include "bmi25_four.h"
+#ifdef BMI_WINDOWS
+bool windowCommand(const char* line,unsigned id){return bmi25::receive(line,id);}
+#endif
 #else
 #include "bmi25.h"
 #endif
 #endif
+#ifdef BMI_CAL
+#include "bmi_cal.h"
+#endif
 void begin(bool bus1_taken) {
+#ifdef BMI160_PROBE
+  // D4/D5 by default. Preserve known D1 builds independently of physical order.
+  const int id = agent::device_id();
+  SCL1_PIN = (id==22 || id==23) ? 2 : 6;
+#endif
+#ifdef BMI_CAL
+  bcal::begin();s_present=1;return;
+#endif
 #ifdef BMI160_PROBE
   // Single dedicated diagnostic bus. No emulation or legacy IMU probes.
 #ifdef BMI25_TEST
@@ -655,6 +681,14 @@ void begin(bool bus1_taken) {
   Wire1.setTimeOut(20);
 #else
   Wire.begin(SDA2_PIN,SCL2_PIN,400000);
+#endif
+#ifdef BMI_RADIO
+  auto* storage=heap_caps_calloc(1,sizeof(bmi25::RadioBuffers),MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  bmi25::bytes=(uint8_t (*)[1024])heap_caps_calloc(4,1024,MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if(!storage||!bmi25::bytes)return;
+  bmi25::buffers=new(storage) bmi25::RadioBuffers{};
+  bmi25::mailbox=xQueueCreate(1,sizeof(wheel::Batch));
+  if(!bmi25::mailbox || xTaskCreatePinnedToCore(bmi25::radioTask,"wheel",6144,nullptr,2,nullptr,0)!=pdPASS)return;
 #endif
   xTaskCreatePinnedToCore(bmi25::run,"bmi25",6144,nullptr,3,nullptr,1);
 #else
@@ -1121,6 +1155,9 @@ static void bmiProbe(Out& o){
 }
 #endif
 void add_tel(Out& o) {
+#ifdef BMI_CAL
+  bcal::tel(o);return;
+#endif
 #ifdef BMI160_PROBE
 #ifdef BMI25_TEST
   bmi25::tel(o);

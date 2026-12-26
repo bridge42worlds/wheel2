@@ -2,8 +2,18 @@
 // Stationary four-BMI160 bench. Each FIFO keeps sampling across both edges.
 // Only bytes between the two length snapshots are candidates.
 uint32_t quietUntil18;
+#ifdef BMI_WINDOWS
+#include "bmi_tracker.h"
+#endif
 namespace bmi25 {
-constexpr unsigned period=810811, width=40541, turns=240;
+constexpr unsigned period=810811, width=40541;
+#if defined(BMI_SIM)
+constexpr unsigned turns=3001; // 3000 exchanges, one initial alignment
+#elif defined(BMI_RADIO) || defined(BMI_AIR_REPLAY)
+constexpr unsigned turns=241; // one acquisition for startup alignment
+#else
+constexpr unsigned turns=240;
+#endif
 constexpr uint8_t ranges[]={3,5,8,12};
 struct Counts { unsigned direct,below,above,both; };
 struct Result {
@@ -16,9 +26,22 @@ struct Page { Result sensor[4]; unsigned complete; };
 static Page pages[4];
 static unsigned done,turn,mask,failed;
 static PrimeStats checks;
+#ifdef BMI_RADIO
+static uint8_t (*bytes)[1024];
+#else
 static uint8_t bytes[4][1024];
+#endif
 struct Gate {unsigned prefix,end; uint32_t at,elapsed; bool valid;};
 static Gate gate[4];
+#ifdef BMI_SIM
+// Capture the BMI clock and FIFO length in the same I2C read on both
+// boundaries. The two registers are sampled at different offsets in the
+// burst, so compare *differences* and retain both tests independently.
+struct EdgeStats {unsigned cpuOff,chipOff,both,frames,elapsed,span,index;};
+static EdgeStats edges;
+static unsigned edgeMode;
+static uint32_t sensorStart[4],sensorStop[4];
+#endif
 static uint32_t ticks[4],clockUs[4];
 static TwoWire& bus(unsigned i){return i%2 ? Wire1 : Wire;}
 static uint8_t address(unsigned i){return 0x68+i/2;}
@@ -44,6 +67,18 @@ static bool stamp(unsigned i,uint32_t& stamp,uint32_t& at){
   return true;
 }
 static bool length(unsigned i,unsigned& n,uint32_t& at){
+#ifdef BMI_SIM
+  if(edgeMode>=16){
+    uint8_t snap[12];
+    if(!read(i,0x18,snap,sizeof snap))return false;
+    at=micros();
+    uint32_t stamp=snap[0]|(snap[1]<<8)|(snap[2]<<16);
+    if(&n==&gate[i].prefix)sensorStart[i]=stamp;
+    else sensorStop[i]=stamp;
+    n=snap[10]+256*(snap[11]&7);
+    return n%6==0;
+  }
+#endif
   uint8_t b[2];
   if(!read(i,0x22,b,2))return false;
   at=micros(); n=b[0]+256*(b[1]&7);
@@ -58,14 +93,22 @@ static void openGate(unsigned i,uint32_t due){
   g={};
   waitFor(due-5000);
   if(!set(i,0x7e,0xb0))return;
+#ifdef BMI_SIM
+  waitFor(due-(edgeMode>=16?525:300));
+#else
   waitFor(due-300);
+#endif
   g.valid=length(i,g.prefix,g.at);
 }
-static void closeGate(unsigned i,uint32_t due,Result& r){
+static void closeGate(unsigned i,uint32_t due,Result& r,unsigned width=40541){
   auto& g=gate[i];
   if(!g.valid){++r.io;return;}
   g.valid=false;
+#ifdef BMI_SIM
+  waitFor(due+width-(edgeMode>=16?525:300));
+#else
   waitFor(due+width-300);
+#endif
   uint32_t stop;
   if(!length(i,g.end,stop)||g.end<=g.prefix){++r.io;return;}
   g.elapsed=stop-g.at;
@@ -81,13 +124,44 @@ static void closeGate(unsigned i,uint32_t due,Result& r){
   if(dt>r.drain)r.drain=dt;
   double expected=double(g.elapsed)*ticks[i]/(16.0*clockUs[i]);
   unsigned frames=(g.end-g.prefix)/6;
-  if(frames<floor(expected)||frames>ceil(expected)){++r.off;return;}
+  bool off=frames<floor(expected)||frames>ceil(expected);
+#ifdef BMI_SIM
+  if(edgeMode>=16){
+    unsigned span=(sensorStop[i]-sensorStart[i])&0xffffffu;
+    bool chipOff=frames<span/16||frames>(span+15)/16;
+    edges.cpuOff+=off;edges.chipOff+=chipOff;edges.both+=off&&chipOff;
+    if(off||chipOff){
+      edges.frames=frames;edges.elapsed=g.elapsed;edges.span=span;edges.index=i;
+    }
+    if(edgeMode>=19 && edgeMode<=21)off=chipOff;
+    if(edgeMode>=28){
+      // Each endpoint is quantised independently to a sensor tick.
+      // At exactly 16*N ticks even N-1 or N+1 frames may be consistent.
+      // Preserve both point-test results in telemetry, never add samples.
+      const unsigned low=span?(span-1)/16:0,high=(span+16)/16;
+      double elapsedTicks=double(g.elapsed)*ticks[i]/clockUs[i];
+      off=frames<low || frames>high || fabs(elapsedTicks-double(span))>4;
+    }
+  }
+#endif
+  if(off){++r.off;return;}
   g.valid=true;
 }
-static void count(unsigned n,Counts& c){
-  c.direct+=prime_small(n,checks);
+#ifdef BMI_RADIO
+static void capture(unsigned n);
+#endif
+static void count(unsigned n,Counts& c,bool mag=false){
+  bool hit=prime_small(n,checks);
+  c.direct+=hit;
+#ifdef BMI_RADIO
+  if(mag&&hit)capture(n);
+#endif
   if(n&1)return;
   bool lo=n && prime_small(n-1,checks), hi=prime_small(n+1,checks);
+#ifdef BMI_RADIO
+  if(mag&&lo)capture(n-1);
+  if(mag&&hi)capture(n+1);
+#endif
   c.below+=lo;c.above+=hi;c.both+=lo&&hi;
 }
 static void analyze(unsigned i,Result& r){
@@ -101,7 +175,7 @@ static void analyze(unsigned i,Result& r){
       int32_t y=int16_t(x);
       r.sum[a]+=y;r.negative+=y<0;r.odd+=x&1;
       count(x,r.raw);
-      count(unsigned(y<0?-y:y),r.mag);
+      count(unsigned(y<0?-y:y),r.mag,true);
     }
   }
 }
@@ -133,6 +207,9 @@ static unsigned configure(unsigned j){
   }
   return bad;
 }
+#ifdef BMI_WINDOWS
+#include "bmi_dynamic.h"
+#else
 static unsigned rates[4][4];
 static void run(void*){
   delay(72000);
@@ -191,4 +268,5 @@ static void tel(Out& o){
   }
   add(o,"}");
 }
+#endif
 }

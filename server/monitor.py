@@ -43,6 +43,7 @@ from battery import Batteries
 from safety import Guard
 from rimcal import RimCal
 import p3cal
+import bmi_cal
 import radio_map
 import prime_profile
 from analysis import G as G_STD, gyro_eps, rim_fit
@@ -445,6 +446,11 @@ def ingest(t, ip, text, live=False):
             if p["type"] == "p3":                      # калибровка медленным вращением: новые отрезки по номеру
                 prime_profile.take(mac, p, t)
                 p3cal_take(mac, t, p)
+                if live and "bc" in p and a.get("registered") and p.get("fw") in ("bmi-cal1","bmi-cal2"):
+                    try:
+                        bmi_cal.session.take(a["id"], mac, p, t)
+                    except (KeyError, TypeError, ValueError):
+                        stats["bad"] += 1
             recent.setdefault(mac, deque(maxlen=RECENT_LEN)).append({"rx": round(t, 3), **p})
             return
         if p.get("type") == "links":
@@ -547,7 +553,7 @@ def ingest(t, ip, text, live=False):
             if live:
                 if p.get("lp"):                       # проверка простого — вне замка (2048 бит — 0,3 с)
                     prm_queue.put((verify_prime, (a, p.get("lp"), p.get("bits"))))
-                want = control["desired"].get(mac)
+                want = bmi_clock.selected(mac, control["desired"].get(mac))
                 # шаг на агенте кончился сам (done = наш номер): агент стоит с обычной телеметрией — так и запомнить,
                 # иначе повтор настройки (run 1, молчание) запустил бы счёт заново и стёр итоги
                 if want and want.get("run") and want.get("dur") and p.get("done") == want["cid"] and p.get("cid") == want["cid"]:
@@ -1333,6 +1339,8 @@ def p3cal_state():
         cb = {m: dict(v) for m, v in control["cb"].items()}
     return {"sens": out, "cb": cb}
 
+
+import bmi_clock
 
 def cfg_line(c):
     line = (f"CFG cid={c['cid']} src={c['src']} bits={c['bits']} nb={c['nb']} all={c['all']} td={c['td']}"
@@ -2920,7 +2928,7 @@ def control_status():
         st = a.get("stel")
         if a["gen"] is None and not st and mac not in control["desired"]:
             continue
-        want = control["desired"].get(mac)
+        want = bmi_clock.selected(mac, control["desired"].get(mac))
         g = a["gen"] or st or {}
         applied = {k: g.get(k) for k in APPLIED_KEYS} if (a["gen"] or st) else None
         out[mac] = {"desired": want, "applied": applied, "ack": a["ack"], "static": bool(st),
@@ -3970,6 +3978,18 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(motors_state())
         if u.path == "/api/rimcal":                    # калибровка колеса: гироскоп по тяжести, тахометр, радиусы агентов
             return self.send_json(rimcal_state())
+        if u.path == "/bmi-cal":
+            return self.send_file(os.path.join(STATIC, "bmi-cal.html"), "text/html; charset=utf-8")
+        if u.path == "/api/bmi-windows":
+            with lock:
+                boards = {k: dict(v) for k, v in agents.items()}
+            return self.send_json(bmi_cal.windows(DATA, boards))
+        if u.path == "/api/bmi-cal":
+            snapshot = bmi_cal.session.snapshot(fit=q.get("fit") == "1")
+            with lock:
+                snapshot["clock"] = bmi_clock.status(agents, control)
+                snapshot["temperatures"] = bmi_clock.temperatures(agents)
+            return self.send_json(snapshot)
         if u.path == "/api/p3cal":                     # калибровка датчиков окон медленным вращением: отрезки и сдвиги
             return self.send_json(p3cal_state())
         if u.path == "/api/rig":                       # установка руками: расстояние между колёсами и история изменений
@@ -4085,11 +4105,40 @@ class Handler(BaseHTTPRequestHandler):
                           "/api/static/baseline", "/api/ota",
                           "/api/usb", "/api/rest_rot", "/api/telemetry", "/api/ident", "/api/reboot", "/api/cmd", "/api/motors", "/api/coils",
                           "/api/battery", "/api/rig", "/api/fleet", "/api/clientlog", "/api/rimcal", "/api/safety",
-                          "/api/p3cal"):
+                          "/api/p3cal", "/api/bmi-cal"):
             return self.send_error(404)
         try:
             n = int(self.headers.get("Content-Length", 0))
             body = json.loads(self.rfile.read(n).decode("utf-8") or "{}")
+            if u.path == "/api/bmi-cal":
+                action = body.get("action")
+                if action in ("clock", "clock-stop"):
+                    if self.client_address[0] not in ("127.0.0.1","::1"):
+                        return self.send_error(403)
+                    with lock:
+                        if action == "clock":
+                            result = bmi_clock.start(agents, control, body.get("agents"),
+                                                     body.get("seconds",90), _replay["on"])
+                            save_control()  # reserve cid, keep idle configs on disk
+                        else:
+                            bmi_clock.active.clear()
+                            result = {"stopped":True}
+                    return self.send_json(result)
+                if action in ("apply", "disarm"):
+                    with lock:
+                        boards = {k: dict(v) for k, v in agents.items()}
+                    return self.send_json(bmi_cal.dispatch(DATA, body.get("profile"), boards,
+                                                          send_line, stop=action == "disarm"))
+                session = bmi_cal.session
+                if action == "start":
+                    session.start(body.get("agents"))
+                elif action == "stop":
+                    return self.send_json(session.snapshot(fit=True, stop=True))
+                elif action == "save":
+                    return self.send_json({"saved": session.save(DATA)})
+                else:
+                    raise ValueError("start / stop / save")
+                return self.send_json(session.snapshot())
             if u.path == "/api/static/baseline":
                 if not watch:
                     raise ValueError(WATCH_ERR)

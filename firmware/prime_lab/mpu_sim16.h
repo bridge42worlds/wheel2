@@ -251,6 +251,9 @@ static bool simTel(Out& o) {
     add(o,"]");
   }
 #endif
+#ifdef MPU_TEMP24
+  emitTemp24(o);
+#endif
   if(n) profiles[j].emit(o);
 #ifdef MPU_OVERLAP24
   add(o,",\"periodUs\":%u",periodUs(j));
@@ -362,6 +365,10 @@ static void simulate16(BenchSensor* m) {
 #endif
       if(compute>stats.maxCompute) stats.maxCompute=compute;
       if(ready>stats.maxReady) stats.maxReady=ready;
+#ifdef MPU_TEMP24
+      // No additional FIFO fields. 200 ms minimum slack before the next turn.
+      if(micros()-due+200000u<cycleUs)sampleTemp24();
+#endif
     }
     __atomic_store_n(&simDone,j+1,__ATOMIC_RELEASE);
   }

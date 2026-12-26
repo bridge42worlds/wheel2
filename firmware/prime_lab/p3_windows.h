@@ -19,6 +19,9 @@
 #include "jsonout.h"
 
 namespace p3 {
+#ifdef BMI_WINDOWS
+bool windowCommand(const char*,unsigned);
+#endif
 
 static const int NSENS = 2;
 static const int MAXREC = 384;        // записей в одном окне: буфер датчика 4 кБ — 341 запись

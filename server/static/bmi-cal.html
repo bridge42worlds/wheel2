@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Калибровка BMI160</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eef3f6;color:#173349;font:16px/1.5 system-ui}
+main{max-width:1080px;margin:auto;padding:28px 16px}a{color:#02675f}h1{font-size:clamp(24px,4vw,36px);margin:12px 0 4px}
+section{background:white;border:1px solid #d6e0e6;border-radius:14px;margin:18px 0;padding:20px;overflow:auto}
+h2{font-size:19px;margin:0 0 10px}select,button,input{font:inherit;padding:10px 14px;border-radius:8px;border:1px solid #a1b7c3;background:white;color:inherit}
+button{cursor:pointer;font-weight:600}button:disabled{opacity:.4;cursor:default}#start{background:#00685e;color:white}
+.row{display:flex;gap:10px;flex-wrap:wrap;margin:10px 0}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+td,th{text-align:left;white-space:nowrap;padding:9px 12px;border-bottom:1px solid #ebeff3}th,small{color:#536d80;font-size:14px}
+.ok{color:#00685e}.bad{color:#9d4100}#msg{font-weight:600}p{max-width:90ch}
+</style>
+<main>
+<a href="/">← Установка</a>
+<h1>Калибровка колеса · BMI160</h1>
+<small>±8 g · 4 датчика на агенте · 18° · прошивка bmi-cal2</small>
+<section>
+<h2>Температура микросхем, °C</h2>
+<div id="temperatures" style="overflow:auto"></div>
+<small>ESP32 и датчики нагреваются сами. Это температура кристаллов, а не воздуха. Прочерк означает отсутствие свежего измерения. Ошибки XYZ и температуры суммируются с момента загрузки. Номер IMU соответствует порядку каналов прошивки. Для №24 порядок A68, A69, B68, B69.</small>
+<h2>Запись с одного колеса</h2>
+<label for="agents">Номера агентов в порядке прохождения верхней точки, через пробел</label>
+<div class="row">
+<input id="agents" value="25 22 23" size="20">
+<button id="clockOn">Метки от №24 на 5 мин</button>
+<button id="clockOff" disabled>Отключить метки</button>
+<span id="clockStatus" aria-live="polite"></span>
+<small id="beacons" title="Платы отчитываются в разное время. Разность счётчиков не равна числу потерь."></small>
+<button id="start">Начать запись</button><button id="stop">Завершить</button>
+<button id="fit">Рассчитать</button><button id="save">Сохранить профиль</button>
+</div>
+<p>Моторы управляются отдельно. Сначала запишите покой. Затем нужны две устойчивые скорости с разницей не менее 25%. Запишите по 30 секунд на каждой и ещё 12 секунд для проверки. Направление вращения должно оставаться одним и тем же.</p>
+<small>В памяти остаются последние 10 минут. Новая запись заменит предыдущую. Сохранение создаёт файл без изменения настроек агентов.</small>
+<p id="status"></p><div id="live"></div><div id="msg" role="status"></div>
+</section>
+<section><h2>Поправки датчиков</h2><div id="models">После записи нажмите «Рассчитать».</div></section>
+<section><h2>Перекрытие соседних окон</h2><div id="edges">Полный круг требует шести агентов с общей меткой времени.</div>
+<small>Положительное перекрытие — расчётная оценка. Разброс показывает отклонение от медианы. Систематическую ошибку синхронизации проверяем отдельно.</small></section>
+<section>
+<h2>Окна по профилю · bmi-win1 / bmi-air1</h2>
+<p>Выберите файл для собранного колеса. Применение запускает сбор до 240 проходов на каждом агенте при устойчивом вращении. Моторы управляются отдельно. Повторное применение начинает новый прогон.</p>
+<div class="row"><select id="profile" aria-label="Профиль"></select>
+<button id="apply">Применить и начать</button><button id="disarm">Остановить сбор</button></div>
+<div id="notice" role="status"></div><div id="boards"></div>
+<small>Подтверждение — совпадение номера запуска в свежих отчётах всех выбранных агентов. Потери привязки до первого окна в число пропусков не входят.</small>
+</section>
+</main>
+<script>
+const el=id=>document.getElementById(id)
+const labels={fit:'Модель получена',need_speeds:'Нужны обороты на двух скоростях',check_fit:'Проверить посадку',need_fit:'Ждём модели',need_sync:'Нет общей метки',need_overlap:'Мало общих оборотов',order:'Проверить порядок',gap:'Нет запаса',uncertain:'Разброс велик',covered:'Есть запас'}
+function table(id,heads,rows){
+ const t=document.createElement('table')
+ for(const [i,row] of [heads,...rows].entries()){
+  const tr=t.insertRow()
+  for(const value of row){
+   const c=document.createElement(i?'td':'th')
+   c.textContent=labels[value]??value??'—'
+   if(i&&typeof value==='string'&&value.startsWith('Нет '))c.className='bad'
+   if(i&&String(heads[tr.cells.length-1]).startsWith('Ошибки')&&value>0)c.className='bad'
+   if(labels[value])c.className=['fit','covered'].includes(value)?'ok':'bad'
+   tr.append(c)
+  }
+ }
+ el(id).replaceChildren(t)
+}
+let busy=false
+async function refresh(action=''){
+ if(busy)return
+ busy=true
+ try{
+ const post=action && action!=='fit'
+ const r=await fetch('/api/bmi-cal'+(action==='fit'?'?fit=1':''),post?{method:'POST',body:JSON.stringify({action,agents:el('agents').value.trim().split(/[, ]+/).map(Number)})}:{cache:'no-store'})
+ const d=await r.json()
+ if(!r.ok||d.error)throw Error(d.error||r.status)
+ if(d.temperatures)table('temperatures',['№','Прошивка','Состояние','ESP32','IMU 1','IMU 2','IMU 3','IMU 4','Ошибки XYZ','Ошибки °C'],d.temperatures.map(t=>{
+   const missing=Number.isInteger(t.mask)?[1,2,3,4].filter(i=>!(t.mask&(1<<(i-1)))):[]
+   const status=!t.fresh?'Нет связи':missing.length?'Нет IMU '+missing.join(', '):
+     t.fw.startsWith('bmi-')&&t.mask==null?'Нет данных':
+     ['bmi-cal2','mpu24-net20','mpu24-net21'].includes(t.fw)&&t.imu.includes(null)?'Нет температуры':'На связи'
+   return [t.id,t.fw,status,t.esp,...t.imu.map(x=>x==null?null:x.toFixed(2)),t.xyz_errors,t.errors]
+ }))
+ if(d.clock){
+   const members=d.clock.filter(b=>!b.leader)
+   const ready=members.length>=2 && members.every(b=>b.group && b.group===members[0].group) && d.clock.some(b=>b.leader && b.live)
+   el('beacons').textContent=d.clock.length?'Маяки с начала серии · '+d.clock.map(b=>
+     '№'+b.id+(b.leader?' отправлено ':' принято ')+(b.beacons??'—')).join(' · '):''
+   el('clockOn').disabled=!!d.clock.length
+   el('clockOff').disabled=!d.clock.length
+   el('clockStatus').textContent=d.clock.length?
+     (ready?'Общее время':'Ожидание меток')+' · '+d.clock[0].remaining+' с · '+members.map(b=>'№'+b.id+' '+(b.offset_us??'—')+' мкс').join(' · '):'Метки №24 выключены'
+ }
+ if(action)el('msg').textContent=''
+ if(d.saved){el('msg').textContent='Сохранено в bmi-cal/'+d.saved;return}
+ el('status').textContent=d.active?'Идёт запись':d.agents.length?'Запись остановлена':'Ожидание записи'
+ el('start').disabled=el('agents').disabled=d.active
+ el('stop').disabled=!d.active
+ el('fit').disabled=!d.agents.length
+ el('save').disabled=d.active||!d.agents.length
+ if(d.active)el('agents').value=d.agents.join(' ')
+ if(action==='start'){el('models').replaceChildren();el('edges').replaceChildren()}
+ table('live',['Агент','Датчики','Отсчётов на датчик','Ошибки чтения','Возраст пакета, с'],d.agents.map(a=>{
+ const p=d.info[a]
+ return [a,[1,2,3,4].filter(i=>p.mask&(1<<(i-1))).join(' · ')||'—',p.samples,p.errors,p.rx?Math.max(0,Date.now()/1000-p.rx).toFixed(1):'—']
+ }))
+ if(d.sensors){
+ table('models',['Плата / датчик','Отрезки','Смещение XYZ, mg','Радиус, мм','Ошибка проверки, mg','Статус'],d.sensors.map(s=>[s.agent+'/'+s.sensor,s.segments,s.model?.bias_mg.join(' / '),s.model?.r_mm,s.holdout_mg,s.state]))
+ table('edges',['Пара','Шаг, °','Перекрытие, °','Разброс, °','Статус'],d.edges.map(e=>[e.from.join('/')+' → '+e.to.join('/'),e.step_deg,e.overlap_deg,e.spread_deg,e.state]))
+ }
+ }catch(e){el('msg').textContent=e.message}finally{busy=false}
+}
+for(const id of ['start','stop','fit','save'])el(id).onclick=()=>refresh(id)
+refresh();setInterval(()=>refresh(),2500)
+let revision=null, targets=[], stale=false
+async function windows(action){
+ try{
+  if(action){
+   const r=await fetch('/api/bmi-cal',{method:'POST',body:JSON.stringify({action,profile:el('profile').value})})
+   const res=await r.json()
+   if(!r.ok||res.error)throw Error(res.error||r.status)
+   revision=res.revision
+   targets=res.sent
+   stale=res.offline.length>0
+   el('notice').textContent='Команда '+revision+' отправлена платам '+targets.join(', ')+(stale?' · недоступны '+res.offline.join(', '):'')
+  }
+  const r=await fetch('/api/bmi-windows',{cache:'no-store'})
+  const d=await r.json()
+  const sel=el('profile')
+  if([...sel.options].map(o=>o.value).join()!=d.profiles.join()){
+    const prev=sel.value
+    sel.replaceChildren(...d.profiles.map(p=>new Option(p,p)))
+    if(d.profiles.includes(prev))sel.value=prev
+  }
+  el('apply').disabled=el('disarm').disabled=!sel.value
+  table('boards',['Агент','Запуск','Об/мин','Окно, мс','Полных / начато','Пропуски','ABS с ±1','Таблиц собрано','Отправлено / циклов','Услышаны все 6','Последний пакет, пик мс','Состояние'],d.boards.map(b=>{
+    const p=b.report||{}
+    const status=b.age>5?'Нет связи':p.fault?'Ошибка '+p.fault:targets.includes(b.agent)&&revision!==p.rev?'Ждём ответа':!p.rev?'Ожидание':p.armed===(p.air?241:240)?'Завершено':p.armed?'Сбор':'Поиск фазы'
+    return [b.agent,p.rev,p.period?(60e6/p.period).toFixed(2):null,p.width?(p.width/1000).toFixed(2):null,(p.good??0)+' / '+(p.armed??0),p.miss,p.abs,p.air?.formed,p.air?(p.air.sent+" / "+p.air.rounds):null,p.air?.heard_all,p.air?.peak_ms,status]
+  }))
+ }catch(e){el('notice').textContent=e.message}
+}
+for(const id of ['apply','disarm'])el(id).onclick=()=>windows(id)
+windows();setInterval(()=>windows(),2500)
+async function clockCommand(action){
+ try{
+  const agents=el('agents').value.trim().split(/[, ]+/).map(Number)
+  const r=await fetch('/api/bmi-cal',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,agents,seconds:300})})
+  const d=await r.json()
+  if(!r.ok||d.error)throw Error(d.error||r.status)
+  el('msg').textContent=''
+ }catch(e){el('msg').textContent=e.message}
+}
+el('clockOn').onclick=()=>clockCommand('clock')
+el('clockOff').onclick=()=>clockCommand('clock-stop')
+</script>
+</html>

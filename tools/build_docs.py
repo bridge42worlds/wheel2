@@ -682,9 +682,14 @@ def site_pages(lang, static=False):
     LANG = lang
     files = {}
     # Linked from phase3_cycles, without adding each bench report to the global menu.
-    reports = [("mpu24_results", "Стенд №24", "", "")] if lang == "ru" else []
+    reports = [("bmi_windows", "BMI160", "", ""), ("mpu24_results", "Стенд №24", "", "")] if lang == "ru" else []
+    bench = ("clock-2026-12-25", "stand-2026-12-25")
+    if lang == "ru":
+        reports.extend((n,n,"","") for n in (*bench,"BMI160-25-four","bmi-bench-2026-12-26"))
     for name, title, _, live in PAGES + reports:
         path = os.path.join(EN if lang == "en" else DOCS, name + ".md")
+        if lang == "ru" and name in bench:
+            path = os.path.join(DOCS,"bench",name+".md")
         if os.path.exists(path):
             body, h1, toc = render(open(path, encoding="utf-8").read())
             files[name + ".html"] = page(name, h1 or page_title(name, lang), body, toc, live, static, lang)

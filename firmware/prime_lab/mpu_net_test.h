@@ -222,6 +222,44 @@ static bool inspectRaw(BenchSensor& x,int mode,int slot) {
 }
 #endif
 #ifdef MPU_SIM16
+#ifdef MPU_TEMP24
+// Called only on the bus-owning task, never inside capture or parallel drains.
+static BenchSensor* tempDevices;
+static portMUX_TYPE tempLock24=portMUX_INITIALIZER_UNLOCKED;
+struct MpuTemp { int raw[4],who[4]; unsigned mask,errors,reads,peakUs,stamp; };
+static MpuTemp temperature24;
+static void sampleTemp24(){
+  if(!tempDevices)return;
+  uint32_t now=millis();
+  if(temperature24.reads && now-temperature24.stamp<2000)return;
+  MpuTemp v=temperature24;
+  v.mask=0; v.stamp=now; ++v.reads;
+  uint32_t start=micros();
+  for(int i=0;i<4;i++){
+    auto& m=tempDevices[i];
+    uint8_t b[2];
+    v.who[i]=m.who;
+    if(m.readReg(0x41,b,2)){
+      v.raw[i]=int16_t(256*b[0]+b[1]);
+      v.mask|=1u<<i;
+    }else ++v.errors;
+  }
+  unsigned elapsed=micros()-start;
+  if(elapsed>v.peakUs)v.peakUs=elapsed;
+  portENTER_CRITICAL(&tempLock24);
+  temperature24=v;
+  portEXIT_CRITICAL(&tempLock24);
+}
+static void emitTemp24(Out& o){
+  portENTER_CRITICAL(&tempLock24);
+  auto v=temperature24;
+  portEXIT_CRITICAL(&tempLock24);
+  if(!v.reads)return;
+  add(o,",\"mt\":[%u,%u,%u,%u,%u",v.mask,v.errors,v.reads,v.peakUs,unsigned(millis()-v.stamp));
+  for(int i=0;i<4;i++)add(o,",%d,%d",v.who[i],v.raw[i]);
+  add(o,"]");
+}
+#endif
 #include "mpu_sim16.h"
 #endif
 static void run_fifo_test() {
@@ -238,6 +276,9 @@ static void run_fifo_test() {
   for(int i=0;i<4;++i) if(bench[i][0]!=1) return;
 #ifdef MPU_RAW_PROBE
 #ifdef MPU_SIM16
+#ifdef MPU_TEMP24
+  tempDevices=m;
+#endif
   simulate16(m);
 #else
   for(int mode=0;mode<NM;mode++) {

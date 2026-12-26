@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>№25 · четыре BMI160 · сравнение RAW и ABS · Колесо-2</title>
+<style>
+:root { --bg:#f6f5f2; --card:#ffffff; --ink:#1d2228; --mut:#6b7380; --line:#ddd9d0; --soft:#efece6; --on:#0072B2;
+        --warn:#E69F00; --ok:#009E73; --code:#f1eee8; --sb:#D55E00; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --bg:#15181c; --card:#1e2228; --ink:#e8eaed; --mut:#9aa1ab; --line:#353b44; --soft:#262b33;
+          --on:#56B4E9; --code:#262b33; --sb:#ff8a4c; color-scheme:dark; }
+}
+:root[data-theme="dark"] { --bg:#15181c; --card:#1e2228; --ink:#e8eaed; --mut:#9aa1ab; --line:#353b44; --soft:#262b33;
+          --on:#56B4E9; --code:#262b33; --sb:#ff8a4c; color-scheme:dark; }
+* { box-sizing:border-box; }
+body { margin:0; font:15px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--ink); }
+a { color:var(--on); }
+header { padding:10px 18px; display:flex; gap:16px; align-items:baseline; flex-wrap:wrap; border-bottom:1px solid var(--line);
+         background:var(--card); position:sticky; top:env(safe-area-inset-top, 0px); z-index:2; }
+header .brand { font-weight:700; font-size:16px; text-decoration:none; color:var(--ink); }
+header nav { display:flex; gap:14px; flex-wrap:wrap; font-size:13px; }
+.layout { display:grid; grid-template-columns:250px minmax(0, 1fr); gap:24px; max-width:1240px; margin:0 auto; padding:18px; }
+aside { position:sticky; top:62px; align-self:start; max-height:calc(100vh - 80px); overflow:auto; font-size:13px; }
+aside h4 { margin:0 0 6px; font-size:12px; text-transform:uppercase; letter-spacing:.04em; color:var(--mut); }
+aside ul { list-style:none; margin:0 0 16px; padding:0; }
+aside li { margin:2px 0; }
+aside a { text-decoration:none; display:block; padding:3px 8px; border-radius:6px; }
+aside a.cur { background:var(--soft); color:var(--ink); font-weight:650; }
+aside .toc a { padding:2px 8px; color:var(--mut); }
+aside .toc .l3 a { padding-left:20px; }
+main.doc { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:22px 30px 30px; min-width:0; }
+main.doc h1 { font-size:26px; line-height:1.25; margin:0 0 14px; }
+main.doc h2 { font-size:20px; margin:30px 0 10px; padding-top:10px; border-top:1px solid var(--soft); }
+main.doc h3 { font-size:16.5px; margin:22px 0 8px; }
+main.doc h4 { font-size:15px; margin:18px 0 6px; }
+main.doc h2 a.anc, main.doc h3 a.anc { opacity:0; margin-left:6px; text-decoration:none; color:var(--mut); }
+main.doc h2:hover a.anc, main.doc h3:hover a.anc { opacity:1; }
+code { font:13px/1.4 ui-monospace, Consolas, monospace; background:var(--code); padding:1px 5px; border-radius:4px; }
+pre { background:var(--code); padding:12px 14px; border-radius:8px; overflow:auto; }
+pre code { padding:0; background:none; font-size:12.5px; }
+.tw { overflow-x:auto; margin:10px 0 14px; }
+table { border-collapse:collapse; font-size:13.5px; min-width:60%; }
+th, td { border:1px solid var(--line); padding:5px 9px; vertical-align:top; text-align:left; }
+th { background:var(--soft); font-weight:650; }
+td.r, th.r { text-align:right; } td.c, th.c { text-align:center; }
+hr { border:0; border-top:1px solid var(--line); margin:24px 0; }
+figure { margin:16px 0 22px; }
+figure img { display:block; max-width:100%; height:auto; background:#fff; border:1px solid var(--line); border-radius:8px; }
+figcaption { color:var(--mut); font-size:13px; margin-top:6px; }
+.flowbox { margin:12px 0 18px; }
+.flowbox iframe { width:100%; height:min(82vh, 860px); border:1px solid var(--line); border-radius:8px; background:var(--bg); display:block; }
+.flowbox .small { font-size:13px; color:var(--mut); margin-top:4px; }
+li { margin:3px 0; }
+.live { display:inline-flex; gap:6px; align-items:center; padding:6px 12px; border:1px solid var(--on); border-radius:8px;
+        text-decoration:none; font-size:14px; margin:0 0 12px; }
+.preamble { display:flex; flex-direction:column; gap:4px; margin:14px 0 18px; padding:12px 16px; border:1px solid var(--line);
+             border-left:4px solid var(--on); border-radius:8px; background:var(--soft); color:var(--ink); text-decoration:none; }
+.preamble b { color:var(--on); }
+.preamble q { font-style:italic; quotes:"«" "»"; }
+.preamble span { font-size:13px; color:var(--mut); }
+.cards { display:grid; grid-template-columns:repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap:12px; margin:14px 0; }
+.card { border:1px solid var(--line); border-radius:10px; padding:12px 14px; background:var(--card); }
+.card h3 { margin:0 0 6px; font-size:16px; }
+.card p { margin:0; color:var(--mut); font-size:13.5px; }
+.mut { color:var(--mut); }
+footer { max-width:1240px; margin:0 auto; padding:0 18px 24px; font-size:12px; color:var(--mut); }
+svg text { font-family:system-ui, -apple-system, "Segoe UI", sans-serif; fill:var(--ink); }
+svg .m { fill:var(--mut); } svg .ta { fill:var(--on); } svg .sa { stroke:var(--on); } svg .tb { fill:var(--sb); } svg .sb { stroke:var(--sb); }
+@media (max-width:880px) {
+  .layout { grid-template-columns:1fr; padding:10px; gap:10px; }
+  aside { position:static; max-height:none; }
+  aside ul { display:flex; flex-wrap:wrap; gap:4px; margin-bottom:4px; }
+  aside a { border:1px solid var(--line); }
+  aside .toc, aside h4 + ul.toc, aside h4:nth-of-type(2) { display:none; }
+  main.doc { padding:16px; }
+}
+@media print { header, aside { display:none; } .layout { display:block; } main.doc { border:0; } }
+</style>
+</head>
+<body>
+<header>
+  <a class="brand" href="index.html">Колесо-2 · документация</a>
+  <nav><a href="/" target="plan">▦ Установка</a><a href="/flow" target="flow">↻ Как работает</a><a href="preamble.html">✦ Преамбула</a><a href="en/index.html" hreflang="en" title="English version"><b>EN</b></a></nav>
+</header>
+<div class="layout">
+  <aside>
+    <h4>Документы</h4>
+    <ul><li><a href="index.html">Обзор</a></li><li><a href="preamble.html">Преамбула</a></li><li><a href="handover.html">Памятка экспериментатору</a></li><li><a href="phase3_cycles.html">Сбор по оборотам</a></li><li><a href="phase3.html">Фаза 3</a></li><li><a href="safety.html">Безопасность</a></li><li><a href="pair.html">Пара колёс на старой установке</a></li><li><a href="p3cal.html">Калибровка датчиков окон</a></li><li><a href="how_it_works.html">Как всё работает</a></li><li><a href="modes.html">Режимы</a></li><li><a href="wiring.html">Схемы подключения</a></li><li><a href="coil_test.html">Катушка на выносливость</a></li><li><a href="check_2026-11-03.html">Первая полная проверка</a></li><li><a href="toroid_field.html">Поле тороида — расчёт</a></li><li><a href="spec.html">Спецификация и смета</a></li><li><a href="sensors.html">Датчики, телефон, моторы и катушки</a></li><li><a href="static_watch.html">Статика: эталон и слежение</a></li><li><a href="program.html">Эксперимент и программа</a></li><li><a href="group_protocol.html">Групповой режим</a></li><li><a href="scatter.html">Поглощение</a></li><li><a href="randomness.html">Откуда берётся случайность</a></li><li><a href="thermal.html">Температура агентов</a></li></ul>
+
+
+  </aside>
+  <main class="doc">
+
+<h1>№25 · четыре BMI160 · сравнение RAW и ABS</h1>
+<p>Стендовая версия bmi25-four1 для XIAO ESP32-S3. Сборка через tools/build_bmi25_four.ps1. Для OTA нужен build/bmi25-four1/prime_lab.ino.bin. Скрипт только собирает образ.</p>
+<p><a href="BMI160-4.pdf">Схема подключения</a></p>
+<div class="tw"><table><thead><tr><th>Номер по ободу</th><th>SDA / SCL</th><th>Адрес</th></tr></thead><tbody>
+<tr><td>1</td><td>D4 / D5</td><td>0x68</td></tr>
+<tr><td>2</td><td>D8 / D9</td><td>0x68</td></tr>
+<tr><td>3</td><td>D4 / D5</td><td>0x69</td></tr>
+<tr><td>4</td><td>D8 / D9</td><td>0x69</td></tr>
+</tbody></table></div>
+<p>После загрузки плата ждёт 72 с и опрашивает четыре адреса до появления всех CHIP_ID 0xD1. В p3.bmi4 младшие 4 бита mask соответствуют датчикам 1–4. Полный набор равен 15. Ненулевой fail указывает на ошибку настройки или проверки часов по той же маске. Перезапуск начинает опыт заново.</p>
+<p>Платы неподвижны. Во время серии их положение не менять. Последовательно ±2, ±4, ±8, ±16 g. Каждый диапазон сразу для четырёх модулей. Номинально 1600 Гц, FIFO до цифрового фильтра, XYZ без гироскопа. Перед каждой серией индивидуальная проверка SensorTime за 5 с. По 240 оборотов при 74 об/мин, шаг 15°, окно 18° (40541 мкс), сбор в перекрывающихся окнах, чтение после выхода. Около 14 минут после начала измерений. Прикладной обмен отложен на время четырёх окон. Нет радиообмена таблицами и управления моторами.</p>
+<p>Для каждого принятого 16-битного кода x считаются RAW = uint16(x) и ABS = |int16(x)| в расширенном типе. Для обеих ветвей массив из четырёх счётчиков содержит прямые простые, нижних и верхних соседей чётных, число центров близнецов. Суммируются только первые три. Повторы сохраняются. Сравнивать методы внутри одного датчика и диапазона. Различия между платами могут зависеть от ориентации.</p>
+<p>Годность требует успешного чтения, ошибки старта и ширины не более 500 мкс, отсутствия заполнения до 1020 байт на выходе и числа кадров в пределах округления по измеренному такту. ok — годные окна датчика, complete — обороты со всеми четырьмя. Страницы результатов повторяются. После done=4 дождаться всех 16 строк.</p>
+<p>python tools/bmi25_four.py data/raw/YYYY-MM-DD.jsonl &gt; build/bmi25-results.csv</p>
+<p>Проверка на ПК через C++17 с включёнными assert. tools/test_bmi25_four.cpp подменяет Wire и часы, выдаёт синтетический JSONL для проверки выгрузки. Физический стенд проверяется отдельно.</p>
+  </main>
+</div>
+<footer>Страница собрана из docs/BMI160-25-four.md командой tools/build_docs.py — правьте markdown. Ссылки на установку и живую схему
+работают, когда документация открыта с сервера (http://&lt;сервер&gt;:8090/docs/).</footer>
+</body>
+</html>

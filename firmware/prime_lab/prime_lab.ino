@@ -55,8 +55,24 @@
 
 #ifdef BMI160_PROBE
 #undef FW_VERSION
-#ifdef BMI25_TEST
-#ifdef BMI25_FOUR
+#ifdef BMI_CAL
+#ifdef BMI_BUS_DIAG
+#define FW_VERSION "bmi-bus1"
+#else
+#define FW_VERSION "bmi-cal2"
+#endif
+#elif defined(BMI25_TEST)
+#ifdef BMI_WINDOWS
+#ifdef BMI_RADIO
+#ifdef BMI_SIM
+#define FW_VERSION "bmi-sim9"
+#else
+#define FW_VERSION "bmi-air1"
+#endif
+#else
+#define FW_VERSION "bmi-win1"
+#endif
+#elif defined(BMI25_FOUR)
 #define FW_VERSION "bmi25-four1"
 #elif defined(BMI25_CADENCE)
 #define FW_VERSION "bmi25-test2"
@@ -86,7 +102,13 @@
 #ifdef MPU_BOOT_TEST
 #undef FW_VERSION
 #if defined(MPU_TUNE18)
+#ifdef MPU_FAST_CLOCK
+#define FW_VERSION "mpu24-net21"
+#elif defined(MPU_TEMP24)
+#define FW_VERSION "mpu24-net20"
+#else
 #define FW_VERSION "mpu24-net19"
+#endif
 #elif defined(MPU_PARALLEL24)
 #define FW_VERSION "mpu24-net14"
 #elif defined(MPU_OVERLAP24)
@@ -1440,6 +1462,9 @@ static void handle_cmd(char* line, IPAddress from, WiFiUDP& udp) {
     Serial.printf("CMD rejected from %s (server %s): %.40s\n", from.toString().c_str(), g_srv_ip.toString().c_str(), line);
     return;
   }
+#ifdef BMI_WINDOWS
+  if(g_srv_port && p3::windowCommand(line,agent::device_id()))return;
+#endif
   if (strncmp(line, "REBOOT", 6) == 0 && fixed_role(g_boot_role) && g_boot_role == ROLE_M) {   // плата моторов/катушки
     Serial.println("CMD REBOOT");                   // зависла (06.11: мост «ведёт», колесо стоит) — перезапуск по команде
     if (g_boot_role == ROLE_M) motor::stop();
@@ -1612,7 +1637,7 @@ static void comms_task(void*) {
 #if defined(MPU_TUNE18) || defined(BMI25_CADENCE) || defined(BMI25_FOUR)
     // Bench only. Keep application telemetry outside the four adjacent gates.
     uint32_t remaining=__atomic_load_n(&p3::quietUntil18,__ATOMIC_ACQUIRE)-micros();
-    if(remaining>0 && remaining<200000){vTaskDelay(1);continue;}
+    if(remaining>0 && remaining<330000){vTaskDelay(1);continue;}
 #endif
     int n = beacon.parsePacket();
     if (n > 0) {

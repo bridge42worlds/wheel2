@@ -126,6 +126,8 @@ struct Cfg {
   uint8_t  win = 30, pp = 15, kn = 0, wd = 0;   // wd — окно по времени, мс (тогда его полуширина — по скорости)           // по попаданиям: ширина окна и шаг попаданий, градусы; К первого датчика
   uint8_t  vn = 5, vr = 1, vc = 0, ng = 0;
   bool batch = false;
+  // Calibration only. Keep experiment scheduling and the receiver TTL unchanged.
+  bool calBeacons = false;
   uint8_t  hs = 1;                              // 0 — числа без хеша: показание оси (до 4 байт) справа в 32-байтном слоте
   uint8_t  va = 0;                              // накопление (только по попаданиям)
   uint16_t vj = 40, vs = 80;
@@ -1035,6 +1037,19 @@ static void a_final() {
 
 static volatile int64_t s_sync_t = 0;           // когда пришла последняя метка ведущего (0 — не было)
 
+#ifdef BMI_CAL
+static portMUX_TYPE calMux=portMUX_INITIALIZER_UNLOCKED;
+static int64_t calAt,calOffset;
+static uint32_t calGroup;
+uint32_t calClock(int64_t& offset){
+  portENTER_CRITICAL(&calMux);
+  offset=calOffset;
+  const uint32_t id=calGroup;
+  const int64_t age=esp_timer_get_time()-calAt;
+  portEXIT_CRITICAL(&calMux);
+  return age>=0 && age<1500000 ? id : 0;
+}
+#endif
 static void a_on_sync(const Sync& m, int64_t t_rx) {
   if (m.nslots == 0 || m.nslots > MAX_GROUP || m.pairs > 4) return;
   if ((m.pairs == 0) != (s_c.mode == 2)) return;   // метка «по попаданиям» (pairs = 0) — только для этого режима
@@ -1045,6 +1060,11 @@ static void a_on_sync(const Sync& m, int64_t t_rx) {
   for (int i = 1; i < NOFF && i < s_noff; ++i)
     if (s_off[i] > off) off = s_off[i];
   s_off_now = off;
+#ifdef BMI_CAL
+  portENTER_CRITICAL(&calMux);
+  calAt=t_rx;calOffset=off;calGroup=m.vid;
+  portEXIT_CRITICAL(&calMux);
+#endif
   ++s_st.syn;
   s_miss = 0;
   if (s_c.mode == 2) return;                    // по попаданиям: метка — только время (и «ведущий слышен»)
@@ -1452,7 +1472,10 @@ static void m_p_tick(int64_t now) {             // ведущий: метка р
     m_rep.st_mask = 0;
     m_rep.ax_mask = 0;
   }
-  if (now - m_p_sync >= P_SYNC_US && p_air(now)) {
+  // Phase walks across the 1 s telemetry bursts. Four missing beacons
+  // still leave the previous timestamp valid for a 1500 ms freshness gate.
+  const int64_t interval = s_c.calBeacons ? 271000 : P_SYNC_US;
+  if (now - m_p_sync >= interval && p_air(now)) {
     m_p_sync = now;
     ++m_cyc;
     m_nslots = s_c.ng;
@@ -1526,6 +1549,9 @@ void configure(const GenConfig& c, int my_id) {
   n.pp = c.pp;
   n.kn = c.kn;
   n.master = c.vm;
+#ifdef MPU_FAST_CLOCK
+  n.calBeacons = c.vm && c.pc && c.vl==2 && c.p3 && !c.va && my_id==24;
+#endif
   n.ve = c.ve;
   n.vn = c.vn;
   n.vr = c.vr;
