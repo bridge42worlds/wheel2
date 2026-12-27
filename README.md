@@ -8,6 +8,8 @@
 
 **27 December · Wheel 1.** Six XIAO ESP32-S3 boards read 24 BMI160 accelerometers. The first wheel is being assembled. [Wiring and calibration (RU)](docs/bmi_windows.md) · [Bench log (RU)](docs/bmi-bench-2026-12-26.md) · [Physical map](docs/img/wheel1_map.svg) · [Project audit (RU)](docs/audit-2026-12-27.md)
 
+**Two-wheel simulation · 27 December.** Six agents per wheel shared and rebroadcast separate prime tables for 24 BMI160 and 24 MPU6500 sensors. All 12 agents confirmed all 6,100 groups. The slowest one-turn cycle took 764.1 ms out of 810.8 ms. The slowest ten-turn cycle took 2.556 s out of 8.108 s. A physical test is still pending. [Results and reproduction steps](docs/en/phase3_cycles.md)
+
 [Explore the rig in 3D (RU)](docs/calc/phase3-rig.html) · [Preview](docs/img/phase3-inspector.jpg). Save the HTML file and open it in a browser. Click a part to inspect its wiring and specifications. The model runs offline and sends no commands to the rig.
 
 With the harness in its sleeve, all 1800 timed windows were accepted in each one-minute run. All six boards completed the exchange on time in 74/74 cycles at rest and 57/74 during manual shaking. Both directions passed 240/240 cycles in a separate lossless simulation. Verification on the rotating wheel is pending.
@@ -93,6 +95,8 @@ Licence: MIT ([LICENSE](LICENSE)).
 ## Состояние проекта · декабрь 2026
 
 **27 декабря · первое колесо.** Шесть XIAO ESP32-S3, 24 акселерометра BMI160. Шина уложена в гофру. Идёт монтаж на обод. [Карта и калибровка](docs/bmi_windows.md) · [Результаты стенда](docs/bmi-bench-2026-12-26.md) · [Схема 24 мест](docs/img/wheel1_map.svg) · [Аудит проекта](docs/audit-2026-12-27.md)
+
+**27 декабря · эмуляция двух колёс.** Первое колесо на 24 BMI160, второе на 24 MPU6500. Все 12 агентов подтвердили 6100 групп, каждое колесо переизлучало свою таблицу. Худшее время за один оборот составило 764,1 мс при бюджете 810,8 мс, за десять оборотов — 2,556 с при бюджете 8,108 с. Испытание на двух физических колёсах ещё предстоит. [Результаты и порядок проверки](docs/phase3_cycles.md)
 
 [Интерактивная 3D-модель](docs/calc/phase3-rig.html) · [Пример карточки](docs/img/phase3-inspector.jpg). Сохраните HTML-файл и откройте его в браузере. Нажмите на деталь, чтобы увидеть схему и характеристики. Модель работает без сети и не отправляет команд на установку.
 

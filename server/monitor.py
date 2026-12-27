@@ -448,9 +448,11 @@ def ingest(t, ip, text, live=False):
         if p.get("type") in ("p3", "vl"):              # фаза 3: окна невесомости датчиков; залп (общее время, такты)
             a[p["type"]] = {"t": round(t, 3), **{k: v for k, v in p.items() if k not in ("v", "type", "mac", "fw", "sk")}}
             if p["type"] == "p3":                      # калибровка медленным вращением: новые отрезки по номеру
+                if "fw" in p:
+                    a["p3"]["fw"] = p["fw"]  # reject stale readiness after changing firmware
                 prime_profile.take(mac, p, t)
                 p3cal_take(mac, t, p)
-                if live and "bc" in p and a.get("registered") and p.get("fw") in ("bmi-cal1","bmi-cal2"):
+                if live and "bc" in p and a.get("registered") and p.get("fw") in bmi_cal.CAL_VERSIONS:
                     try:
                         bmi_cal.session.take(a["id"], mac, p, t)
                     except (KeyError, TypeError, ValueError):
@@ -3909,6 +3911,12 @@ def window_dispatch(body, stop):
             if not stop and _radio_cancel.is_set() and cmd!="BWM1 0":
                 raise ValueError("Запуск отменён")
             send_line(cmd, ip)
+        if body.get("action") in ("dual", "dual-stop"):
+            if not stop and (_replay["on"] or bmi_cal.session.snapshot()["active"]):
+                raise ValueError("Сначала завершите воспроизведение или запись калибровки")
+            return bmi_cal.dispatch_dual(DATA, body.get("profiles"), boards, send,
+                                         stop=stop, turns=body.get("turns", 240),
+                                         batch=body.get("batch", 1), directions=body.get("directions"))
         return bmi_cal.dispatch(DATA, body.get("profile"), boards, send, stop=stop,
                                 turns=body.get("turns",240), direction=body.get("direction","manual"),
                                 wheel=body.get("wheel"),
@@ -4262,8 +4270,8 @@ class Handler(BaseHTTPRequestHandler):
                             bmi_clock.active.clear()
                             result = {"stopped":True}
                     return self.send_json(result)
-                if action in ("apply", "disarm"):
-                    return self.send_json(window_dispatch(body, action=="disarm"))
+                if action in ("apply", "disarm", "dual", "dual-stop"):
+                    return self.send_json(window_dispatch(body, action in ("disarm", "dual-stop")))
                 session = bmi_cal.session
                 if action == "start":
                     session.start(body.get("agents"), body.get("direction", "manual"), body.get("wheel"))

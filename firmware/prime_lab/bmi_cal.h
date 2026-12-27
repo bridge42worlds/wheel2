@@ -1,5 +1,5 @@
 #pragma once
-// Diagnostic image only. Keep raw ?8 g XYZ apart from prime inputs.
+// Diagnostic image only. Keep raw ±8 g XYZ apart from prime inputs.
 // The ring spans slightly more than a 1 s telemetry interval.
 namespace bcal {
 struct Frame {int64_t us; uint8_t xyz[6];};
@@ -19,6 +19,23 @@ static bool read(unsigned i,uint8_t reg,uint8_t* b,size_t n){
   while(n--)*b++=w.read();
   return true;
 }
+#ifdef MPU_DUAL
+struct CalIO {
+  uint32_t now(){return micros();}
+  void waitUntil(uint32_t target){
+    while(int32_t(target-micros())>0)delay(1);
+  }
+  bool read(unsigned i,uint8_t reg,uint8_t* b,unsigned n){
+    return bcal::read(i,reg,b,n);
+  }
+  bool write(unsigned i,uint8_t reg,uint8_t value){
+    auto& w=bus(i);
+    w.beginTransmission(addr(i));w.write(reg);w.write(value);
+    return !w.endTransmission();
+  }
+};
+static CalIO calIO;
+#else
 static bool set(unsigned i,uint8_t reg,uint8_t value){
   auto& w=bus(i);
   w.beginTransmission(addr(i));w.write(reg);w.write(value);
@@ -27,6 +44,7 @@ static bool set(unsigned i,uint8_t reg,uint8_t value){
   uint8_t b;
   return reg==0x7e||(read(i,reg,&b,1)&&b==value);
 }
+#endif
 // Only while acquisition is suspended. Probe the entire bus, including
 // previously configured addresses, and always return to 400 kHz before retrying.
 struct Probe {int stage[4],id[2][4],line[2],state[4];};
@@ -38,13 +56,21 @@ static void diagnose(Probe& p){
     if(k){Wire.setClock(100000);Wire1.setClock(100000);}
     for(unsigned i=0;i<4;i++){
       uint8_t b[4];
+#ifdef MPU_DUAL
+      p.id[k][i]=read(i,0x75,b,1)?int(b[0]):-1;
+      if(k)p.state[i]=p.id[k][i]<0||!read(i,0x6b,b,2)?-1:256*b[0]+b[1];
+#else
       p.id[k][i]=read(i,0,b,4)?int(b[0]):-1;
       if(k)p.state[i]=p.id[k][i]<0?-1:256*b[2]+b[3];
+#endif
     }
   }
   Wire.setClock(400000);Wire1.setClock(400000);
 }
 static int configure(unsigned i){
+#ifdef MPU_DUAL
+  return mdual::configureStatus(calIO,i);
+#else
   uint8_t id,st[2];
   if(!read(i,0,&id,1))return 1;
   if(id!=0xd1)return 2;
@@ -55,6 +81,7 @@ static int configure(unsigned i){
   if(!read(i,2,st,2))return 7;
   if(st[0])return 8;
   return (st[1]&48)==16?0:9;
+#endif
 }
 #ifdef BMI_BUS_DIAG
 static int diag[4][9];
@@ -100,12 +127,19 @@ static void run(void*){
     latestProbe=cur;present=mask;head=count=0;
     portEXIT_CRITICAL(&mux);
     if(mask!=15){delay(1000);continue;}
-    int64_t due=esp_timer_get_time(), nextTemp=due;
+    int64_t due=esp_timer_get_time();
+#ifndef MPU_DUAL
+    int64_t nextTemp=due;
+#endif
     while(mask==15){
       Frame f[4]={};
       for(unsigned i=0;i<4;i++){
         int64_t t=esp_timer_get_time();
+#ifdef MPU_DUAL
+        bool ok=mdual::readXYZ(calIO,i,f[i].xyz);
+#else
         bool ok=read(i,0x12,f[i].xyz,6);
+#endif
         int64_t end=esp_timer_get_time();
         f[i].us=(t+end)/2;
         if(!ok||end-t>1500){mask&=~(1u<<i);err++;}
@@ -118,7 +152,8 @@ static void run(void*){
         if(count<N)count++;
       }else count=0;
       portEXIT_CRITICAL(&mux);
-      // Same owner as XYZ, after all four samples. Skip if catching up.
+#ifndef MPU_DUAL
+      // Bosch temperature only. MPU boards report null on this channel.
       int64_t now=esp_timer_get_time();
       if(mask==15 && now>=nextTemp && now-due<10000){
         int16_t tr[4];
@@ -136,6 +171,7 @@ static void run(void*){
         portEXIT_CRITICAL(&mux);
         nextTemp=now+2000000;
       }
+#endif
       due+=62500;
       int64_t wait=due-esp_timer_get_time();
       if(wait<0)due=esp_timer_get_time();

@@ -348,7 +348,7 @@ static bool hasWheelV2() {
 #endif
 
 #ifdef BMI_RADIO
-// W5 frames keep the original 600-byte limit. Only BWT1 uses this short lane.
+// W5 frames keep the original 600-byte limit. Wheel traffic has its own queue.
 // Both lanes are drained solely by the group task, with one send outstanding.
 struct WheelFrame { uint32_t at; uint16_t len; uint8_t data[bwt::frameLimit]; };
 static QueueHandle_t wheelQ;
@@ -357,8 +357,16 @@ static uint32_t wheelPending, wheelFailures;
 
 bool wheelReady() { return wheelEnabled && !s_radio_off; }
 uint32_t wheelTxFailures() { return __atomic_load_n(&wheelFailures, __ATOMIC_RELAXED); }
+static bool wheelFrame(const uint8_t* data, int len) {
+#ifdef BMI_DUAL
+  return data && len >= 4 && len <= int(bwt::frameLimit) &&
+      ((len <= 250 && !memcmp(data,"BDS2",4)) || (len >= 40 && !memcmp(data,"BDT2",4)));
+#else
+  return bwt::isFrame(data,len);
+#endif
+}
 bool wheelSend(const uint8_t* data, int len) {
-  if (!wheelReady() || !bwt::isFrame(data,len)) return false;
+  if (!wheelReady() || !wheelFrame(data,len)) return false;
   static WheelFrame tx; // sole producer is the BMI radio task
   tx.at = micros();
   tx.len = uint16_t(len);
@@ -2815,7 +2823,11 @@ static void task(void*) {
 static void on_recv(const esp_now_recv_info_t* info, const uint8_t* data, int len) {   // задача Wi-Fi
   static Event ev;
 #if defined(BMI_RADIO) || defined(BMI_MOTOR_BRIDGE)
+#ifdef BMI_DUAL
+  if (wheelFrame(data,len)) {
+#else
   if (bwt::isFrame(data,len)) {
+#endif
 #ifdef BMI_MOTOR_BRIDGE
     if (info) wheelBridge::receive(info->src_addr, data, len);
 #endif

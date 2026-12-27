@@ -22,6 +22,15 @@
 #if defined(MPU_BOOT_TEST) || defined(BMI25_TEST)
 #include "primes.h"
 #endif
+#ifdef BMI_DUAL
+#include "bmi_dual_volley.h"
+#ifdef MPU_DUAL
+#include "mpu_dual_fifo.h"
+#endif
+#endif
+#ifdef MPU_DUAL
+#include "mpu_dual_config.h"
+#endif
 
 namespace p3 {
 
@@ -676,13 +685,19 @@ void begin(bool bus1_taken) {
   // Single dedicated diagnostic bus. No emulation or legacy IMU probes.
 #ifdef BMI25_TEST
 #ifdef BMI25_FOUR
+#ifdef MPU_DUAL
+  if(Wire.setBufferSize(512)<512 || Wire1.setBufferSize(512)<512)return;
+  Wire.setTimeOut(20);
+#endif
   Wire.begin(SDA1_PIN,SCL1_PIN,400000);
   Wire1.begin(SDA2_PIN,SCL2_PIN,400000);
   Wire1.setTimeOut(20);
 #else
   Wire.begin(SDA2_PIN,SCL2_PIN,400000);
 #endif
-#ifdef BMI_RADIO
+#ifdef BMI_DUAL
+  if(!bmi25::beginDual())return;
+#elif defined(BMI_RADIO)
   auto* storage=heap_caps_calloc(1,sizeof(bmi25::RadioBuffers),MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   bmi25::bytes=(uint8_t (*)[1024])heap_caps_calloc(4,1024,MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   if(!storage||!bmi25::bytes)return;

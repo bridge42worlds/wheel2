@@ -1,6 +1,19 @@
 # Phase 3 · Turn settings and bench checks
 
-## Current builds
+## Two-wheel simulation · 27 December 2026
+
+Wheel 1 uses 24 BMI160 sensors and wheel 2 uses 24 MPU6500 sensors. Each wheel has six ESP32-S3 agents. Both wheels collect raw XYZ continuously in 18° windows at ±8 g. Once both have enough complete turns, all 12 agents agree on a start time for computation. Each agent then rebroadcasts its own wheel’s table at a second shared deadline.
+
+| Minimum turns | Groups confirmed by all 12 agents | Slowest cycle | Time available | Peak queue per agent |
+|---|---:|---:|---:|---:|
+| 1 | 5,808 | 764.1 ms | 810.8 ms | 3 of 32 turns |
+| 10 | 292 | 2,556 ms | 8,108 ms | 12 of 32 turns |
+
+The twelve runs used 74 and 72.5 rpm in both assignments, with 0.5% and 2% simulated packet loss. The model kept repeated MPU samples and the even codes observed on board 24 at ±8 g. The agents processed 422,352 windows. Another 220 arrived after the final cutoff and remained queued until reset. No complete window was lost. The shortest timing margin was 46.7 ms.
+
+Run `python tools/test_bmi_dual.py --mixed --stress` for the mixed pair or `python tools/test_bmi_dual.py --stress` for two BMI160 wheels. The [full report in Russian](../phase3_cycles.md) separates I²C timing from radio simulation. The three firmware images compiled successfully. The second wheel still needs a physical map and calibration. Start the hardware check with ten-turn batches.
+
+## Bench builds
 
 **22 December 2026.** The new mpu24-net14 bench build uses two I²C tasks, with sensor order A–B–A–B. Compare it to the serial net12 build at 14–18 degrees. The timing model passed 960 windows per simulated run with parallel buses. The new builds have not been run on agent 24. The turns3-v3 build adds optional checks of both neighbours of even raw XYZ codes. Keep raw observations, derived candidates and prime hits separate. See [bench details](../mpu24_results.md) and [assembly order](../phase3_mount.md).
 

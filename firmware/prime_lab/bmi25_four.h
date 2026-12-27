@@ -147,9 +147,10 @@ static void closeGate(unsigned i,uint32_t due,Result& r,unsigned width=40541){
   if(off){++r.off;return;}
   g.valid=true;
 }
-#ifdef BMI_RADIO
+#if defined(BMI_RADIO) && !defined(BMI_DUAL)
 static void capture(unsigned n);
 #endif
+#ifndef BMI_DUAL
 static void count(unsigned n,Counts& c,bool mag=false){
   bool hit=prime_small(n,checks);
   c.direct+=hit;
@@ -179,6 +180,7 @@ static void analyze(unsigned i,Result& r){
     }
   }
 }
+#endif
 static unsigned configure(unsigned j){
   unsigned bad=0;
   uint32_t start[4],ts[4];

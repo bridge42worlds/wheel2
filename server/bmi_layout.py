@@ -7,9 +7,12 @@ MAP_FILE_2 = Path(__file__).resolve().parents[1]/"data"/"marking-wheel2.json"
 CHANNELS = ("A68", "B68", "A69", "B69")
 DIRECTIONS = ("from_supply", "to_supply")
 WHEEL1 = frozenset((22,23,25,26,27,28))
+BMI, MPU = "BMI160", "MPU6500"
+CAL_MODELS = {"bmi-cal1": BMI, "bmi-cal2": BMI, "mpu-cal1": MPU}
+CAL_VERSIONS = tuple(CAL_MODELS)
 
 
-def wheel_layout(direction, wheel=1):
+def _wheel_map(direction, wheel):
     """One source of truth for passage order. Channel IDs stay hardware based."""
     if direction not in DIRECTIONS:
         raise ValueError("Укажите направление прохождения датчиков")
@@ -25,6 +28,13 @@ def wheel_layout(direction, wheel=1):
         ids = {c["confirmed_agent"] for c in cells}
         if (len(ids) != 6 or (wheel == 1 and ids != WHEEL1)
                 or (wheel == 2 and not ids.isdisjoint(WHEEL1))):
+            raise ValueError
+        # A legacy map identifies channels only. A model, when specified,
+        # constrains all six cells, even if the order stays the same.
+        models = {row["sensor_model"] for row in [src, *cells] if "sensor_model" in row}
+        if wheel == 1:
+            models.add(BMI)
+        if len(models) > 1 or not models.issubset({BMI, MPU}):
             raise ValueError
         layout = []
         for pos, c in enumerate(cells, 1):
@@ -44,22 +54,37 @@ def wheel_layout(direction, wheel=1):
                 layout.append([agent, CHANNELS.index(ch)+1, (pos-1)*4+j+1])
         if direction == "to_supply":
             layout.reverse()
-        return layout
+        return layout, next(iter(models), None)
     except (OSError, KeyError, TypeError, ValueError, RecursionError) as exc:
         name = "первого" if wheel == 1 else "второго"
         raise ValueError(f"Проверьте физическую карту {name} колеса") from exc
 
 
-def available_layouts():
+def wheel_layout(direction, wheel=1):
+    return _wheel_map(direction, wheel)[0]
+
+
+def required_model(ids, wheel):
+    if wheel is not None:
+        return _wheel_map("from_supply", wheel)[1]
+    return BMI if WHEEL1.intersection(ids) else None
+
+
+def wheel_inventory():
     """Both directions come from a single read per wheel. Missing maps stay empty."""
     out = {"1": {}, "2": {}}
+    declared = {}
     for wheel in (1, 2):
         try:
-            rows = wheel_layout("from_supply", wheel)
+            rows, declared[str(wheel)] = _wheel_map("from_supply", wheel)
         except ValueError:
             continue
         out[str(wheel)] = {"from_supply": rows, "to_supply": rows[::-1]}
-    return out
+    return out, declared
+
+
+def available_layouts():
+    return wheel_inventory()[0]
 
 
 def _resolve(ids, direction):

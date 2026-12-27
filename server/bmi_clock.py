@@ -1,6 +1,9 @@
 """Temporary ESP-NOW clock for calibration. Called under monitor.lock."""
 import time
 
+import bmi_layout
+from bmi_layout import BMI, CAL_MODELS, CAL_VERSIONS
+
 active = {}
 LEADERS = ("mpu24-net19","mpu24-net20","mpu24-net21")
 
@@ -16,7 +19,7 @@ def selected(mac, desired):
 def start(boards, control, ids, seconds, replay):
     if replay or not isinstance(ids, list) or not 2 <= len(ids) <= 6 or any(
             type(i) is not int or not 1 <= i <= 255 or i == 24 for i in ids) or len(set(ids)) != len(ids):
-        raise ValueError("Нужны 2–6 разных агентов BMI160 и прямая связь с установкой")
+        raise ValueError("Нужны 2–6 разных агентов калибровки и прямая связь с установкой")
     if type(seconds) is not int or not 15 <= seconds <= 540:
         raise ValueError("Длительность от 15 до 540 секунд")
     desired = control["desired"]
@@ -32,13 +35,17 @@ def start(boards, control, ids, seconds, replay):
         m,b = matches[0]
         c = desired.get(m, {})
         v = b.get("values") or {}
-        if (not b.get("registered") or b["fw"] not in (LEADERS if i == 24 else ("bmi-cal1","bmi-cal2"))
+        if (not b.get("registered") or b.get("fw") not in (LEADERS if i == 24 else CAL_VERSIONS)
             or time.time() - (b.get("tel_t") or 0) > 4 or v.get("cid") != c.get("cid")
             or any(v.get(k) != 0 or c.get(k,0) != 0 for k in ("role","run","mode"))
             or any(c.get(k) for k in ("vl","rb","det","dc","gw","ve","pc","p3","dur","tl","vm"))
             or (i == 24 and (b.get("p3") or {}).get("done") != 2)):
             raise ValueError(f"Агент №{i} не готов. Проверьте версию прошивки, режим ожидания и завершение теста №24")
         targets.append(m)
+    models = {CAL_MODELS[boards[m]["fw"]] for m in targets[:-1]}
+    required = bmi_layout.required_model(ids, bmi_layout.wheel_id(ids))
+    if len(models) != 1 or (required and required not in models):
+        raise ValueError("Для калибровки колеса нужны датчики одной модели, совпадающей с картой")
     cid = control["next_cid"]
     control["next_cid"] += 1
     until = time.monotonic()+seconds
@@ -86,12 +93,12 @@ def temperatures(boards):
     now = time.time()
     for b in boards.values():
         fw = b.get("fw")
-        if fw not in ("bmi-cal1","bmi-cal2",*LEADERS):
+        if fw not in CAL_VERSIONS and fw not in LEADERS:
             continue
         p = b.get("p3") or {}
-        fresh = now - p.get("t",0) < 4
+        fresh = now - p.get("t",0) < 4 and p.get("fw",fw)==fw
         raw = p.get("bt")
-        valid = fresh and isinstance(raw,list) and len(raw)==4
+        valid = fresh and CAL_MODELS.get(fw)==BMI and isinstance(raw,list) and len(raw)==4
         values = [round(23+x/512,2) if type(x) is int and -32768<x<32768 else None
                   for x in (raw if valid else [None]*4)]
         errors = p.get("bte") if fresh else None

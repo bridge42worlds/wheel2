@@ -1,6 +1,7 @@
-"""Four BMI160 per XIAO. Calibration only, no actuator or generator commands."""
+"""Four matching ±8 g sensors per XIAO. Calibration and window dispatch."""
 import json
 import math
+import secrets
 import struct
 import threading
 import time
@@ -11,7 +12,7 @@ from pathlib import Path
 import p3cal
 import bmi_advice
 import bmi_layout
-from bmi_layout import CHANNELS, DIRECTIONS, passage
+from bmi_layout import BMI, MPU, CAL_MODELS, CAL_VERSIONS, CHANNELS, DIRECTIONS, passage
 
 # 16 Hz per sensor, 6 s segments. Bounds are engineering gates for the pilot.
 STEP = 6_000_000
@@ -177,6 +178,7 @@ class Session:
         self.direction = "manual"
         self.layout = []
         self.wheel = None
+        self.sensor_model = self.model_error = None
         self.active = False
         self.generation = 0
 
@@ -187,12 +189,15 @@ class Session:
             raise ValueError("Нужны 1–6 разных номеров агентов в порядке прохождения верха")
         layout = passage(ids, direction)
         number = check_wheel(ids, direction, wheel)
+        required = bmi_layout.required_model(ids, number)
         with self.lock:
             if self.active:
                 raise ValueError("Сначала остановите текущую запись")
             self.ids = list(ids)
             self.direction, self.layout = direction, layout
             self.wheel = number
+            self.required_model = required
+            self.sensor_model = self.model_error = None
             self.data = {a: deque(maxlen=MAX_ROWS) for a in ids}
             self.info = {a: {} for a in ids}
             self.started = time.time()
@@ -210,12 +215,24 @@ class Session:
                 raise ValueError("clock")
             if info and info["ms"]-2000 <= pkt["ms"] < info["ms"]:
                 return
+            # Old offline recordings had no fw. The live receiver requires a
+            # known calibration firmware before passing a packet to take().
+            fw = pkt.get("fw", "bmi-cal1")
+            model = CAL_MODELS.get(fw)
+            expected = self.sensor_model or self.required_model
+            if not model or (expected and model != expected):
+                self.model_error = (f"№{agent} — несовместимая прошивка {fw}. "
+                                    "Проверьте модели датчиков и начните новую запись")
+                self.active = False
+                raise ValueError(self.model_error)
+            self.sensor_model = model
             if info and (info["mac"] != mac or pkt["ms"] < info["ms"]-2000
                          or rx-info["rx"] > 10):
                 buf.clear()
             if not info or info.get("errors") != errors or mask != 15:
                 buf.clear()
-            info.update(mac=mac, mask=mask, errors=errors, rx=rx, ms=pkt["ms"])
+            info.update(mac=mac, mask=mask, errors=errors, rx=rx, ms=pkt["ms"],
+                        fw=fw, sensor_model=model)
             for r in rows:
                 if not buf or r[0][0][0]-buf[-1][0][0][0] > 30000:
                     buf.append(r)
@@ -227,13 +244,19 @@ class Session:
             ids = list(self.ids)
             info = {i: dict(self.info[i], samples=len(self.data[i])) for i in ids}
             out = dict(active=self.active, generation=self.generation, agents=ids, info=info,
+                       sensor_model=self.sensor_model,
                        start=getattr(self, "started", None), range_g=8, width_deg=18, version=1)
             direction = self.direction
             if direction in DIRECTIONS:
                 out.update(version=2, direction=direction, layout=self.layout, wheel=self.wheel)
+            if self.model_error:
+                out["model_error"] = self.model_error
+                return out
             if not fit or not ids:
                 return out
             data = {i: list(self.data[i]) for i in ids}
+            if not out["sensor_model"] and any(data.values()):
+                out["sensor_model"] = BMI  # legacy offline samples
         if out["version"] == 2 and out["layout"] != passage(ids, direction):
             raise ValueError("Карта изменилась во время записи")
         out.update(analyse(ids, data, direction))
@@ -243,6 +266,8 @@ class Session:
 
     def save(self, directory):
         result = self.snapshot(fit=True)
+        if result.get("model_error"):
+            raise ValueError(result["model_error"])
         if result["active"] or not result.get("positions") or result["fitted"] != result["positions"]:
             raise ValueError("Нужна остановленная запись с проверкой всех датчиков")
         # Preserve a complete mapped calibration for mechanical corrections.
@@ -274,6 +299,18 @@ def check_wheel(ids, direction, wheel=None):
     return number
 
 
+def profile_model(profile):
+    """Legacy profiles without model metadata were exclusively BMI160."""
+    model = profile.get("sensor_model", BMI)
+    if model not in (BMI, MPU):
+        raise ValueError("Неизвестная модель датчиков профиля")
+    for board in profile.get("info", {}).values():
+        if (board.get("sensor_model", model) != model
+                or ("fw" in board and CAL_MODELS.get(board["fw"]) != model)):
+            raise ValueError("В профиле смешаны разные модели датчиков")
+    return model
+
+
 def profile_advice(profile):
     """Recalculate from measurements, never trust advice embedded in a file."""
     if profile.get("version") != 2:
@@ -281,6 +318,10 @@ def profile_advice(profile):
     try:
         ids, direction = profile["agents"], profile["direction"]
         number = check_wheel(ids, direction, profile.get("wheel"))
+        model = profile_model(profile)
+        required = bmi_layout.required_model(ids, number)
+        if required and model != required:
+            raise ValueError("Модель датчиков профиля не совпадает с картой колеса")
         if (number is None or direction not in DIRECTIONS or profile.get("layout") != passage(ids, direction)
                 or profile.get("range_g") != 8 or profile.get("width_deg") != 18):
             raise ValueError("Карта или параметры изменились. Повторите калибровку")
@@ -300,6 +341,7 @@ def profile_advice(profile):
 def window_commands(result, revision):
     """Translate a saved, verified profile to four physical slots per board."""
     ids = result["agents"]
+    model = profile_model(result)
     mapped = result["version"] == 2
     if (result["version"] not in (1,2) or result["range_g"] != 8 or result["width_deg"] != 18
             or result["active"] or not 1 <= len(ids) <= 6 or len(set(ids)) != len(ids)
@@ -310,7 +352,10 @@ def window_commands(result, revision):
     if mapped:
         if result.get("direction") not in DIRECTIONS:
             raise ValueError("Нет направления профиля")
-        check_wheel(ids, result["direction"], result.get("wheel"))
+        wheel = check_wheel(ids, result["direction"], result.get("wheel"))
+        required = bmi_layout.required_model(ids, wheel)
+        if required and required != model:
+            raise ValueError("Модель датчиков профиля не совпадает с картой колеса")
         layout = passage(ids, result["direction"])
         if (result.get("layout") != layout or len(sensors) != 24 or len(edges) != 24
                 or len(result["sensors"]) != 24 or len(result["edges"]) != 24):
@@ -358,13 +403,13 @@ def window_commands(result, revision):
     return commands
 
 
-def load_windows(directory, name, revision, *, stop=False, direction=None, wheel=None):
+def _load_windows(directory, name, revision, *, stop=False, direction=None, wheel=None):
     if not isinstance(name, str) or not name.endswith(".json") or not name[:-5].isdigit():
         raise ValueError("Неверное имя профиля")
     try:
         result = json.loads((Path(directory)/"bmi-cal"/name).read_text(encoding="utf8"))
         if stop:
-            return [(result["info"][str(i)]["mac"], i, "") for i in result["agents"]]
+            return None, [(result["info"][str(i)]["mac"], i, "") for i in result["agents"]]
         if direction is not None and result.get("direction","manual") != direction:
             raise ValueError("Направление не совпадает с профилем. Выберите соответствующую запись")
         if wheel is not None:
@@ -374,13 +419,85 @@ def load_windows(directory, name, revision, *, stop=False, direction=None, wheel
             if advice.get("error"):
                 raise ValueError(advice["error"])
         commands = window_commands(result, revision)
-        return [(result["info"][str(i)]["mac"], i, cmd) for i, cmd in commands.items()]
-    except (OSError, KeyError, TypeError, IndexError) as exc:
+        return profile_model(result), [(result["info"][str(i)]["mac"], i, cmd) for i, cmd in commands.items()]
+    except (OSError, KeyError, TypeError, IndexError, AttributeError) as exc:
         raise ValueError("Не удалось загрузить профиль") from exc
 
 
+def load_windows(directory, name, revision, *, stop=False, direction=None, wheel=None):
+    """Legacy BW1/BW2 hardware: only paired BD2 supports MPU6500 capture."""
+    model, commands = _load_windows(directory, name, revision, stop=stop, direction=direction, wheel=wheel)
+    if not stop and model != BMI:
+        raise ValueError("Для MPU6500 нужен совместный запуск двух колёс")
+    return commands
+
+
 RADIO_VERSIONS = ("bmi-air1", "bmi-air2", "bmi-air3", "bmi-air4")
-WINDOW_VERSIONS = ("bmi-win1", "bmi-win2", *RADIO_VERSIONS)
+DUAL_VERSION = "bmi-dual2"
+DUAL_BY_MODEL = {BMI: DUAL_VERSION, MPU: "mpu-dual2"}
+DUAL_VERSIONS = ("bmi-dual1", *DUAL_BY_MODEL.values())
+WINDOW_VERSIONS = ("bmi-win1", "bmi-win2", *DUAL_VERSIONS, *RADIO_VERSIONS)
+FW_MODELS = {**CAL_MODELS, **dict.fromkeys(WINDOW_VERSIONS, BMI),
+             **{fw:model for model, fw in DUAL_BY_MODEL.items()}}
+
+
+def dispatch_dual(directory, profiles, registry, send, *, stop=False, turns=240,
+                  batch=1, directions=None):
+    """Only arm acquisition. The twelve ESPs own the barrier and the clocks."""
+    pending, offline = [], []
+    revision = 0
+    if stop:
+        # A broken map, missing profile or a stale heartbeat must not prevent stop.
+        for a in registry.values():
+            if a.get("fw") in DUAL_VERSIONS and a.get("registered"):
+                agent = a["id"]
+                if a.get("ip"):
+                    pending.append((agent, a["ip"], f"BW1 {agent} 0"))
+                else:
+                    offline.append(agent)
+    else:
+        if type(batch) is not int or batch not in (1, 10):
+            raise ValueError("Для совместного счёта выберите 1 или 10 оборотов")
+        if type(turns) is not int or not batch <= turns <= 3000:
+            raise ValueError("Длина серии от размера группы до 3000 оборотов")
+        if (not isinstance(profiles, list) or len(profiles) != 2
+                or not isinstance(directions, list) or len(directions) != 2
+                or any(d not in DIRECTIONS for d in directions)):
+            raise ValueError("Для каждого колеса нужны профиль и направление")
+        revision = secrets.randbelow(2**31-1) + 1
+        for wheel, (name, direction) in enumerate(zip(profiles, directions), 1):
+            model, commands = _load_windows(directory, name, revision, wheel=wheel, direction=direction)
+            expected_fw = DUAL_BY_MODEL[model]
+            if len(commands) != 6:
+                raise ValueError("Для каждого колеса нужны шесть ячеек")
+            for mac, agent, cmd in commands:
+                a = registry.get(mac, {})
+                p = a.get("p3") or {}
+                bw = p.get("bw") or {}
+                now = time.time()
+                if (not cmd.startswith("BW2 ") or not a.get("registered") or a.get("id") != agent
+                        or a.get("fw") != expected_fw or p.get("fw", expected_fw) != expected_fw
+                        or not a.get("ip")
+                        or now-(a.get("last") or 0) > 5 or now-(p.get("t") or 0) > 5
+                        or bw.get("now_v") != 2 or not isinstance(bw.get("dual"), dict)):
+                    raise ValueError(f"№{agent} не подтвердил готовность {expected_fw} и ESP-NOW v2")
+                if bw.get("rev") != 0:
+                    raise ValueError(f"Сначала завершите предыдущую серию на №{agent} кнопкой «Сброс пары»")
+                cmd = f"BD2 {cmd[4:]} {len(pending)} {batch} {turns}"
+                if len(cmd) >= 1280:
+                    raise ValueError("Команда не помещается в буфер агента")
+                pending.append((agent, a["ip"], cmd))
+        if len({a for a, _, _ in pending}) != 12 or len({ip for _, ip, _ in pending}) != 12:
+            raise ValueError("Проверьте номера и адреса всех двенадцати агентов")
+    # Idempotent control datagrams. Delivery is verified by the peer barrier,
+    # never inferred from a successful sendto.
+    for repeat in range(3):
+        if repeat:
+            time.sleep(.05)
+        for _, ip, cmd in pending:
+            send(cmd, ip)
+    return dict(revision=revision, sent=[a for a, _, _ in pending], offline=offline,
+                batch=batch, turns=turns)
 
 
 def dispatch(directory, name, registry, send, *, stop=False, turns=240, direction=None,
@@ -482,11 +599,12 @@ def _profile_summary(path, modified, size, map_signature):
     # Cache display data only. A change of either physical map invalidates it.
     # Dispatch always reopens and validates the whole profile.
     profile = json.loads(path.read_text(encoding="utf8"))
+    model = profile_model(profile)
     direction = profile.get("direction", "manual")
     if profile.get("version") != 2:
-        return "manual" if direction == "manual" else "invalid", None, None
+        return "manual" if direction == "manual" else "invalid", None, None, model
     number = bmi_layout.wheel_id(profile.get("agents"))
-    return direction, number, profile_advice(profile)
+    return direction, number, profile_advice(profile), model
 
 
 def capturing(packet, now):
@@ -496,28 +614,40 @@ def capturing(packet, now):
     report = packet.get("bw")
     if not isinstance(report, dict) or not report.get("rev") or report.get("fault"):
         return False
+    if isinstance(report.get("dual"), dict):
+        return not report["dual"].get("done")
     # Radio includes one alignment turn. Window-only firmware runs 240 gates.
     target = report.get("target", 241 if "air" in report else 240)
     armed = report.get("armed")
     return type(armed) is int and type(target) is int and 0 <= armed < target
 
 
-def windows(directory, registry, *, layouts=None):
+def windows(directory, registry, *, layouts=None, declared_models=None):
     profiles = sorted((Path(directory)/"bmi-cal").glob("[0-9]*.json"),
                       key=lambda p: (len(p.stem), p.stem), reverse=True)
-    directions, wheels, advice = {}, {}, {}
-    if layouts is None:
-        layouts = bmi_layout.available_layouts()
-    signature = tuple(tuple(map(tuple, rows.get("from_supply", []))) for rows in layouts.values())
+    directions, wheels, advice, profile_models = {}, {}, {}, {}
+    if layouts is None or declared_models is None:
+        available, declared_models = bmi_layout.wheel_inventory()
+        if layouts is None:
+            layouts = available
+    firmware = {a["id"]: FW_MODELS[a["fw"]] for a in registry.values()
+                if a.get("registered") and isinstance(a.get("fw"), str) and a["fw"] in FW_MODELS}
+    wheel_models, signature = {}, []
+    for key, rows in layouts.items():
+        layout = rows.get("from_supply", [])
+        models = {firmware[a] for a, _, _ in layout if a in firmware}
+        wheel_models[key] = "mixed" if len(models) > 1 else next(iter(models), None)
+        signature.append((tuple(map(tuple, layout)), declared_models.get(key)))
     for path in profiles:
         if path.stem.isdigit():
             try:
                 st = path.stat()
-                direction, number, report = _profile_summary(path, st.st_mtime_ns, st.st_size, signature)
+                direction, number, report, model = _profile_summary(path, st.st_mtime_ns, st.st_size, tuple(signature))
             except (OSError, ValueError, AttributeError, TypeError, RecursionError):
-                direction, number, report = "invalid", None, None
+                direction, number, report, model = "invalid", None, None, None
             directions[path.name] = direction
             wheels[path.name] = number
+            profile_models[path.name] = model
             if report is not None:
                 advice[path.name] = report
     status = []
@@ -525,6 +655,8 @@ def windows(directory, registry, *, layouts=None):
         if a.get("fw") in WINDOW_VERSIONS and a.get("registered"):
             p = a.get("p3") or {}
             status.append(dict(agent=a["id"], age=round(time.time()-p.get("t", 0), 2),
+                               fw=a["fw"], sensor_model=FW_MODELS[a["fw"]],
                                report=p.get("bw")))
     return dict(profiles=list(directions), directions=directions, boards=status,
-                profile_wheels=wheels, advice=advice)
+                profile_wheels=wheels, profile_models=profile_models,
+                wheel_models=wheel_models, advice=advice)

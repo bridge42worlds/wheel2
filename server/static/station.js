@@ -83,7 +83,7 @@ function wheel(id,agents,m){
     html+='<circle cx="180" cy="180" r="83" fill="none" stroke="#cad8de" stroke-dasharray="3 5"/>';
   }
   const dir=direction(agents);
-  const periods=agents.filter(a=>!a.fw.startsWith('bmi-sim')&&a.bw?.rev&&a.bw.armed>0&&a.bw.armed<(a.bw.target??240)&&a.bw.period>0&&!a.bw.fault)
+  const periods=agents.filter(a=>!a.fw.startsWith('bmi-sim')&&a.bw?.rev&&a.bw.armed>0&&(a.bw.dual?!a.bw.dual.done:a.bw.armed<(a.bw.target??240))&&a.bw.period>0&&!a.bw.fault)
       .map(a=>a.bw.period).sort((a,b)=>a-b);
   const usePeriod=!Number.isFinite(m?.meas)&&dir&&periods.length>=3;
   const speed=usePeriod?60e6/periods[Math.floor(periods.length/2)]:m?.meas;
@@ -100,8 +100,9 @@ function inspect(id,num){
   if(!a)return;
   const pin=[22,23].includes(id)?'D4 / D1':'D4 / D5';
   const empty=(a.bw?.capture||a.bw?.sim)?.empty_windows;
-  const info=a.places.map(p=>`<tr><td>${p.place}</td><td>${p.name}</td><td>${quality(a,p)}</td><td>${fmt(a.bw?.counts?.[p.channel-1])}</td>${empty?'<td>'+fmt(empty[p.channel-1])+'</td>':''}</tr>`).join('');
-  modal('Агент №'+id,`<p class="note">${num===1?'Шина A · '+pin+' &nbsp; Шина B · D8 / D9':'Колесо 2 · порядок от питания'}</p><table><thead><tr><th>Место</th><th>Канал</th><th>Состояние</th><th>Простых</th>${empty?'<th>Нулей</th>':''}</tr></thead><tbody>${info}</tbody></table>
+  const counts=a.bw?.dual?a.bw.frames:a.bw?.counts;
+  const info=a.places.map(p=>`<tr><td>${p.place}</td><td>${p.name}</td><td>${quality(a,p)}</td><td>${fmt(counts?.[p.channel-1])}</td>${empty?'<td>'+fmt(empty[p.channel-1])+'</td>':''}</tr>`).join('');
+  modal('Агент №'+id,`<p class="note">${num===1?'Шина A · '+pin+' &nbsp; Шина B · D8 / D9':'Колесо 2 · порядок от питания'}</p><table><thead><tr><th>Место</th><th>Канал</th><th>Состояние</th><th>${a.bw?.dual?'Кадров XYZ':'Простых'}</th>${empty?'<th>Нулей</th>':''}</tr></thead><tbody>${info}</tbody></table>
     ${empty?'<p class="note">Нули — полные окна без находок. Счётчики датчиков включают подготовительный проход.</p>':''}
     <p class="note">${a.live?esc(a.fw)+' · '+fmt(a.temp,1)+' °C':'Последних данных нет'} · Снимок на момент открытия</p>
     <a href="${tuningUrl(num)}" target="_blank">Открыть диагностику ↗</a>`);
@@ -135,7 +136,34 @@ function drive(i,m,c){
   $('drive'+i).innerHTML=`<span>Мотор <b>${word}</b></span><span>Поле <b>${field}</b></span>`;
   $('drive'+i).title='Задания контроллера. Прочерк означает отсутствие связи. Обороты показаны отдельно.';
 }
+function pairMode(s){
+  return [...(s?.agents||[]),...(s?.agents2||[])].some(a=>a.live&&['bmi-dual2','mpu-dual2'].includes(a.fw));
+}
+function pairedRun(s){
+  const all=[...(s.agents||[]),...(s.agents2||[])];
+  const fresh=all.filter(a=>a.live&&a.bw?.dual?.confirmed!=null);
+  const p=fresh.map(a=>a.bw).filter(b=>b.rev);
+  const same=p.length===12&&new Set(p.map(b=>b.rev)).size===1&&new Set(p.map(b=>b.dual.slot)).size===12;
+  const fault=p.some(b=>b.fault||b.miss), done=same&&p.every(b=>b.dual.done&&b.dual.confirmed>0&&b.dual.confirmed===p[0].dual.confirmed&&b.dual.confirmed===b.dual.aired&&b.dual.confirmed===b.dual.groups);
+  const live=(s.agents||[]).filter(a=>a.live).length;
+  tag('online',live+' / 6 на связи',live===6?'good':'warn');
+  tag('phase',!connected?'Нет связи':fault?'Ошибка':!p.length?'Ожидание':!same?'Частичные данные':
+    done?'Залпы завершены':'Сбор и залпы',fault?'bad':same?'good':'');
+  const minTurns=i=>same?Math.min(...p.filter(b=>Math.floor(b.dual.slot/6)===i).map(b=>b.dual.consumed)):'—';
+  const windows=p.reduce((n,b)=>n+4*b.dual.consumed,0);
+  const tail=p.reduce((n,b)=>n+4*b.dual.tail,0);
+  const metrics=[['Оборотов · 1 / 2',minTurns(0)+' / '+minTurns(1)],['Окон в счёте',fmt(windows)],
+    ['В очереди, окон',fmt(tail)],['Простых ABS',fmt(p.reduce((n,b)=>n+b.abs,0))]];
+  $('metrics').innerHTML=metrics.map(([k,v])=>`<div><small>${k}</small><strong>${v}</strong></div>`).join('');
+  $('primeWatch').hidden=true;
+  const closed=same?Math.min(...p.map(b=>b.dual.confirmed)):0;
+  text('runInfo',same?'Залпов с подтверждением 12/12 · '+closed+' · от '+p[0].dual.n+' об. · ESP-NOW':'Свежие отчёты одной серии нужны от всех 12 плат');
+}
 function run(s){
+  const dual=pairMode(s);
+  text('seriesScope',dual?'· Два колеса':'· Колесо 1');
+  $('agentDetails').href=dual?'/bmi-cal#dualPanel':'/bmi-cal';
+  if(dual)return pairedRun(s);
   const as=s?.agents||[], packets=as.map(a=>a.bw).filter(p=>p?.rev);
   const same=packets.length===6&&packets.every(p=>p.rev===packets[0].rev);
   const ex=s?.exchange;
@@ -244,7 +272,9 @@ function render(s){
   wheel('first',as,w.a);wheel('second',second,w.b);
   $('card2').classList.toggle('pending',!second.length);
   tag('online2',second.length?live2+' / 6 на связи':'В сборке',live2===6?'good':live2?'warn':'');
-  $('legend2').innerHTML=second.length?'<i class="a"></i>Шина A<i class="b"></i>Шина B<span>·</span>24 места':'Карта после маркировки';
+  const model2=s?.wheel_models?.[2];
+  const label2=['BMI160','MPU6500'].includes(model2)?'24 '+model2:model2==='mixed'?'Разные модели':'24 места';
+  $('legend2').innerHTML=second.length?'<i class="a"></i>Шина A<i class="b"></i>Шина B<span>·</span>'+label2:'Карта после маркировки';
   tuning(1,!!as.length);tuning(2,!!second.length);
   drive(1,w.a,coils[1]);drive(2,w.b,coils[2]);
   run(s);witnesses(s);
@@ -312,7 +342,7 @@ function coilReady(i){return state?.coils?.agents?.[i]?.alive;}
 $('manual').onclick=()=>{
   if(!available())return;
   modal('Ручное управление',`<form id="motorForm">
-    <label>Колесо<select id="which"><option value="1">1 · BMI160</option><option value="2">2 · ${state.agents2?.length?'24 места':'в сборке'}</option></select></label>
+    <label>Колесо<select id="which"><option value="1">1 · BMI160</option><option value="2">2 · ${state.wheel_models?.[2]==='MPU6500'?'MPU6500':state.agents2?.length?'24 места':'в сборке'}</option></select></label>
     <h3>Вращение</h3>
     <div class="line"><label>Режим<select id="mode"><option value="pwm">ШИМ, ‰</option><option value="rpm">Об/мин</option><option value="zerog">По радиусу</option></select></label>
     <label id="setBox">Задание<input type="number" id="setpoint" required></label>
@@ -414,6 +444,7 @@ function checkSeries(){
 }
 $('series').onclick=()=>{
   if(!available())return;
+  if(pairMode(state)){window.open('/bmi-cal#dualPanel','_blank','noopener');return;}
   const modern=state.agents.every(a=>a.fw==='bmi-air4');
   modal('Серия · Колесо 1',`<p class="desc">6 агентов · 24 BMI160 · окно 18° · ±8 g · модуль с соседями</p>
   <form id="seriesForm"><label>Порядок прохода верхней точки<select id="dir" required><option value="">Выберите направление</option>

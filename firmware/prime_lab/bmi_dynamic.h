@@ -2,16 +2,22 @@
 // Included inside p3::bmi25. Only this task touches the BMI160 buses.
 static portMUX_TYPE bwLock=portMUX_INITIALIZER_UNLOCKED;
 static bw::Profile requested;
-#ifdef BMI_RADIO
+#ifdef BMI_DUAL
+struct DualConfig { uint32_t run,slot,n,target; };
+static DualConfig requestedDual;
+#elif defined(BMI_RADIO)
 #include "bmi_radio.h"
 static void capture(unsigned n){buffers->tx.push(n);}
 #endif
 struct Status {
   unsigned rev,armed,good,miss,unstable,period,width,spread,counts[4],ok[4],fault,raw,absHits;
   unsigned mapCode;
+#ifdef MPU_DUAL
+  unsigned fifoPeak,drains,gateFault[4];
+#endif
 };
 static Status published;
-#ifdef BMI_RADIO
+#if defined(BMI_RADIO) && !defined(BMI_DUAL)
 // Stationary wheel only. The server sends a relative delay to the common
 // epoch. Only the phase source is replaced; use the normal FIFO and radio.
 #ifdef BMI_SIM
@@ -40,7 +46,7 @@ static bool parseMap(const char* digits,bw::Profile& p){
   return true;
 }
 static bool receive(const char* line,unsigned me){
-#ifdef BMI_RADIO
+#if defined(BMI_RADIO) && !defined(BMI_DUAL)
   wheel::Mode mode=wheel::Mode::U1;
 #endif
 #ifdef BMI_SIM
@@ -67,7 +73,11 @@ static bool receive(const char* line,unsigned me){
   if(strncmp(line,"BW1 ",4)||atoi(line+4)!=int(me))return false;
   if(strcmp(strchr(line+4,' ')?strchr(line+4,' '):""," 0"))return true;
 #endif
+#ifdef BMI_DUAL
+  const bool mapped=!strncmp(line,"BD2 ",4);
+#else
   const bool mapped=!strncmp(line,"BW2 ",4);
+#endif
   if(!mapped && strncmp(line,"BW1 ",4))return false;
   char* end=nullptr;
   unsigned device=strtoul(line+4,&end,10);
@@ -94,7 +104,20 @@ static bool receive(const char* line,unsigned me){
     }
     if(!bw::valid(p))return true;
   }
-#ifdef BMI_RADIO
+#ifdef BMI_DUAL
+  DualConfig dual{p.revision};
+  if(p.revision){
+    if(!mapped || p.revision>0x7fffffffu)return true;
+    for(auto field:{&dual.slot,&dual.n,&dual.target}){
+      if(*end!=' ' || end[1]<'0' || end[1]>'9')return true;
+      *field=strtoul(end+1,&end,10);
+    }
+#ifdef MPU_DUAL
+    if(dual.slot<6)return true;
+#endif
+    if(dual.slot>=12 || (dual.n!=1 && dual.n!=10) || dual.target<dual.n || dual.target>3000)return true;
+  }
+#elif defined(BMI_RADIO)
   unsigned index=6,cyclesWanted=240;
   if(p.revision){
     cur=end;index=strtoul(cur,&end,10);
@@ -109,18 +132,33 @@ static bool receive(const char* line,unsigned me){
 #endif
   if(*end)return true;
   portENTER_CRITICAL(&bwLock);
+#ifdef BMI_DUAL
+  // Repeated start datagrams are idempotent. Reconfiguration requires BW1 stop.
+  if(!p.revision || !requested.revision){
+    requested=p;requestedDual=dual;
+  }
+#else
   requested=p;
 #ifdef BMI_RADIO
   requestedSlot=index;requestedLimit=cyclesWanted+1;requestedMode=mode;
 #endif
+#endif
   portEXIT_CRITICAL(&bwLock);
   return true;
 }
+#ifdef MPU_DUAL
+#include "mpu_dual_driver.h"
+#endif
 static bool sample(const bw::Profile& p){
   int16_t xyz[4][3];uint32_t t[4];
   for(unsigned i=0;i<4;i++){
     uint8_t b[6];uint32_t start=micros();
+#ifdef MPU_DUAL
+    MpuIO io;
+    if(!mdual::readXYZ(io,p.hw[i],b))return false;
+#else
     if(!read(p.hw[i],0x12,b,6))return false;
+#endif
     unsigned dt=micros()-start;
     if(dt>1800)return false;
     t[i]=start+dt/2;
@@ -128,10 +166,8 @@ static bool sample(const bw::Profile& p){
   }
   return tracking.add(p,t,xyz);
 }
-#ifdef BMI_RADIO
-static unsigned computeUs;
-#endif
-static bool acquire(const bw::Plan& plan,Page& p,const bw::Profile& profile){
+#ifndef MPU_DUAL
+static void readGates(const bw::Plan& plan,Page& p,const bw::Profile& profile){
   const auto& hw=profile.hw;
   __atomic_store_n(&quietUntil18,plan.entry[3]+plan.width+16000,__ATOMIC_RELEASE);
   openGate(hw[0],plan.entry[0]);
@@ -139,6 +175,17 @@ static bool acquire(const bw::Plan& plan,Page& p,const bw::Profile& profile){
     if(i<3)openGate(hw[i+1],plan.entry[i+1]);
     closeGate(hw[i],plan.entry[i],p.sensor[hw[i]],plan.width);
   }
+}
+#endif
+#ifdef BMI_DUAL
+#include "bmi_dual.h"
+#else
+#ifdef BMI_RADIO
+static unsigned computeUs;
+#endif
+static bool acquire(const bw::Plan& plan,Page& p,const bw::Profile& profile){
+  const auto& hw=profile.hw;
+  readGates(plan,p,profile);
 #ifdef BMI_RADIO
   uint32_t started=micros();
 #endif
@@ -324,3 +371,4 @@ static void tel(Out& o){
 #endif
   add(o,",\"ok\":[%u,%u,%u,%u],\"counts\":[%u,%u,%u,%u]}",r.ok[0],r.ok[1],r.ok[2],r.ok[3],r.counts[0],r.counts[1],r.counts[2],r.counts[3]);
 }
+#endif  // BMI_DUAL

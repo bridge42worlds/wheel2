@@ -2,7 +2,7 @@
 <html lang="ru">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Калибровка BMI160</title>
+<title>Калибровка колёс</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#eef3f6;color:#173349;font:16px/1.5 system-ui}
 main{max-width:1080px;margin:auto;padding:28px 16px}a{color:#02675f}h1{font-size:clamp(24px,4vw,36px);margin:12px 0 4px}
@@ -39,9 +39,9 @@ td,th{text-align:left;white-space:nowrap;padding:9px 12px;border-bottom:1px soli
 }
 </style>
 <main>
-<a href="/" target="_top">← Установка</a> · <a href="/docs/bmi_windows.html" target="_blank" rel="noopener">Руководство BMI160</a>
-<h1>Калибровка колеса · BMI160</h1>
-<small>±8 g · 4 датчика на агенте · 18° · прошивка bmi-cal2</small>
+<a href="/" target="_top">← Установка</a> · <a href="/docs/bmi_windows.html" target="_blank" rel="noopener">Руководство</a>
+<h1>Калибровка колеса</h1>
+<small>±8 g · 4 датчика на агенте · 18° · BMI160 · bmi-cal2 / MPU6500 · mpu-cal1</small>
 <section id="geometry">
 <h2>Обороты и стыки окон</h2>
 <div class="controls">
@@ -63,7 +63,7 @@ td,th{text-align:left;white-space:nowrap;padding:9px 12px;border-bottom:1px soli
 <section>
 <h2>Температура микросхем, °C</h2>
 <div id="temperatures" style="overflow:auto"></div>
-<small>ESP32 и датчики нагреваются сами. Это температура кристаллов, а не воздуха. Прочерк означает отсутствие свежего измерения. Ошибки XYZ и температуры суммируются с момента загрузки. Номер IMU соответствует порядку каналов прошивки. Для №24 порядок A68, A69, B68, B69.</small>
+<small>ESP32 и датчики нагреваются сами. Это температура кристаллов, а не воздуха. Прочерк означает отсутствие свежего измерения. Ошибки XYZ и температуры суммируются с момента загрузки. Номер IMU соответствует порядку каналов прошивки. В mpu-cal1 доступны только температуры ESP32. Для №24 порядок A68, A69, B68, B69.</small>
 <h2>Запись с одного колеса</h2>
 <div class="row">
 <label for="agents">Агенты</label><input id="agents" value="" readonly size="20">
@@ -100,6 +100,21 @@ td,th{text-align:left;white-space:nowrap;padding:9px 12px;border-bottom:1px soli
 <div id="radioStats"></div>
 <small>Подтверждение — совпадение номера запуска в свежих отчётах всех выбранных агентов. Потери привязки до первого окна в число пропусков не входят.</small>
 </section>
+<section>
+<details id="dualPanel">
+<summary><strong>Два колеса · синхронный счёт на 12 агентах</strong></summary>
+<p>Для каждого колеса выберите профиль с нужным направлением. Первое колесо работает на BMI160 (bmi-dual2), второе — на MPU6500 (mpu-dual2) или BMI160. Все 12 плат одновременно начинают расчёт. После сверки каждая шестёрка переизлучает свою таблицу по ESP-NOW. Сервер получает только показатели обмена. Моторы управляются отдельно.</p>
+<div class="controls">
+<label>Колесо 1<select id="pair1"></select></label>
+<label>Колесо 2<select id="pair2"></select></label>
+<label>Группа, об.<select id="dualBatch"><option>1</option><option>10</option></select></label>
+<label>Серия, об. на колесо<input id="dualTurns" type="number" min="1" max="3000" step="1" value="726"></label>
+</div>
+<div class="row"><button id="dualStart" disabled>Начать сбор и залпы</button><button id="dualStop">Сброс пары</button></div>
+<small>Сброс останавливает обе группы и очищает их показатели. Запишите результат перед сбросом.</small>
+<div id="dualNotice" role="status"></div><p id="dualStatus"></p><div id="dualWheels"></div><div id="dualBoards"></div>
+</details>
+</section>
 </main>
 <script>
 const el=id=>document.getElementById(id)
@@ -120,7 +135,7 @@ function table(id,heads,rows){
  el(id).replaceChildren(t)
 }
 let busy=false, maps={}, channels=[], recording=false, clockActive=false, profileDirs={}
-let profiles=[], profileWheels={}, adviceByFile={}, liveFit=null, generation=null, sessionInfo=null
+let profiles=[], profileWheels={}, profileModels={}, wheelModels={}, adviceByFile={}, liveFit=null, generation=null, sessionInfo=null
 let justSaved='', lastAdvice='', optionsKey='', firstList=true
 const link=new URLSearchParams(location.search)
 if(['1','2'].includes(link.get('wheel')))el('wheel').value=link.get('wheel')
@@ -128,6 +143,8 @@ const dirNames={from_supply:'1 → 24',to_supply:'24 → 1',manual:'Без ка�
 const direction=()=>el('direction').value
 const wheelId=()=>Number(el('wheel').value)||null
 const mapped=(id=wheelId())=>maps[id]?.from_supply?.length===24&&maps[id]?.to_supply?.length===24
+const modelOf=file=>profileModels[file]||'BMI160'
+const compatible=(file,i)=>!wheelModels[i]||modelOf(file)===wheelModels[i]
 const fileWheel=file=>Object.hasOwn(profileWheels,file)?profileWheels[file]:
   (['from_supply','to_supply'].includes(profileDirs[file])?1:null)
 const sourceWheel=d=>d.wheel??(d.layout?.length===24&&d.direction!=='manual'?1:null)
@@ -226,11 +243,11 @@ function showAdvice(){
 function listProfiles(prefer){
  const w=wheelId(),sel=el('profile')
  const files=profiles.filter(p=>fileWheel(p)===w)
- const key=JSON.stringify([w,files.map(p=>[p,profileDirs[p]])])
+ const key=JSON.stringify([w,files.map(p=>[p,profileDirs[p],modelOf(p)])])
  if(key!==optionsKey){
   optionsKey=key
   const prev=sel.value
-  sel.replaceChildren(new Option('Текущая запись',''),...files.map(p=>new Option((dirNames[profileDirs[p]]||'Повреждён')+' · '+p,p)))
+  sel.replaceChildren(new Option('Текущая запись',''),...files.map(p=>new Option(modelOf(p)+' · '+(dirNames[profileDirs[p]]||'Повреждён')+' · '+p,p)))
   if(files.includes(prev))sel.value=prev
  }
  if(prefer!==undefined)sel.value=files.includes(prefer)?prefer:''
@@ -241,10 +258,11 @@ function checkProfile(){
  const match=!!file&&!!direction()&&profileDirs[file]===direction()&&fileWheel(file)===wheelId()
  const advice=adviceByFile[file]
  const blocked=!!wheelId()&&(!mapped()||!advice||advice.ready===false||!!advice.error)
- el('apply').disabled=!match||blocked||recording
+ const pairOnly=modelOf(file)==='MPU6500'
+ el('apply').disabled=!match||blocked||recording||pairOnly||!compatible(file,wheelId())
  el('disarm').disabled=!file
  el('profileHint').textContent=!file?'Выберите сохранённый профиль в разделе «Обороты и стыки окон».':
-    titleOf(fileWheel(file),profileDirs[file])+' · '+file+' · '+(blocked?'Только диагностика':recording?'Идёт запись':match?'Направление совпадает':'Подтвердите соответствующее направление')
+    titleOf(fileWheel(file),profileDirs[file])+' · '+file+' · '+(!compatible(file,wheelId())?'Другая модель датчиков':pairOnly?'Запуск в разделе двух колёс':blocked?'Только диагностика':recording?'Идёт запись':match?'Направление совпадает':'Подтвердите соответствующее направление')
  showAdvice()
 }
 el('profile').onchange=checkProfile
@@ -290,7 +308,7 @@ async function refresh(action=''){
  if(d.temperatures)table('temperatures',['№','Прошивка','Состояние','ESP32','IMU 1','IMU 2','IMU 3','IMU 4','Ошибки XYZ','Ошибки °C'],d.temperatures.map(t=>{
    const missing=Number.isInteger(t.mask)?[1,2,3,4].filter(i=>!(t.mask&(1<<(i-1)))):[]
    const status=!t.fresh?'Нет связи':missing.length?'Нет IMU '+missing.join(', '):
-     t.fw.startsWith('bmi-')&&t.mask==null?'Нет данных':
+     (t.fw.startsWith('bmi-')||t.fw==='mpu-cal1')&&t.mask==null?'Нет данных':
      ['bmi-cal2','mpu24-net20','mpu24-net21'].includes(t.fw)&&t.imu.includes(null)?'Нет температуры':'На связи'
    return [t.id,t.fw,status,t.esp,...t.imu.map(x=>x==null?null:x.toFixed(2)),t.xyz_errors,t.errors]
  }))
@@ -308,6 +326,8 @@ async function refresh(action=''){
  if(d.saved){justSaved=d.saved;el('msg').textContent='Сохранено в bmi-cal/'+d.saved;await windows();return}
  el('status').textContent=d.active?'Идёт запись':d.agents.length?'Запись остановлена':'Ожидание записи'
  if(d.agents.length)el('status').textContent+=' · '+titleOf(sourceWheel(d),d.direction)+' · '+d.agents.join(' → ')
+ if(d.sensor_model)el('status').textContent+=' · '+d.sensor_model
+ if(d.model_error)el('status').textContent+=' · '+d.model_error
  if(d.wheels||d.wheel1){maps=d.wheels||{1:d.wheel1};channels=d.channels}
  const newSession=generation!==d.generation
  if(newSession){
@@ -341,6 +361,80 @@ async function refresh(action=''){
 }
 for(const id of ['start','stop','fit','save'])el(id).onclick=()=>refresh(id)
 refresh();setInterval(()=>refresh(),2500)
+let dualBusy=false, dualBoards=[], dualRevision=0
+if(location.hash==='#dualPanel')el('dualPanel').open=true
+function dualState(){
+ const slots=dualBoards.filter(b=>b.age<=5&&b.report.now_v===2)
+ const free=slots.filter(b=>!b.report.rev)
+ const ready=[1,2].every(i=>el('pair'+i).value)
+ const turns=el('dualTurns')
+ turns.min=el('dualBatch').value
+ el('dualStart').disabled=dualBusy||recording||!ready||free.length<12||!turns.checkValidity()
+ const active=slots.filter(b=>b.report.rev&&(!dualRevision||b.report.rev===dualRevision))
+ const reports=active.map(b=>b.report)
+ const complete=reports.length===12&&new Set(reports.map(p=>p.rev)).size===1&&
+  new Set(reports.map(p=>p.dual.slot)).size===12&&reports.every(p=>p.dual.done&&!p.fault&&!p.miss&&p.dual.confirmed>0&&p.dual.confirmed===reports[0].dual.confirmed&&p.dual.aired===p.dual.groups&&p.dual.groups===p.dual.confirmed)
+ const windows=reports.reduce((n,p)=>n+4*p.dual.consumed,0)
+ const tail=reports.reduce((n,p)=>n+4*p.dual.tail,0)
+ const leader=reports.find(p=>p.dual.slot===11)?.dual
+ const peak=leader?.max_spread_us
+ const rows=[0,1].map(w=>{
+  const parts=reports.filter(p=>Math.floor(p.dual.slot/6)===w).map(p=>p.dual)
+  const ref=parts[0]
+  const same=parts.length===6&&new Set(parts.map(d=>d.slot)).size===6&&
+   parts.every(d=>d.formed>0&&d.formed===ref.formed&&d.total===ref.total&&d.checksum===ref.checksum)
+  return [w+1,parts.length+' / 6',same?ref.formed:null,same?ref.total:null,
+   same?parts.filter(d=>d.aired===d.formed).length+' / 6':null,
+   parts.length===6?Math.min(...parts.map(d=>d.confirmed)):null,parts.reduce((n,d)=>n+d.repairs,0)]
+ })
+ if(active.length)table('dualWheels',['Колесо','Платы','Общая группа','Простых в таблице','Залп подтверждён','Закрыто групп','Повторов'],rows)
+ else el('dualWheels').replaceChildren()
+ el('dualStatus').textContent=active.length?
+   (complete?'Завершено':reports.some(p=>p.fault)?'Сбой':'Свежие отчёты')+' · '+active.length+' / 12 · окон в расчёте '+windows+' · в очереди '+tail+' · разброс старта счёта до '+fmt(peak/1000,2)+' мс · запуска залпа до '+fmt(leader?.max_air_us/1000,2)+' мс · цикл до '+fmt(leader?.max_cycle_us/1000,1)+' мс':
+   'Свободны '+free.length+' из 12 плат'+(ready?'':' · Нужны два проверенных профиля')
+}
+function drawDual(boards){
+ dualBoards=boards.filter(b=>b.report?.dual?.confirmed!=null).sort((a,b)=>a.report.dual.slot-b.report.dual.slot)
+ for(const i of [1,2]){
+  const s=el('pair'+i), old=s.value
+  const files=profiles.filter(p=>fileWheel(p)===i&&adviceByFile[p]?.ready&&compatible(p,i))
+  const key=JSON.stringify([wheelModels[i],files.map(p=>[p,profileDirs[p],modelOf(p)])])
+  if(s.dataset.key===key)continue
+  s.dataset.key=key
+  s.replaceChildren(new Option(files.length?'Выберите профиль':wheelModels[i]==='mixed'?'Разные датчики на колесе':'Нет подходящего профиля',''),
+    ...files.map(p=>new Option(modelOf(p)+' · '+dirNames[profileDirs[p]]+' · '+p,p)))
+  if(files.includes(old))s.value=old
+ }
+ dualState()
+ const phases=['Связь','Сверка часов','Сбор','Диапазон','Старт назначен','Ожидание старта','Счёт','Готово','Завершение','Завершено','Сбой','Сбор таблицы','Сверка таблицы','Залп назначен','Ждём залп','Переизлучение','Залп принят']
+ if(!dualBoards.length){el('dualBoards').replaceChildren();return}
+ table('dualBoards',['Агент','Датчик','Колесо','Запуск','Состояние','Группа','Обороты группы','Окон в расчёте','Остаток, об.','Пик / 32','Чисел XYZ','Простых ABS','Закрыто групп','Повторов','Счёт, мс','Часы ± мс','Пик FIFO, Б','Чтений FIFO'],dualBoards.map(b=>{
+  const p=b.report,d=p.dual
+  const status=b.age>5?'Нет связи':p.fault?'Ошибка '+p.fault:!p.rev?'Свободен':phases[d.phase]
+  const faults=p.gate_fault?.map((code,j)=>code?'AB'[j%2]+(j<2?'68':'69')+' ('+code+')':null).filter(Boolean)
+  return [b.agent,b.sensor_model,p.rev?1+Math.floor(d.slot/6):null,p.rev||null,faults?.length?status+' · '+faults.join(', '):status,d.group||null,d.first?d.first+'–'+d.last:null,
+    d.consumed*4,d.tail,d.peak,d.words,p.abs,d.confirmed,d.repairs,fmt(d.calc_us/1000),d.group?fmt(d.max_err_us/1000):null,p.fifo_peak,p.drains]
+ }))
+}
+async function pairCommand(stop){
+ const files=[el('pair1').value,el('pair2').value]
+ if(!stop)dualBusy=true
+ dualState()
+ try{
+  const r=await fetch('/api/bmi-cal',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({action:stop?'dual-stop':'dual',profiles:files,directions:files.map(f=>profileDirs[f]),
+      batch:Number(el('dualBatch').value),turns:Number(el('dualTurns').value)})})
+  const d=await r.json()
+  if(!r.ok||d.error)throw Error(d.error||r.status)
+  dualRevision=d.revision
+  el('dualNotice').textContent=(stop?'Сброс':'Запуск '+d.revision)+' · команды отправлены '+d.sent.length+' платам'
+  await windows()
+ }catch(e){el('dualNotice').textContent=e.message}
+ finally{dualBusy=false;dualState()}
+}
+for(const id of ['pair1','pair2','dualBatch','dualTurns'])el(id).oninput=dualState
+el('dualStart').onclick=()=>pairCommand(false)
+el('dualStop').onclick=()=>pairCommand(true)
 let revision=null, targets=[], stale=false, expectedMaps={}, windowsSeq=0
 async function windows(action){
  try{
@@ -362,6 +456,8 @@ async function windows(action){
   profiles=d.profiles
   profileDirs=d.directions
   profileWheels=d.profile_wheels||{}
+  profileModels=d.profile_models||{}
+  wheelModels=d.wheel_models||{}
   adviceByFile=d.advice||{}
   let prefer
   if(firstList){
@@ -379,6 +475,8 @@ async function windows(action){
   }
   if(justSaved&&profiles.includes(justSaved)){prefer=justSaved;justSaved=''}
   listProfiles(prefer)
+  drawDual(d.boards)
+  d.boards=d.boards.filter(b=>b.report?.dual?.confirmed==null)
   table('boards',['Агент','Каналы','Запуск','Об/мин','Окно, мс','Полных / начато','Пропуски','ABS с ±1','Таблиц собрано','Отправлено / циклов','Услышаны все 6','Последний пакет, пик мс','Состояние'],d.boards.map(b=>{
     const p=b.report||{}
     const target=p.target??(p.air?241:240)

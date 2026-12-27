@@ -64,7 +64,9 @@
 #ifdef BMI160_PROBE
 #undef FW_VERSION
 #ifdef BMI_CAL
-#ifdef BMI_BUS_DIAG
+#ifdef MPU_DUAL
+#define FW_VERSION "mpu-cal1"
+#elif defined(BMI_BUS_DIAG)
 #define FW_VERSION "bmi-bus1"
 #else
 #define FW_VERSION "bmi-cal2"
@@ -72,7 +74,13 @@
 #elif defined(BMI25_TEST)
 #ifdef BMI_WINDOWS
 #ifdef BMI_RADIO
-#ifdef BMI_SIM
+#ifdef BMI_DUAL
+#ifdef MPU_DUAL
+#define FW_VERSION "mpu-dual2"
+#else
+#define FW_VERSION "bmi-dual2"
+#endif
+#elif defined(BMI_SIM)
 #define FW_VERSION "bmi-sim12"
 #else
 #define FW_VERSION "bmi-air4"

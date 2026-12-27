@@ -5,7 +5,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 import bmi_cal
-from bmi_layout import CHANNELS, WHEEL1, available_layouts
+from bmi_layout import CHANNELS, WHEEL1, available_layouts, wheel_inventory
 
 PRIMARY = 8
 SEEN = 5
@@ -121,7 +121,7 @@ def exchange(agents):
 
 
 def snapshot(directory, boards, sensors, now):
-    layouts = available_layouts()
+    layouts, declared_models = wheel_inventory()
     rows = [m.get("from_supply", []) for m in layouts.values()]
     moving = {a for row in rows for a, _, _ in row}
     sources = {a["id"]: a for a in boards.values() if a.get("registered") and a.get("id")}
@@ -129,7 +129,7 @@ def snapshot(directory, boards, sensors, now):
     groups = [g for g in read_groups(directory) if g["agent"] not in moving]
     for agent in moving:
         fixed.pop(agent, None)
-    # Never treat BMI calibration traffic from a moving wheel as static.
+    # Never treat calibration traffic from a moving wheel as static.
     cells = []
     for group in groups:
         agent = group["agent"]
@@ -138,12 +138,12 @@ def snapshot(directory, boards, sensors, now):
         data = None
         if group["kind"] == "single":
             data = fixed.pop(agent, None)
-        elif now - p.get("t", 0) < SEEN and a.get("fw") in ("bmi-cal1", "bmi-cal2"):
+        elif now - p.get("t", 0) < SEEN and a.get("fw") in bmi_cal.CAL_VERSIONS:
             data = four(p)
         cells.append(dict(**group, data=data))
     primary = fixed.pop(PRIMARY, dict(agent=PRIMARY, live=False))
     agents, agents2 = [_wheel_agents(row, sources, now) for row in rows]
-    windows = bmi_cal.windows(directory, boards, layouts=layouts)
+    windows = bmi_cal.windows(directory, boards, layouts=layouts, declared_models=declared_models)
     profiles, recommendations = {}, {}
     for name, number in windows["profile_wheels"].items():
         report = windows["advice"].get(name)
@@ -157,10 +157,11 @@ def snapshot(directory, boards, sensors, now):
             brief = {k:report[k] for k in ("rpm","ready","within_speed","error","reason") if k in report}
             gaps = sum(e["overlap_deg"] < 0 for e in report.get("edges", []))
             recommendations[str(number)] = dict(brief, profile=name, gaps=gaps,
+                sensor_model=windows["profile_models"][name],
                 direction=windows["directions"][name], moves=len(report.get("moves", [])))
     return dict(agents=agents, agents2=agents2, primary=primary, cells=cells, exchange=exchange(agents),
                 others=list(fixed.values()), recommendations=recommendations,
-                profiles=profiles, timestamp=now)
+                profiles=profiles, wheel_models=windows["wheel_models"], timestamp=now)
 
 
 def _wheel_agents(rows, sources, now):
@@ -169,13 +170,14 @@ def _wheel_agents(rows, sources, now):
         agent = rows[i][0]
         a = sources.get(agent, {})
         p = a.get("p3") or {}
-        fresh = now - p.get("t", 0) < SEEN
-        fw = a.get("fw") or ""
+        fw = a.get("fw") if isinstance(a.get("fw"), str) else ""
+        fresh = now - p.get("t", 0) < SEEN and p.get("fw", fw) == fw
         live = bool(a.get("last") and now - a["last"] < SEEN)
         bw = p.get("bw") if fresh and live and (fw in bmi_cal.WINDOW_VERSIONS or fw.startswith("bmi-sim")) else None
-        bc = four(p) if fresh and live and fw in ("bmi-cal1", "bmi-cal2") else None
+        bc = four(p) if fresh and live and fw in bmi_cal.CAL_VERSIONS else None
         temp = (a.get("values") or {}).get("temp") if now - (a.get("tel_t") or 0) < SEEN else None
         agents.append(dict(agent=agent, live=live, fw=fw, temp=temp, bc=bc,
+                           sensor_model=bmi_cal.FW_MODELS.get(fw),
                            bw=bw if isinstance(bw, dict) else None,
                            places=[dict(place=place, channel=ch, name=CHANNELS[ch-1])
                                    for _, ch, place in rows[i:i+4]]))
