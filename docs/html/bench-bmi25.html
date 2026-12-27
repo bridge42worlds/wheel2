@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Первая ячейка BMI160 · №25 · 24 декабря 2026 · Колесо-2</title>
+<style>
+:root { --bg:#f6f5f2; --card:#ffffff; --ink:#1d2228; --mut:#6b7380; --line:#ddd9d0; --soft:#efece6; --on:#0072B2;
+        --warn:#E69F00; --ok:#009E73; --code:#f1eee8; --sb:#D55E00; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --bg:#15181c; --card:#1e2228; --ink:#e8eaed; --mut:#9aa1ab; --line:#353b44; --soft:#262b33;
+          --on:#56B4E9; --code:#262b33; --sb:#ff8a4c; color-scheme:dark; }
+}
+:root[data-theme="dark"] { --bg:#15181c; --card:#1e2228; --ink:#e8eaed; --mut:#9aa1ab; --line:#353b44; --soft:#262b33;
+          --on:#56B4E9; --code:#262b33; --sb:#ff8a4c; color-scheme:dark; }
+* { box-sizing:border-box; }
+body { margin:0; font:15px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--ink); }
+a { color:var(--on); }
+header { padding:10px 18px; display:flex; gap:16px; align-items:baseline; flex-wrap:wrap; border-bottom:1px solid var(--line);
+         background:var(--card); position:sticky; top:env(safe-area-inset-top, 0px); z-index:2; }
+header .brand { font-weight:700; font-size:16px; text-decoration:none; color:var(--ink); }
+header nav { display:flex; gap:14px; flex-wrap:wrap; font-size:13px; }
+.layout { display:grid; grid-template-columns:250px minmax(0, 1fr); gap:24px; max-width:1240px; margin:0 auto; padding:18px; }
+aside { position:sticky; top:62px; align-self:start; max-height:calc(100vh - 80px); overflow:auto; font-size:13px; }
+aside h4 { margin:0 0 6px; font-size:12px; text-transform:uppercase; letter-spacing:.04em; color:var(--mut); }
+aside ul { list-style:none; margin:0 0 16px; padding:0; }
+aside li { margin:2px 0; }
+aside a { text-decoration:none; display:block; padding:3px 8px; border-radius:6px; }
+aside a.cur { background:var(--soft); color:var(--ink); font-weight:650; }
+aside .toc a { padding:2px 8px; color:var(--mut); }
+aside .toc .l3 a { padding-left:20px; }
+main.doc { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:22px 30px 30px; min-width:0; }
+main.doc h1 { font-size:26px; line-height:1.25; margin:0 0 14px; }
+main.doc h2 { font-size:20px; margin:30px 0 10px; padding-top:10px; border-top:1px solid var(--soft); }
+main.doc h3 { font-size:16.5px; margin:22px 0 8px; }
+main.doc h4 { font-size:15px; margin:18px 0 6px; }
+main.doc h2 a.anc, main.doc h3 a.anc { opacity:0; margin-left:6px; text-decoration:none; color:var(--mut); }
+main.doc h2:hover a.anc, main.doc h3:hover a.anc { opacity:1; }
+code { font:13px/1.4 ui-monospace, Consolas, monospace; background:var(--code); padding:1px 5px; border-radius:4px; }
+pre { background:var(--code); padding:12px 14px; border-radius:8px; overflow:auto; }
+pre code { padding:0; background:none; font-size:12.5px; }
+.tw { overflow-x:auto; margin:10px 0 14px; }
+table { border-collapse:collapse; font-size:13.5px; min-width:60%; }
+th, td { border:1px solid var(--line); padding:5px 9px; vertical-align:top; text-align:left; }
+th { background:var(--soft); font-weight:650; }
+td.r, th.r { text-align:right; } td.c, th.c { text-align:center; }
+hr { border:0; border-top:1px solid var(--line); margin:24px 0; }
+figure { margin:16px 0 22px; }
+figure img { display:block; max-width:100%; height:auto; background:#fff; border:1px solid var(--line); border-radius:8px; }
+figcaption { color:var(--mut); font-size:13px; margin-top:6px; }
+.flowbox { margin:12px 0 18px; }
+.flowbox iframe { width:100%; height:min(82vh, 860px); border:1px solid var(--line); border-radius:8px; background:var(--bg); display:block; }
+.flowbox .small { font-size:13px; color:var(--mut); margin-top:4px; }
+li { margin:3px 0; }
+.live { display:inline-flex; gap:6px; align-items:center; padding:6px 12px; border:1px solid var(--on); border-radius:8px;
+        text-decoration:none; font-size:14px; margin:0 0 12px; }
+.preamble { display:flex; flex-direction:column; gap:4px; margin:14px 0 18px; padding:12px 16px; border:1px solid var(--line);
+             border-left:4px solid var(--on); border-radius:8px; background:var(--soft); color:var(--ink); text-decoration:none; }
+.preamble b { color:var(--on); }
+.preamble q { font-style:italic; quotes:"«" "»"; }
+.preamble span { font-size:13px; color:var(--mut); }
+.cards { display:grid; grid-template-columns:repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap:12px; margin:14px 0; }
+.card { border:1px solid var(--line); border-radius:10px; padding:12px 14px; background:var(--card); }
+.card h3 { margin:0 0 6px; font-size:16px; }
+.card p { margin:0; color:var(--mut); font-size:13.5px; }
+.mut { color:var(--mut); }
+footer { max-width:1240px; margin:0 auto; padding:0 18px 24px; font-size:12px; color:var(--mut); }
+svg text { font-family:system-ui, -apple-system, "Segoe UI", sans-serif; fill:var(--ink); }
+svg .m { fill:var(--mut); } svg .ta { fill:var(--on); } svg .sa { stroke:var(--on); } svg .tb { fill:var(--sb); } svg .sb { stroke:var(--sb); }
+@media (max-width:880px) {
+  .layout { grid-template-columns:1fr; padding:10px; gap:10px; }
+  aside { position:static; max-height:none; }
+  aside ul { display:flex; flex-wrap:wrap; gap:4px; margin-bottom:4px; }
+  aside a { border:1px solid var(--line); }
+  aside .toc, aside h4 + ul.toc, aside h4:nth-of-type(2) { display:none; }
+  main.doc { padding:16px; }
+}
+@media print { header, aside { display:none; } .layout { display:block; } main.doc { border:0; } }
+</style>
+</head>
+<body>
+<header>
+  <a class="brand" href="index.html">Колесо-2 · документация</a>
+  <nav><a href="/" target="plan">▦ Установка</a><a href="/flow" target="flow">↻ Как работает</a><a href="preamble.html">✦ Преамбула</a><a href="en/index.html" hreflang="en" title="English version"><b>EN</b></a></nav>
+</header>
+<div class="layout">
+  <aside>
+    <h4>Документы</h4>
+    <ul><li><a href="index.html">Обзор</a></li><li><a href="preamble.html">Преамбула</a></li><li><a href="handover.html">Памятка экспериментатору</a></li><li><a href="phase3_cycles.html">Сбор по оборотам</a></li><li><a href="phase3.html">Фаза 3</a></li><li><a href="safety.html">Безопасность</a></li><li><a href="pair.html">Пара колёс на старой установке</a></li><li><a href="p3cal.html">Калибровка датчиков окон</a></li><li><a href="how_it_works.html">Как всё работает</a></li><li><a href="modes.html">Режимы</a></li><li><a href="wiring.html">Схемы подключения</a></li><li><a href="coil_test.html">Катушка на выносливость</a></li><li><a href="check_2026-11-03.html">Первая полная проверка</a></li><li><a href="toroid_field.html">Поле тороида — расчёт</a></li><li><a href="spec.html">Спецификация и смета</a></li><li><a href="sensors.html">Датчики, телефон, моторы и катушки</a></li><li><a href="static_watch.html">Статика: эталон и слежение</a></li><li><a href="program.html">Эксперимент и программа</a></li><li><a href="group_protocol.html">Групповой режим</a></li><li><a href="scatter.html">Поглощение</a></li><li><a href="randomness.html">Откуда берётся случайность</a></li><li><a href="thermal.html">Температура агентов</a></li></ul>
+
+    <h4>На этой странице</h4><ul class="toc"><li class="l2"><a href="#на-четыре-датчика-за-оборот">На четыре датчика за оборот</a></li><li class="l2"><a href="#по-датчикам">По датчикам</a></li><li class="l2"><a href="#проверка-сбора">Проверка сбора</a></li></ul>
+  </aside>
+  <main class="doc">
+
+<h1>Первая ячейка BMI160 · №25 · 24 декабря 2026</h1>
+<p>Четыре неподвижные платы в порядке 1 (A/68), 2 (B/68), 3 (A/69), 4 (B/69). Шины D4/D5 и D8/D9, 400 кГц. Вращение моделируется по времени. Угол 18°, шаг 15°, период 810811 мкс. FIFO до цифрового фильтра, только XYZ. Диапазоны переключались от ±2 до ±16 g, по 240 оборотов. Сопоставление обоих методов выполнено по одним и тем же отсчётам. Повторы включены.</p>
+<h2 id="на-четыре-датчика-за-оборот">На четыре датчика за оборот<a class="anc" href="#на-четыре-датчика-за-оборот">#</a></h2>
+<div class="tw"><table><thead><tr><th class="r">±g</th><th class="r">Полных оборотов</th><th class="r">Чисел XYZ</th><th class="r">RAW прямые</th><th class="r">RAW с соседями</th><th class="r">ABS прямые</th><th class="r">ABS с соседями</th><th class="r">Прирост ABS</th></tr></thead><tbody>
+<tr><td class="r">2</td><td class="r">240/240</td><td class="r">780.92</td><td class="r">86.11</td><td class="r">254.13</td><td class="r">89.50</td><td class="r">263.30</td><td class="r">+3.61%</td></tr>
+<tr><td class="r">4</td><td class="r">240/240</td><td class="r">780.94</td><td class="r">75.92</td><td class="r">231.62</td><td class="r">88.97</td><td class="r">268.89</td><td class="r">+16.09%</td></tr>
+<tr><td class="r">8</td><td class="r">240/240</td><td class="r">781.02</td><td class="r">91.97</td><td class="r">275.45</td><td class="r">112.99</td><td class="r">335.03</td><td class="r">+21.63%</td></tr>
+<tr><td class="r">16</td><td class="r">240/240</td><td class="r">780.88</td><td class="r">100.36</td><td class="r">292.89</td><td class="r">111.52</td><td class="r">336.18</td><td class="r">+14.78%</td></tr>
+</tbody></table></div>
+<p>RAW трактует код как uint16. ABS берёт модуль int16 с расширением до 32 бит. В обоих случаях для чётных дополнительно проверяются соседи ±1. Пара простых соседей даёт две находки. Сумма средних по годным окнам каждого модуля оценивает выход полной ячейки.</p>
+<h2 id="по-датчикам">По датчикам<a class="anc" href="#по-датчикам">#</a></h2>
+<div class="tw"><table><thead><tr><th class="r">±g</th><th class="r">№</th><th class="r">Часы, Гц</th><th class="r">Годных</th><th class="r">Пик FIFO, байт</th><th class="r">Модуль среднего, g</th><th class="r">RAW с соседями</th><th class="r">ABS с соседями</th></tr></thead><tbody>
+<tr><td class="r">2</td><td class="r">1</td><td class="r">1598.36</td><td class="r">240</td><td class="r">438</td><td class="r">1.0321</td><td class="r">61.19</td><td class="r">60.08</td></tr>
+<tr><td class="r">2</td><td class="r">2</td><td class="r">1591.45</td><td class="r">240</td><td class="r">438</td><td class="r">1.0016</td><td class="r">68.71</td><td class="r">70.70</td></tr>
+<tr><td class="r">2</td><td class="r">3</td><td class="r">1613.55</td><td class="r">240</td><td class="r">444</td><td class="r">0.9893</td><td class="r">62.85</td><td class="r">67.30</td></tr>
+<tr><td class="r">2</td><td class="r">4</td><td class="r">1619.10</td><td class="r">240</td><td class="r">444</td><td class="r">0.9742</td><td class="r">61.38</td><td class="r">65.21</td></tr>
+<tr><td class="r">4</td><td class="r">1</td><td class="r">1598.10</td><td class="r">240</td><td class="r">438</td><td class="r">1.0366</td><td class="r">45.42</td><td class="r">60.95</td></tr>
+<tr><td class="r">4</td><td class="r">2</td><td class="r">1591.07</td><td class="r">240</td><td class="r">438</td><td class="r">0.9874</td><td class="r">60.59</td><td class="r">72.60</td></tr>
+<tr><td class="r">4</td><td class="r">3</td><td class="r">1612.65</td><td class="r">240</td><td class="r">444</td><td class="r">0.9794</td><td class="r">61.73</td><td class="r">67.82</td></tr>
+<tr><td class="r">4</td><td class="r">4</td><td class="r">1618.85</td><td class="r">240</td><td class="r">444</td><td class="r">0.9535</td><td class="r">63.88</td><td class="r">67.53</td></tr>
+<tr><td class="r">8</td><td class="r">1</td><td class="r">1598.20</td><td class="r">240</td><td class="r">438</td><td class="r">1.0423</td><td class="r">53.07</td><td class="r">76.08</td></tr>
+<tr><td class="r">8</td><td class="r">2</td><td class="r">1591.30</td><td class="r">240</td><td class="r">438</td><td class="r">0.9923</td><td class="r">67.64</td><td class="r">79.31</td></tr>
+<tr><td class="r">8</td><td class="r">3</td><td class="r">1612.83</td><td class="r">240</td><td class="r">444</td><td class="r">0.9855</td><td class="r">84.58</td><td class="r">88.21</td></tr>
+<tr><td class="r">8</td><td class="r">4</td><td class="r">1618.73</td><td class="r">240</td><td class="r">444</td><td class="r">0.9583</td><td class="r">70.17</td><td class="r">91.43</td></tr>
+<tr><td class="r">16</td><td class="r">1</td><td class="r">1597.98</td><td class="r">240</td><td class="r">438</td><td class="r">1.0779</td><td class="r">63.87</td><td class="r">72.39</td></tr>
+<tr><td class="r">16</td><td class="r">2</td><td class="r">1591.10</td><td class="r">240</td><td class="r">438</td><td class="r">1.0002</td><td class="r">94.17</td><td class="r">103.84</td></tr>
+<tr><td class="r">16</td><td class="r">3</td><td class="r">1612.68</td><td class="r">240</td><td class="r">444</td><td class="r">0.9737</td><td class="r">69.48</td><td class="r">81.13</td></tr>
+<tr><td class="r">16</td><td class="r">4</td><td class="r">1618.82</td><td class="r">240</td><td class="r">444</td><td class="r">0.9165</td><td class="r">65.37</td><td class="r">78.83</td></tr>
+</tbody></table></div>
+<h2 id="проверка-сбора">Проверка сбора<a class="anc" href="#проверка-сбора">#</a></h2>
+<p>Принято 3840 окон. Ошибок обмена 0, опозданий 0, снимков полного FIFO 0, расхождений числа кадров с индивидуальными часами 0. Наибольшая ошибка старта 142 мкс и ширины 314 мкс при допуске 500 мкс. Максимальное время чтения 11.178 мс. Всего 249901 кадров XYZ, среди них повторов предыдущего кадра внутри окна 0.</p>
+<p>Об ориентации судим по средним значениям осей без калибровки. Разброс между платами нельзя однозначно приписать ориентации. Сравнение относится к текущим положениям и одному прогону на диапазон. Физическое вращение, обмен таблицами, переизлучение и статический свидетель в этот тест не входили.</p>
+<p><a href="https://github.com/bridge42worlds/wheel2/blob/main/docs/bench/bmi25/results.csv">CSV</a> · <a href="https://github.com/bridge42worlds/wheel2/blob/main/docs/bench/bmi25/data.json">Сводки платы</a></p>
+  </main>
+</div>
+<footer>Страница собрана из docs/bench-bmi25.md командой tools/build_docs.py — правьте markdown. Ссылки на установку и живую схему
+работают, когда документация открыта с сервера (http://&lt;сервер&gt;:8090/docs/).</footer>
+</body>
+</html>

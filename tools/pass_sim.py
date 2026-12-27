@@ -203,7 +203,6 @@ def main():
     for w in wheels:
         w.duty = w.goal = w.base = target / RPM_FULL * 1000 * 1.0
         w.rpm = w.gain * w.duty
-    prev_ang = [w.ang for w in wheels]
     t = 0.0
     next_ph = 0.0
     next_srv = 1.0

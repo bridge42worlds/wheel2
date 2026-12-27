@@ -9,7 +9,7 @@ from functools import lru_cache
 from pathlib import Path
 
 import p3cal
-from bmi_layout import CHANNELS, DIRECTIONS, WHEEL1, passage, wheel_layout
+from bmi_layout import CHANNELS, DIRECTIONS, WHEEL1, passage
 
 # 16 Hz per sensor, 6 s segments. Bounds are engineering gates for the pilot.
 STEP = 6_000_000
@@ -368,6 +368,19 @@ def profile_direction(path, modified):
     # Display hint only. Dispatch always reopens and validates the whole profile.
     profile = json.loads(path.read_text(encoding="utf8"))
     return profile.get("direction", "manual")
+
+
+def capturing(packet, now):
+    """BW acquisition runs independently of the legacy generator flag."""
+    if not packet or now - packet.get("t", 0) >= 5:
+        return False
+    report = packet.get("bw")
+    if not isinstance(report, dict) or not report.get("rev") or report.get("fault"):
+        return False
+    # Radio includes one alignment turn. Window-only firmware runs 240 gates.
+    target = report.get("target", 241 if "air" in report else 240)
+    armed = report.get("armed")
+    return type(armed) is int and type(target) is int and 0 <= armed < target
 
 
 def windows(directory, registry):

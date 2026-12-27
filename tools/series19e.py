@@ -1,5 +1,5 @@
 """Audit non-computing replay and fresh calculation separately, without printing raw data."""
-from collections import defaultdict, Counter
+from collections import defaultdict
 from pathlib import Path
 import json, re, sys
 from series19d import analysis, RAW, witness

@@ -67,6 +67,8 @@ against the baseline uses the median of windows: one window with an event does n
 the spread of metrics between controls — spread 538 → 291 and 317 → 138 µg, kurtosis 4.8 → 0.4, the 32–64 Hz band
 1.7 → 0.8 dB.
 
+**Band power over an interval.** As of 27 December 2026, the monitor sums power within each octave in each window, then takes the median across windows. The previous sum of bin medians could underestimate power even for steady noise. The baseline mean spectrum, threshold of 5 and narrow line checks remain unchanged. Historical verdicts have not been recomputed.
+
 ## The baseline
 
 The **baseline** is the same metrics over 1–120 minutes **while the main groups are standing**. Recording —

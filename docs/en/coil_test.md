@@ -38,7 +38,7 @@ the field hold while the cells run down, and how much does a pair labelled "2600
 - A −2 % step at minute 20 at the same current — the sensor moved in the tube (the coil itself is not to blame).
 - "+" and "−" differ in magnitude by 0.8 % — a difference between sensor axes, or the background not subtracted
   perfectly.
-- The field of a non-ideal toroid inside and outside — the [toroid field](../toroid_field.html) calculator (Russian).
+- The field of a non-ideal toroid inside and outside — the [toroid field](../calc/toroid_field.html) calculator (Russian).
 
 ## Capacity of the pair: not 2600
 

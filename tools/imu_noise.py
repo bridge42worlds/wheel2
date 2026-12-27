@@ -11,7 +11,7 @@
 усреднение находит постоянную величину за время τ — где кончается белый шум и начинается дрейф), гироскоп —
 смещение нуля и шум. Картинка и сводка — data/sensor/agent<N>_<время>.png / .txt (data/ — не в git).
 """
-import base64, glob, json, os, sys, time
+import base64, json, os, sys, time
 import numpy as np
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

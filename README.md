@@ -6,13 +6,17 @@
 
 ## Project status · December 2026
 
-**22 December.** [Agent 24 bench plan and simulations](docs/mpu24_results.md) · [Wiring order](docs/phase3_mount.md). The new parallel firmware has been built for offline testing. Hardware verification of overlapping windows is pending.
+**27 December · Wheel 1.** Six XIAO ESP32-S3 boards read 24 BMI160 accelerometers. The first wheel is being assembled. [Wiring and calibration (RU)](docs/bmi_windows.md) · [Bench log (RU)](docs/bmi-bench-2026-12-26.md) · [Physical map](docs/img/wheel1_map.svg) · [Project audit (RU)](docs/audit-2026-12-27.md)
+
+[Explore the rig in 3D (RU)](docs/calc/phase3-rig.html) · [Preview](docs/img/phase3-inspector.jpg). Save the HTML file and open it in a browser. Click a part to inspect its wiring and specifications. The model runs offline and sends no commands to the rig.
+
+With the harness in its sleeve, all 1800 timed windows were accepted in each one-minute run. All six boards completed the exchange on time in 74/74 cycles at rest and 57/74 during manual shaking. Both directions passed 240/240 cycles in a separate lossless simulation. Verification on the rotating wheel is pending.
 
 The two December 19 runs yielded 464 usable intervals out of 468 cycles. The central accelerometer reading differed by −5.13 parts per million of g between fresh prime computation and replay (p = 0.620). No statistically significant decrease was detected. An accelerometer on a support alone cannot establish a change in gravity.
 
 [Protocol and results in Russian](docs/protocol19e.md) · [Turn settings and bench tests](docs/en/phase3_cycles.md) · [Mounting plan in Russian](docs/phase3_mount.md)
 
-The previous four-module bench run accepted 956 of 960 windows at 12°. Synchronized computation with two independent six-agent tables is a Phase 3 goal.
+The two-wheel protocol remains a Phase 3 goal. [Earlier agent 24 tests (RU)](docs/mpu24_results.md)
 
 
 **An experimental rig that looks for information anomalies in the generation of prime numbers.**
@@ -88,15 +92,17 @@ Licence: MIT ([LICENSE](LICENSE)).
 
 ## Состояние проекта · декабрь 2026
 
-**22 декабря.** [Итоги дня и план проверки №24](docs/phase3_cycles.md) · [Сравнение расписаний FIFO](docs/mpu24_results.md) · [Монтаж A–B–A–B](docs/phase3_mount.md). Собраны turns3-v3 и mpu24-net14. Модель двух независимых шин прошла испытания. Прошивки на платы не загружали.
+**27 декабря · первое колесо.** Шесть XIAO ESP32-S3, 24 акселерометра BMI160. Шина уложена в гофру. Идёт монтаж на обод. [Карта и калибровка](docs/bmi_windows.md) · [Результаты стенда](docs/bmi-bench-2026-12-26.md) · [Схема 24 мест](docs/img/wheel1_map.svg) · [Аудит проекта](docs/audit-2026-12-27.md)
 
-**21 декабря 2026.** На №24 по Wi-Fi проверены четыре модуля с WHO_AM_I 0x70 на двух шинах. [Стенд, измерения и ограничения](docs/mpu24_results.md) · [Геометрия третьей фазы](docs/phase3_mount.md). Считаем все исходные слова XYZ и повторные вхождения простых. Вращение, радиозалп и питание полного колеса в этот тест не входили.
+[Интерактивная 3D-модель](docs/calc/phase3-rig.html) · [Пример карточки](docs/img/phase3-inspector.jpg). Сохраните HTML-файл и откройте его в браузере. Нажмите на деталь, чтобы увидеть схему и характеристики. Модель работает без сети и не отправляет команд на установку.
+
+В двух минутных сериях приняты все 1800 окон в каждой. Полный обмен в срок между шестью платами прошёл в 74 из 74 циклов в покое и в 57 из 74 при ручной тряске. В отдельной эмуляции без потерь проверены оба направления по 240 оборотов. Реальное прохождение верхней точки и обмен при вращении ещё предстоит измерить.
 
 В двух контрольных сериях 19 декабря из 468 циклов для основного сравнения пригодны 464 интервала. Средняя разность показаний центрального акселерометра между вычислением простых и передачей подготовленных чисел составила −5,13 миллионных долей g (p = 0,620). Статистически значимого снижения не обнаружено. Датчик измеряет ускорение опоры, сам по себе он не подтверждает изменение гравитации.
 
 [Протокол и результаты](docs/protocol19e.md) · [Сбор по оборотам и проверка №24](docs/phase3_cycles.md) · [План монтажа](docs/phase3_mount.md)
 
-На стенде с четырьмя модулями при ширине 12° прошли 956 из 960 окон. Сбор без потерь и работа двух независимых таблиц на вращающейся установке остаются целями третьей фазы.
+Работа двух независимых таблиц на вращающейся установке остаётся целью третьей фазы. [Архив стенда №24](docs/mpu24_results.md)
 
 
 Экспериментальная установка: платы Seeed XIAO ESP32-S3 («агенты») на двух вращающихся колёсах,

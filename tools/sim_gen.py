@@ -149,7 +149,6 @@ def step(dt):
         b.c["slat"] += out * (550 + 1000 * i if sm in (1, 2, 4) else 600 * (i + 1))
         b.c["sn"] += out
         b.c["sbg"] += b.cfg["bgr"] * dt
-    frames = sum(b.c["stx"] for b in B)
     for a in agents:
         if a.cfg["run"]:
             a.c["heard"] = sum(b.c["stx"] + b.c["sbg"] for b in B if b is not a) * 0.98

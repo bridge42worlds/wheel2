@@ -82,7 +82,6 @@ def main():
         csi_rate = (g["csi"][0] - csi0[0]) / HOLD
         pong_rate = (g["csi"][2] - csi0[2]) / HOLD
         ent = [e[2] for e in g["e"]]
-        tot_us = sum(ent) + g["tdus"] + g["mrus"]
         tp = g["tps"] / g["tpn"] / 1000 if g["tpn"] else float("nan")
         share = ", ".join(f"{k} {100 * u / (age * 1e6):.0f}%" for k, u in zip(("rng", "csi", "adc", "jit"), ent) if u)
         bus = [round(b / t, 1) if t else None for b, t in zip(g["bus"], g["bt"])]

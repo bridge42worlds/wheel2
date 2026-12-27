@@ -236,7 +236,7 @@ def main():
             if prn == prev:                             # за 2 мин ни одного простого — счёт стоит
                 stalls += 1
                 off = [f"№{ids[m]}" for m in macs if next(a for a in dd["agents"] if a["mac"] == m)["status"] != "online"]
-                print(f"   ✗ счёт стоит" + (f"; не на связи: {', '.join(off)}" if off else ""), flush=True)
+                print("   ✗ счёт стоит" + (f"; не на связи: {', '.join(off)}" if off else ""), flush=True)
             prev = prn
         _, ok = apply(macs, cfg, 0, ids)                # стоп — итоги замирают
         time.sleep(3)

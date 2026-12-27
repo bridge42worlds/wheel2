@@ -123,7 +123,7 @@ of about ±5 mT to 0.75 µT with a range of about ±50 mT).
 Inside the toroid winding the coil field is directed along the tube: at agent №20 in the wheel 1 tube — 1.20–1.26 mT at
 a current of about 0.9 A ([coil_test.md](coil_test.md)). The Earth's field (about 50 µT) rotates in the agent's axes
 once per revolution. In the gaps of the winding the field is weaker and turns; how non-uniform it is inside the tube and
-how much leaks outside — the [toroid field](../toroid_field.html) calculator (Russian).
+how much leaks outside — the [toroid field](../calc/toroid_field.html) calculator (Russian).
 
 **Packet** `mag`: the mean over the period along the axes, the magnitude (mean, smallest, largest), the gain, 20
 individual measurements.

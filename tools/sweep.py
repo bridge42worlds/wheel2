@@ -310,7 +310,6 @@ def zs(rec, refs, pool=None):
 if not A.info:
     GENS = [g for g in GENS if g not in ("imix", "ipure")]
 elif not A.dry and not A.no_feed:
-    import subprocess
     print(f"информация: {A.info} → платы", flush=True)
     subprocess.run([sys.executable, os.path.join(ROOT, "tools", "info_feed.py"), A.info, "--kb", "256"], check=False)
 seed = A.seed if A.seed is not None else int(time.time()) % 100000
@@ -393,7 +392,7 @@ try:
                                 log.append(r2)
                                 if any(abs(z2.get(k, 0)) > Z2 and (z2.get(k, 0) > 0) == (z[k] > 0) for k in hit):
                                     agree += 1
-                                print(f"    повтор: " + " ".join(f"{k} {v:+.1f}" for k, v in z2.items() if k in hit), flush=True)
+                                print("    повтор: " + " ".join(f"{k} {v:+.1f}" for k, v in z2.items() if k in hit), flush=True)
                             if agree >= 2:                        # удержание 30 с × 4 ABAB
                                 print("    ◐ подтверждено повтором — удержание 30 с × 4", flush=True)
                                 dz = {k: [] for k in hit}
@@ -406,7 +405,7 @@ try:
                                             dz[k].append(b_ - a_)
                                 res = {k: (S.mean(v) / (S.stdev(v) / math.sqrt(len(v))) if len(v) >= 3 and S.stdev(v) > 0 else None) for k, v in dz.items()}
                                 ok = [k for k, t in res.items() if t is not None and abs(t) > 4]
-                                print(f"    удержание: " + " ".join(f"{k} t {t:+.1f}" for k, t in res.items() if t is not None) + ("  ✓ КАНДИДАТ" if ok else "  · не подтвердилось"), flush=True)
+                                print("    удержание: " + " ".join(f"{k} t {t:+.1f}" for k, t in res.items() if t is not None) + ("  ✓ КАНДИДАТ" if ok else "  · не подтвердилось"), flush=True)
                                 if ok:
                                     cands.append({"rot": rot, "gen": gk, "field": rec["field"], "coil": c, "t": res, "time": time.strftime("%H:%M:%S")})
                                     beep(3)

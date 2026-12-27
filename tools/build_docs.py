@@ -277,16 +277,29 @@ def slug(s, used):
     return k
 
 
+REPO = "https://github.com/bridge42worlds/wheel2/blob/main/"
+BENCH_REPORTS = {"bench/bmi25/report.md": "bench-bmi25", "bench/mpu24/report.md": "bench-mpu24"}
+
+
 def link_target(url):
     if re.match(r"^[a-z]+://", url) or url.startswith("#") or url.startswith("mailto:"):
         return url
     path, _, frag = url.partition("#")
     parts = path.replace("\\", "/").split("/")
     name = parts[-1]
-    if name in {"protocol19e.md", "phase3_mount.md", "phase3_flow.pdf", "phase3_flow.png", "MPU6050-2.png", "MPU6050-4.png"}:
-        return "https://github.com/bridge42worlds/wheel2/blob/main/docs/" + name
-    if url.startswith(("../tools/", "../firmware/")):
-        return "https://github.com/bridge42worlds/wheel2/blob/main/" + url[3:]
+    suffix = "#" + frag if frag else ""
+    if name == "phase3-rig.html":
+        return ("../" if LANG == "en" else "") + name + suffix
+    if path in BENCH_REPORTS:
+        return BENCH_REPORTS[path]+".html"+suffix
+    if name in {"protocol19e.md", "phase3_mount.md", "batch_2026-12-19.md", "BMI160-4.pdf",
+                "phase3_flow.pdf", "phase3_flow.png", "MPU6050-2.png", "MPU6050-4.png"}:
+        return REPO + "docs/" + name + suffix
+    root_path = re.sub(r'^(?:\.\./)+', '', path)
+    if root_path.startswith(("docs/img/", "img/")):
+        return ("../" if LANG == "en" else "") + re.sub(r"^docs/", "", root_path) + suffix
+    if root_path == "LICENSE" or root_path.startswith(("tools/", "firmware/", "server/")):
+        return REPO + root_path + suffix
     if name == "README.md":
         name = "index.html"
     elif name.endswith(".md"):
@@ -556,6 +569,26 @@ def readme_part(md, lang):
     return "# README\n" + (m.group(1) if lang == "en" else m.group(2))
 
 
+def rig_preview(lang):
+    """Link to the offline model. Only load WebGL after the reader opens it."""
+    if lang == "en":
+        prefix = "../"
+        title = "Explore the rig in 3D (RU)"
+        desc = ("Select a component to see its wiring and specifications. The first wheel follows the "
+                "recorded sensor order. Wheel 2 is provisional. The controls only move the model.")
+        alt = "Wiring for sensor 5 on agent 25"
+    else:
+        prefix = ""
+        title = "Открыть 3D-модель установки"
+        desc = ("Нажмите на деталь, чтобы увидеть схему и характеристики. На первом колесе сохранён "
+                "порядок 24 датчиков, второе показано условно. Управление действует только на макет.")
+        alt = "Распайка датчика на месте 5 у агента №25"
+    return f"""<a class="card" href="{prefix}phase3-rig.html"
+style="display:flex;align-items:center;gap:16px;flex-wrap:wrap;text-decoration:none;color:inherit;margin:14px 0">
+<img src="{prefix}img/phase3-inspector.jpg" width="250" height="153" alt="{alt}" style="max-width:100%;height:auto;border-radius:6px">
+<div style="flex:1 1 270px"><h3 style="color:var(--on)">{title} →</h3><p>{desc}</p></div></a>"""
+
+
 def index_page(readme_md, static=False, lang="ru"):
     if lang == "en":
         return index_page_en(readme_md, static)
@@ -569,18 +602,23 @@ def index_page(readme_md, static=False, lang="ru"):
             ("loop", "↺ петля: обратный шум"), ("csi", "групповой на ≋ CSI")]
     flow = "flow.html" if static else "/flow"
     live_html = "".join(f'<li><a href="{flow}{"#" + k if k else ""}">{esc(t)}</a></li>' for k, t in live)
-    where = ('<li><a href="plan.html">▦ Установка</a> — основной экран: схема установки вживую, статика с Гауссом и спектром, '
+    where = ('<li><a href="plan.html">▦ Архивная демонстрация</a> — прежний экран: схема установки вживую, статика с Гауссом и спектром, '
              'эксперимент и лента опытов. Здесь — демонстрация на снимке с имитаторов: кнопки ничего не отправляют; пульт и наблюдение открываются его окнами.</li>'
              '<li>С платами всё работает на сервере в сети опыта: <code>http://&lt;сервер&gt;:8090/</code>.</li>' if static else
-             '<li><a href="/" target="plan">▦ Установка</a> — основной экран: схема установки вживую, статика с Гауссом и спектром, '
-             'эксперимент, лента опытов, запуск; подробное — окнами (статика подробно, результаты, пульт, наблюдение, живая схема, прежняя панель).</li>')
+             '<li><a href="/" target="plan">Пульт установки</a> — карта двух колёс, калибровка, ручное управление, серия и точки статики.</li>')
     readme_body, _, _ = render(readme_part(readme_md, "ru"))
     readme_body = re.sub(r"^<h1>.*?</h1>", "", readme_body, count=1)
     body = f"""<h1>Колесо-2 — документация</h1>
 <p>Экспериментальная установка: платы XIAO ESP32-S3 («агенты») на двух вращающихся колёсах с катушками ищут простые числа
 в физическом шуме — сами или группой, излучая и поглощая; неподвижные датчики между колёсами слушают, не меняется ли что-то.
 Сервер на ноутбуке собирает телеметрию, раздаёт настройки и прошивки, ведёт эксперименты — списки опытов.
-Описано то, как установка устроена сейчас.</p>
+Ниже описаны несколько поколений установки. Для текущего колеса начните с карты.</p>
+{rig_preview("ru")}
+<div class="cards">
+{card("bmi_windows","Колесо 1 · 24 датчика","Карта от ввода питания, распайка, направление и калибровка.")}
+{card("bmi-bench-2026-12-26","Испытания шины","Что проверено на столе, при тряске и в эмуляции.")}
+{'' if static else card_live_bmi()}
+</div>
 <a class="preamble" href="preamble.html"><b>✦ Преамбула — зачем этот опыт</b>
 <q>Это не измерение. Это проверка онтологии.</q>
 <span>Топология до пространства-времени; порядок познания: эстетика — этика — гносеология — онтология — наука;
@@ -603,6 +641,10 @@ def index_page(readme_md, static=False, lang="ru"):
     return page("index", "Обзор", body, toc, "", static)
 
 
+def card_live_bmi():
+    return '<a class="card" href="/bmi-cal" style="text-decoration:none;color:inherit"><h3>Панель BMI160</h3><p>Для работающего сервера. Запись профиля, приём окон и контроль плат.</p></a>'
+
+
 def index_page_en(readme_md, static=False):
     """Главная английской версии (en/index.html): то же, что русская, словами по-английски; README — английский раздел."""
     def card(k):
@@ -622,21 +664,22 @@ def index_page_en(readme_md, static=False):
             ("csi", "group on ≋ CSI")]
     flow = "../flow.html" if static else "/flow"
     live_html = "".join(f'<li><a href="{flow}{"#" + k if k else ""}">{esc(t)}</a></li>' for k, t in live)
-    where = ('<li><a href="../plan.html">▦ Installation</a> — the main screen: the live rig diagram, static sensors with Gaussian '
+    where = ('<li><a href="../plan.html">▦ Legacy demo</a> — the earlier console: the live rig diagram, static sensors with Gaussian '
              'and spectrum, the experiment and the list of runs. Here it is a demo on a snapshot from simulated agents: buttons send '
              'nothing; the console and watch view open as its windows. The screens are in Russian.</li>'
              '<li>With real boards everything runs on the server in the experiment network: <code>http://&lt;server&gt;:8090/</code>.</li>'
              if static else
-             '<li><a href="/" target="plan">▦ Installation</a> — the main screen: the live rig diagram, static sensors with Gaussian '
-             'and spectrum, the experiment, the list of runs, start; details open as windows (static sensors in depth, results, '
-             'console, watch view, live diagram, the old panel). The screens are in Russian.</li>')
+             '<li><a href="/" target="plan">Console</a> — wheel layout, calibration, manual controls, acquisition and static sensors.</li>')
     readme_body, _, _ = render(readme_part(readme_md, "en"))
     readme_body = re.sub(r"^<h1>.*?</h1>", "", readme_body, count=1)
     body = f"""<h1>Wheel-2 — documentation</h1>
 <p>An experimental rig: XIAO ESP32-S3 boards ("agents") on two rotating wheels with coils search for primes in physical
 noise — each on its own or as a group, emitting and absorbing; static sensors between the wheels listen whether anything
 changes. A server on a laptop collects telemetry, hands out settings and firmware and runs experiments — lists of runs.
-What is described is how the rig is built now. This is an English translation; the Russian original is the source of truth.</p>
+The documentation spans several versions of the rig. Start with the
+<a href="../bmi_windows.html">current wheel map and calibration guide (RU)</a> and
+<a href="../bmi-bench-2026-12-26.html">bench results (RU)</a>.</p>
+{rig_preview("en")}
 <a class="preamble" href="preamble.html"><b>✦ Preamble — why this experiment</b>
 <q>This is not a measurement. It is a test of ontology.</q>
 <span>Topology before space-time; the order of knowing: aesthetics — ethics — epistemology — ontology — science;
@@ -659,6 +702,14 @@ the wheels — details in the <a href="wiring.html">wiring diagrams</a>. Labels 
     return page("index", "Overview", body, toc, "", static, lang="en")
 
 
+def image_bytes(path):
+    with open(path, "rb") as f:
+        data = f.read()
+    if path.endswith(".svg"):  # DOCTYPE от matplotlib не нужен, публикация его не принимает
+        return re.sub(rb"<!DOCTYPE[^>]*>\s*", b"", data, count=1)
+    return data
+
+
 def copy_images(out_dir):
     """docs/img → <out_dir>/img (только изменённые); список «img/файл»."""
     if not os.path.isdir(IMG):
@@ -667,9 +718,7 @@ def copy_images(out_dir):
     names = sorted(f for f in os.listdir(IMG) if re.match(r"^[\w.-]+\.(?:svg|png|jpg)$", f))
     for f in names:
         src, dst = os.path.join(IMG, f), os.path.join(out_dir, "img", f)
-        data = open(src, "rb").read()
-        if f.endswith(".svg"):              # DOCTYPE от matplotlib браузеру не нужен, а публикация копии его не принимает
-            data = re.sub(rb"<!DOCTYPE[^>]*>\s*", b"", data, count=1)
+        data = image_bytes(src)
         if not os.path.exists(dst) or open(dst, "rb").read() != data:
             with open(dst, "wb") as fo:
                 fo.write(data)
@@ -681,11 +730,18 @@ def site_pages(lang, static=False):
     global LANG
     LANG = lang
     files = {}
-    # Linked from phase3_cycles, without adding each bench report to the global menu.
+    # Extra pages linked directly from the guides and home pages, outside the global menu.
     reports = [("bmi_windows", "BMI160", "", ""), ("mpu24_results", "Стенд №24", "", "")] if lang == "ru" else []
     bench = ("clock-2026-12-25", "stand-2026-12-25")
     if lang == "ru":
-        reports.extend((n,n,"","") for n in (*bench,"BMI160-25-four","bmi-bench-2026-12-26"))
+        reports.extend((n,n,"","") for n in ("phase3-rig",*bench,"BMI160-25-four","bmi-bench-2026-12-26","audit-2026-12-27"))
+        for source, name in BENCH_REPORTS.items():
+            with open(os.path.join(DOCS,source),encoding="utf-8") as f:
+                report = f.read()
+            report = re.sub(r'\]\(([\w.-]+\.(?:csv|json))\)',
+                            lambda m: ']('+REPO+'docs/'+source.rsplit('/',1)[0]+'/'+m[1]+')',report)
+            body, h1, toc = render(report)
+            files[name+".html"] = page(name, h1 or name, body, toc, "", static, lang)
     for name, title, _, live in PAGES + reports:
         path = os.path.join(EN if lang == "en" else DOCS, name + ".md")
         if lang == "ru" and name in bench:

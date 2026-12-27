@@ -225,7 +225,12 @@ class MainActivity : Activity() {
             val p = dp(10f).toInt()
             setPadding(p, p, p, p)
             setOnApplyWindowInsetsListener { v, ins ->        // Android 15: окно до краёв — не залезать под панели
-                val b = ins.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+                val b = if (Build.VERSION.SDK_INT >= 30) {
+                    ins.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+                } else {
+                    @Suppress("DEPRECATION")
+                    ins.systemWindowInsets
+                }
                 v.setPadding(p + b.left, p + b.top, p + b.right, p + b.bottom)
                 ins
             }

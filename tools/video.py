@@ -70,7 +70,6 @@ def cmd_info(clip):
 def cmd_frames(clip, every=2.0):
     """Кадры раз в every с и на сменах сцены (разница гистограмм) → листы 3×3 по 9 кадров с отметкой времени."""
     import cv2
-    import numpy as np
     from PIL import Image, ImageDraw, ImageFont
     d = os.path.join(work_dir(clip), "frames")
     os.makedirs(d, exist_ok=True)

@@ -2,10 +2,9 @@
 The estimate includes queueing jitter; it cannot prove physical alignment.
 """
 from pathlib import Path
-import statistics as st
 import csv,json,sys,math
 from collections import defaultdict
-from bmi_sim import IDS,PERIOD
+from bmi_sim import PERIOD
 from bmi_air_watch import DATA,AIR,CHUNK
 
 def estimate(folder):

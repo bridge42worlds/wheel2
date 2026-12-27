@@ -6,7 +6,7 @@
 (function () {
   "use strict";
   const PAGES = [
-    ["plan", "/", "▦", "Установка", "основной экран: колёса, режимы, статика с Гауссом и спектром, лента шагов, серии, запуск; подробное — окнами"],
+    ["plan", "/", "▦", "Установка", "Пульт, два колеса, обмен, статика и ручное управление"],
     ["docs", "/docs/", "?", "Документы", "как всё устроено, схемы подключения, параметры, замеры; история — приложением"],
   ];
   const embed = new URLSearchParams(location.search).has("embed") || window.self !== window.top;
@@ -17,7 +17,7 @@
     return;
   }
   const path = location.pathname.replace(/\.html$/, "").replace(/\/index$/, "/");
-  const cur = path.startsWith("/docs") ? "docs" : path === "/" || path === "/plan" ? "plan" : null;
+  const cur = path.startsWith("/docs") ? "docs" : path === "/" || path === "/plan" || path === "/pult" ? "plan" : null;
   if (cur) { try { window.name = cur; } catch (e) { /* без имени — новая вкладка */ } }
   const css = `.w2nav { display:inline-flex; flex-wrap:wrap; gap:2px; align-items:center; font-size:.9em; }
 .w2nav a { color:inherit; text-decoration:none; padding:.12em .5em; border:1px solid transparent; border-radius:6px; white-space:nowrap; }

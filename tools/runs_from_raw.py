@@ -122,7 +122,6 @@ def main():
                 dt = (t - pv["_t"]) if pv else 0
                 pr_s = ((p.get("pr", 0) - pv["pr"]) / dt) if pv and dt > 0 else None
                 cand_s = ((p.get("cand", 0) - pv["cand"]) / dt) if pv and dt > 0 else None
-                g0 = last_grp.get(key) or {}
                 s.append([round(t), p.get("temp"), p.get("work"), p.get("rssi"), None if pr_s is None else round(pr_s, 2),
                           None if cand_s is None else round(cand_s, 1), None, lost.get(key, 0), p.get("udpf"), p.get("wrst"),
                           p.get("cpu0"), p.get("cpu1")])

@@ -9,7 +9,6 @@
 израсходованное и есть её ёмкость (battery.json в папке данных).
 """
 import json
-import os
 import threading
 import time
 

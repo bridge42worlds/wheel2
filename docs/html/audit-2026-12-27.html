@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Аудит проекта · 27 декабря 2026 · Колесо-2</title>
+<style>
+:root { --bg:#f6f5f2; --card:#ffffff; --ink:#1d2228; --mut:#6b7380; --line:#ddd9d0; --soft:#efece6; --on:#0072B2;
+        --warn:#E69F00; --ok:#009E73; --code:#f1eee8; --sb:#D55E00; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --bg:#15181c; --card:#1e2228; --ink:#e8eaed; --mut:#9aa1ab; --line:#353b44; --soft:#262b33;
+          --on:#56B4E9; --code:#262b33; --sb:#ff8a4c; color-scheme:dark; }
+}
+:root[data-theme="dark"] { --bg:#15181c; --card:#1e2228; --ink:#e8eaed; --mut:#9aa1ab; --line:#353b44; --soft:#262b33;
+          --on:#56B4E9; --code:#262b33; --sb:#ff8a4c; color-scheme:dark; }
+* { box-sizing:border-box; }
+body { margin:0; font:15px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--ink); }
+a { color:var(--on); }
+header { padding:10px 18px; display:flex; gap:16px; align-items:baseline; flex-wrap:wrap; border-bottom:1px solid var(--line);
+         background:var(--card); position:sticky; top:env(safe-area-inset-top, 0px); z-index:2; }
+header .brand { font-weight:700; font-size:16px; text-decoration:none; color:var(--ink); }
+header nav { display:flex; gap:14px; flex-wrap:wrap; font-size:13px; }
+.layout { display:grid; grid-template-columns:250px minmax(0, 1fr); gap:24px; max-width:1240px; margin:0 auto; padding:18px; }
+aside { position:sticky; top:62px; align-self:start; max-height:calc(100vh - 80px); overflow:auto; font-size:13px; }
+aside h4 { margin:0 0 6px; font-size:12px; text-transform:uppercase; letter-spacing:.04em; color:var(--mut); }
+aside ul { list-style:none; margin:0 0 16px; padding:0; }
+aside li { margin:2px 0; }
+aside a { text-decoration:none; display:block; padding:3px 8px; border-radius:6px; }
+aside a.cur { background:var(--soft); color:var(--ink); font-weight:650; }
+aside .toc a { padding:2px 8px; color:var(--mut); }
+aside .toc .l3 a { padding-left:20px; }
+main.doc { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:22px 30px 30px; min-width:0; }
+main.doc h1 { font-size:26px; line-height:1.25; margin:0 0 14px; }
+main.doc h2 { font-size:20px; margin:30px 0 10px; padding-top:10px; border-top:1px solid var(--soft); }
+main.doc h3 { font-size:16.5px; margin:22px 0 8px; }
+main.doc h4 { font-size:15px; margin:18px 0 6px; }
+main.doc h2 a.anc, main.doc h3 a.anc { opacity:0; margin-left:6px; text-decoration:none; color:var(--mut); }
+main.doc h2:hover a.anc, main.doc h3:hover a.anc { opacity:1; }
+code { font:13px/1.4 ui-monospace, Consolas, monospace; background:var(--code); padding:1px 5px; border-radius:4px; }
+pre { background:var(--code); padding:12px 14px; border-radius:8px; overflow:auto; }
+pre code { padding:0; background:none; font-size:12.5px; }
+.tw { overflow-x:auto; margin:10px 0 14px; }
+table { border-collapse:collapse; font-size:13.5px; min-width:60%; }
+th, td { border:1px solid var(--line); padding:5px 9px; vertical-align:top; text-align:left; }
+th { background:var(--soft); font-weight:650; }
+td.r, th.r { text-align:right; } td.c, th.c { text-align:center; }
+hr { border:0; border-top:1px solid var(--line); margin:24px 0; }
+figure { margin:16px 0 22px; }
+figure img { display:block; max-width:100%; height:auto; background:#fff; border:1px solid var(--line); border-radius:8px; }
+figcaption { color:var(--mut); font-size:13px; margin-top:6px; }
+.flowbox { margin:12px 0 18px; }
+.flowbox iframe { width:100%; height:min(82vh, 860px); border:1px solid var(--line); border-radius:8px; background:var(--bg); display:block; }
+.flowbox .small { font-size:13px; color:var(--mut); margin-top:4px; }
+li { margin:3px 0; }
+.live { display:inline-flex; gap:6px; align-items:center; padding:6px 12px; border:1px solid var(--on); border-radius:8px;
+        text-decoration:none; font-size:14px; margin:0 0 12px; }
+.preamble { display:flex; flex-direction:column; gap:4px; margin:14px 0 18px; padding:12px 16px; border:1px solid var(--line);
+             border-left:4px solid var(--on); border-radius:8px; background:var(--soft); color:var(--ink); text-decoration:none; }
+.preamble b { color:var(--on); }
+.preamble q { font-style:italic; quotes:"«" "»"; }
+.preamble span { font-size:13px; color:var(--mut); }
+.cards { display:grid; grid-template-columns:repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap:12px; margin:14px 0; }
+.card { border:1px solid var(--line); border-radius:10px; padding:12px 14px; background:var(--card); }
+.card h3 { margin:0 0 6px; font-size:16px; }
+.card p { margin:0; color:var(--mut); font-size:13.5px; }
+.mut { color:var(--mut); }
+footer { max-width:1240px; margin:0 auto; padding:0 18px 24px; font-size:12px; color:var(--mut); }
+svg text { font-family:system-ui, -apple-system, "Segoe UI", sans-serif; fill:var(--ink); }
+svg .m { fill:var(--mut); } svg .ta { fill:var(--on); } svg .sa { stroke:var(--on); } svg .tb { fill:var(--sb); } svg .sb { stroke:var(--sb); }
+@media (max-width:880px) {
+  .layout { grid-template-columns:1fr; padding:10px; gap:10px; }
+  aside { position:static; max-height:none; }
+  aside ul { display:flex; flex-wrap:wrap; gap:4px; margin-bottom:4px; }
+  aside a { border:1px solid var(--line); }
+  aside .toc, aside h4 + ul.toc, aside h4:nth-of-type(2) { display:none; }
+  main.doc { padding:16px; }
+}
+@media print { header, aside { display:none; } .layout { display:block; } main.doc { border:0; } }
+</style>
+</head>
+<body>
+<header>
+  <a class="brand" href="index.html">Колесо-2 · документация</a>
+  <nav><a href="/" target="plan">▦ Установка</a><a href="/flow" target="flow">↻ Как работает</a><a href="preamble.html">✦ Преамбула</a><a href="en/index.html" hreflang="en" title="English version"><b>EN</b></a></nav>
+</header>
+<div class="layout">
+  <aside>
+    <h4>Документы</h4>
+    <ul><li><a href="index.html">Обзор</a></li><li><a href="preamble.html">Преамбула</a></li><li><a href="handover.html">Памятка экспериментатору</a></li><li><a href="phase3_cycles.html">Сбор по оборотам</a></li><li><a href="phase3.html">Фаза 3</a></li><li><a href="safety.html">Безопасность</a></li><li><a href="pair.html">Пара колёс на старой установке</a></li><li><a href="p3cal.html">Калибровка датчиков окон</a></li><li><a href="how_it_works.html">Как всё работает</a></li><li><a href="modes.html">Режимы</a></li><li><a href="wiring.html">Схемы подключения</a></li><li><a href="coil_test.html">Катушка на выносливость</a></li><li><a href="check_2026-11-03.html">Первая полная проверка</a></li><li><a href="toroid_field.html">Поле тороида — расчёт</a></li><li><a href="spec.html">Спецификация и смета</a></li><li><a href="sensors.html">Датчики, телефон, моторы и катушки</a></li><li><a href="static_watch.html">Статика: эталон и слежение</a></li><li><a href="program.html">Эксперимент и программа</a></li><li><a href="group_protocol.html">Групповой режим</a></li><li><a href="scatter.html">Поглощение</a></li><li><a href="randomness.html">Откуда берётся случайность</a></li><li><a href="thermal.html">Температура агентов</a></li></ul>
+
+    <h4>На этой странице</h4><ul class="toc"><li class="l2"><a href="#что-проверить-на-колесе">Что проверить на колесе</a></li><li class="l2"><a href="#где-возникают-потери">Где возникают потери</a></li><li class="l2"><a href="#анализ-статического-свидетеля">Анализ статического свидетеля</a></li><li class="l2"><a href="#сервер-интерфейсы-и-документация">Сервер, интерфейсы и документация</a></li><li class="l2"><a href="#воспроизведение">Воспроизведение</a></li></ul>
+  </aside>
+  <main class="doc">
+
+<h1>Аудит проекта · 27 декабря 2026</h1>
+<p><b>Следующий этап — проверка первого колеса на ободе.</b> На стенде 26 декабря читались все 24 датчика. Основная неопределённость при движении — успевают ли все шесть агентов получить и повторить таблицу за оборот. Опыты с физическим вращением и обмоткой в этот аудит не входят.</p>
+<p><a href="bmi_windows.html">Рабочая инструкция</a> · <a href="bmi-bench-2026-12-26.html">Журнал стенда</a> · <a href="static_watch.html">Статический свидетель</a> · <a href="handover.html">Памятка</a></p>
+<h2 id="что-проверить-на-колесе">Что проверить на колесе<a class="anc" href="#что-проверить-на-колесе">#</a></h2>
+<figure><a href="img/wheel1_map.svg"><img src="img/wheel1_map.svg" alt="Первое колесо. 24 места от ввода питания, шины, адреса и направления." loading="lazy"></a><figcaption>Первое колесо. 24 места от ввода питания, шины, адреса и направления.</figcaption></figure>
+<ol><li>Сверить порядок от ввода питания <b>22 → 25 → 23 → 26 → 27 → 28</b>. У №22 и №23 первая шина D4/D1. У остальных D4/D5. Вторая везде D8/D9. У №25 первым идёт B69. На каждой плате должны меняться четыре вектора. Одна маска 15 этого не доказывает.</li><li>Выбрать направление фактического прохода верхней точки. При обратном ходе первым идёт место 24 на №28, последним — место 1 на №22. Снять новый профиль после монтажа. Условный шаг на рисунке равен 15°. Реальный минимальный нахлёст при ширине окна 18° нужно измерить на всех 24 стыках, включая 24 ↔ 1.</li><li>Сравнить неподвижное кольцо и вращение при одинаковом профиле передачи. Повторить после обмотки. Записать температуру каждой платы, перезагрузки, ошибки датчиков, пропуски окон и подтверждения всех шести агентов. Отдельно сохранить приём на ноутбуке.</li><li>Для серии из 240 рабочих оборотов проверить 240 полных таблиц у каждого агента. Для оценки срока по двум последовательным стартам доступно до 239 переходов. Последний оборот без следующего старта отмечать отдельно. Если данных о переходе нет, его нельзя записывать в успешные.</li></ol>
+<h2 id="где-возникают-потери">Где возникают потери<a class="anc" href="#где-возникают-потери">#</a></h2>
+<div class="tw"><table><thead><tr><th>Проверка</th><th>Окна датчиков</th><th>Ноутбук проверил таблицу</th><th>Все шесть завершили обмен в срок</th></tr></thead><tbody>
+<tr><td>Шина в гофре, без движения, 1 мин</td><td>1800/1800</td><td>74/74</td><td>74/74</td></tr>
+<tr><td>Та же шина, с тряской, 1 мин</td><td>1800/1800</td><td>70/74</td><td>57/74</td></tr>
+</tbody></table></div>
+<p>Это результаты стенда 26 декабря с окнами по таймеру. В 1800 окон входят 74 рабочих оборота и один подготовительный. Причина разницы между двумя минутами не установлена. Приём ноутбуком не доказывает доставку всем платам.</p>
+<p><b>Срок доставки.</b> Прежде наблюдатель отсчитывал время до последнего пакета AIR, включая дубликаты. Теперь <code>air_complete_ms</code> показывает первый момент, когда ноутбук собрал все шесть одинаковых копий без конфликтов. Старое поле <code>last_ms</code> сохранено для оценки длительности передач. Тест специально посылает дубликат после следующего старта. Полнота исходных таблиц и подтверждений по-прежнему проверяется отдельно через <code>verified</code>. Эти поля не меняют старые результаты стенда.</p>
+<p><b>Эмуляция.</b> Для физической карты в обоих направлениях тест проверил содержимое таблиц на 240 оборотах. Четыре сценария слежения за окнами при 74 и 72,53 об/мин, с дрейфом и без него, дали по 5760 окон и по 5759 наблюдаемых переходов. Худшая ошибка центра составила 0,558° при округлении вверх, минимальное перекрытие около 1,05°. Это свойства модели.</p>
+<div class="tw"><table><thead><tr><th>Отдельная модель радио при 74 об/мин, 6 Мбит/с</th><th>Отправлено</th><th>Полностью принято</th></tr></thead><tbody>
+<tr><td>320–350 чисел на агента, потерь нет</td><td>240/240</td><td>240/240</td></tr>
+<tr><td>То же, потери 1%</td><td>239/240</td><td>236/240</td></tr>
+<tr><td>То же, потери 5%</td><td>166/240</td><td>97/240</td></tr>
+<tr><td>1300–1330 чисел на агента, потерь нет</td><td>160/240</td><td>0/240</td></tr>
+</tbody></table></div>
+<p>Таблица показывает чувствительность к размеру и потерям в конкретном тесте. Из неё нельзя вывести фактический процент потерь Wi-Fi. Формат передачи простых чисел и повторы значений сохранены.</p>
+<h2 id="анализ-статического-свидетеля">Анализ статического свидетеля<a class="anc" href="#анализ-статического-свидетеля">#</a></h2>
+<p>В исходной проверке неизменный шум дал ложный сигнал по широкой полосе. Если энергия перемещается по частотам внутри полосы, медианы отдельных частот могут быть малы одновременно. Сумма этих медиан занижала оценку относительно эталона.</p>
+<p>Теперь сервер исключает частоты отдельных линий, суммирует мощность внутри каждой полосы для каждого окна и берёт медиану сумм по времени. Порог 5, эталон и анализ узких линий сохранены. Регрессия проверяет перенос энергии между частотами, маску линии, четырёхкратное изменение мощности и одиночный выброс.</p>
+<div class="tw"><table><thead><tr><th>Контроль на синтетическом шуме</th><th>Результат</th></tr></thead><tbody>
+<tr><td>Раньше, итог «проверить» за 5 минут</td><td>12 из 32</td></tr>
+<tr><td>После исправления, итог «проверить» за 5 минут</td><td>0 из 32</td></tr>
+<tr><td>После исправления, хотя бы одно отдельное предупреждение за прогон</td><td>3 из 32</td></tr>
+</tbody></table></div>
+<p>Условия сравнения — генератор с начальными значениями 0–31, 500 Гц, разогрев 30 с, эталон 3 минуты, проверка 5 минут. В трёх дополнительных прогонах с номерами 3, 6 и 24 строгая проверка отсутствия любых предупреждений не прошла. Итог по каждому из этих отрезков был «продолжать». Порог по единичным окнам не подгоняли. Нужна оценка частоты предупреждений на длительной записи реального неподвижного датчика. Исторические данные и выводы о физических опытах не пересчитывались.</p>
+<h2 id="сервер-интерфейсы-и-документация">Сервер, интерфейсы и документация<a class="anc" href="#сервер-интерфейсы-и-документация">#</a></h2>
+<ul><li><b>Локальный перезапуск.</b> Раньше проверка активности опиралась на флаг старого генератора. Теперь она учитывает также свежую телеметрию сбора BMI160, активную калибровку и синхронизацию. Для записи эталона учтён сбор BMI160. Данные старше пяти секунд не подтверждают активность. Если связь пропала, отсутствие блокировки само по себе не означает, что платы остановлены.</li><li><b>Пульт.</b> Из рабочего меню открывается калибровка первого колеса со схемой. Исправлены переходы в русскую и английскую документацию, выдача растровых графиков и ссылки на два одноимённых стендовых отчёта. В инструкции исправлено указание SCL для №25.</li><li><b>Android.</b> Три ошибки Lint относились к системным отступам на Android 10. Добавлена совместимая ветка. Отладочная сборка и Lint прошли, осталось 35 предупреждений. Отдельного испытания на телефоне не было.</li><li><b>Архив.</b> В начале старых инструкций отмечено, к какой сборке они относятся. Историю MPU, испытания отдельных ячеек и старые протоколы оставили для воспроизводимости. Из серверных и вспомогательных скриптов убраны неиспользуемые импорты, локальные переменные и повторные расчёты.</li><li><b>Что оставить на следующий этап.</b> Выделить маршруты HTTP и состояние опыта из крупного <code>monitor.py</code> после фиксации поведения тестами. В приложении проверить расход батареи и отрисовку на реальном телефоне. Изменения режима передачи оценивать по результатам вращения.</li></ul>
+<h2 id="воспроизведение">Воспроизведение<a class="anc" href="#воспроизведение">#</a></h2>
+<p>Исходная ревизия до аудита — <code>03b7d59</code>. Проверены 18 сценариев Python, шесть программ C++ на компьютере, расчёт тороида, синтаксис скриптов панели, отладочная сборка Android и локальная выдача документации. Для проверки сервера использовались изолированный HTTP-сервер и подмена отправки команд. Рабочий сервер не перезапускали. Прошивки по воздуху не отправляли.</p>
+<p>Для XIAO ESP32-S3 собраны обе прошивки. По отчёту компоновщика <code>bmi-cal2</code> занимает 1 214 461 байт программы и 162 944 байта глобальных переменных. Для <code>bmi-air3</code> соответственно 1 235 637 и 164 392 байта. Это статические размеры сборок. Свободную память во время обмена на колесе предстоит измерить.</p>
+<p>Проверены 66 файлов Markdown, 52 страницы локальной документации и 57 страниц автономной сборки. Проверка сопоставляет распайку и обе последовательности в инструкции с картой сервера. Скрипт Pyflakes прошёл без замечаний по каталогам <code>server</code> и <code>tools</code>. Синтаксис 13 скриптов панели проверен в Node.js. Ручной обход всех экранов и построчная проверка каждой исторической прошивки в этот аудит не входили.</p>
+<p>Для повторения основных проверок из корня репозитория выполните следующие команды. Сборка исполняемых файлов для эмуляции описана в <a href="bmi_windows.html">рабочей инструкции</a>.</p>
+<pre><code>python -X utf8 tools/wheel_map.py
+python -X utf8 tools/build_docs.py
+python -X utf8 tools/build_docs.py --static build/audit/site
+python -X utf8 tools/check_docs.py --static build/audit/site
+python -X utf8 tools/test_bmi_layout.py
+python -X utf8 tools/test_local_restart.py
+python -X utf8 tools/test_static_watch.py
+python -X utf8 tools/test_bmi_windows.py
+python -X utf8 tools/test_bmi_air.py
+node tools/toroid/test.js</code></pre>
+<p>Для отдельной проверки единичных предупреждений используйте <code>python -X utf8 tools/test_static_watch.py --null-seed 3</code>. Проверка завершается с кодом 1 при любой тревоге, включая одиночную. Проверка документации обходит локальные ссылки Markdown и HTML, якоря собранных страниц, SVG и соответствие файлов их источникам. Доступность внешних сайтов она не проверяет.</p>
+  </main>
+</div>
+<footer>Страница собрана из docs/audit-2026-12-27.md командой tools/build_docs.py — правьте markdown. Ссылки на установку и живую схему
+работают, когда документация открыта с сервера (http://&lt;сервер&gt;:8090/docs/).</footer>
+</body>
+</html>

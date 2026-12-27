@@ -1,5 +1,5 @@
 """Plot the witness before and after the vibration interlock, relative to the last guard sample."""
-import json,sys
+import json
 from pathlib import Path
 import numpy as np
 import matplotlib

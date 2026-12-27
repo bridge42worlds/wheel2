@@ -1,0 +1,153 @@
+"""Compact, read-only telemetry for the working console. Locations are local metadata."""
+import json
+import math
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+
+import bmi_cal
+from bmi_layout import CHANNELS, WHEEL1, wheel_layout
+
+PRIMARY = 8
+SEEN = 5
+DEFAULT = [{"kind": "bmi", "agent": None, "names": ["Сверху", "Справа", "Снизу", "Слева"]}]
+
+
+def validate(groups):
+    if not isinstance(groups, list) or len(groups) > 28:
+        raise ValueError("Проверьте список ячеек")
+    used = {PRIMARY, *WHEEL1}
+    result = []
+    for item in groups:
+        if not isinstance(item, dict) or item.get("kind") not in ("bmi", "single"):
+            raise ValueError("Выберите тип подключения")
+        agent, names = item.get("agent"), item.get("names")
+        if agent is not None:
+            if type(agent) is not int or not 1 <= agent <= 65535 or agent in used:
+                raise ValueError("Номер занят или неверен. Проверьте привязку к колесу и статике")
+            used.add(agent)
+        if (not isinstance(names, list) or len(names) != (4 if item["kind"] == "bmi" else 1)
+                or any(not isinstance(n, str) or not 1 <= len(n.strip()) <= 48 for n in names)):
+            raise ValueError("У каждой точки должно быть название до 48 символов")
+        result.append(dict(agent=agent, kind=item["kind"], names=[n.strip() for n in names]))
+    return result
+
+
+def read_groups(directory):
+    try:
+        return validate(json.loads((Path(directory)/"static-positions.json").read_text(encoding="utf8")))
+    except FileNotFoundError:
+        return validate(DEFAULT)
+
+
+def save_groups(directory, groups):
+    groups = validate(groups)
+    target = Path(directory)/"static-positions.json"
+    with NamedTemporaryFile("w", dir=directory, delete=False, encoding="utf8") as stream:
+        temp = Path(stream.name)
+        json.dump(groups, stream, ensure_ascii=False, indent=2)
+    try:
+        temp.replace(target)
+    finally:
+        temp.unlink(missing_ok=True)
+    return groups
+
+
+def four(packet):
+    """Latest packet only, in hardware channel order. BMI_CAL uses ±8 g."""
+    try:
+        mask, errors, rows = bmi_cal.decode(packet.get("bc"))
+    except (ValueError, TypeError, OverflowError):
+        return None
+    out = [None]*4
+    if mask == 15 and rows:
+        for i in range(4):
+            # Mean of per-sample magnitudes. This is not the witness's vertical component.
+            out[i] = round(sum(math.hypot(*r[0][i][1:]) for r in rows) / (len(rows)*4096), 6)
+    return dict(mask=mask, errors=errors, g=out, n=len(rows))
+
+
+def witness(sensor, now):
+    age = sensor.get("age")
+    live = age is not None and age < 10
+    last = sensor.get("last") or {}
+    valid = (live and not last.get("gap") and not last.get("sat")
+             and now-(last.get("t1") or 0) < 20)
+    mean = last.get("mean") if valid else None
+    sd = last.get("sd") if valid else None
+    base = sensor.get("base") or {}
+    dc = base.get("dc") if base.get("fits") else None
+    return dict(agent=sensor["id"], live=live, age=age, text=sensor.get("text"),
+                status=sensor.get("status"), time=last.get("t1"), hz=sensor.get("hz"),
+                g=mean[0]/1e6 if mean and mean[0] is not None else None,
+                sd=sd[0] if sd else None, baseline=bool(dc),
+                delta=round(mean[0]-dc[0], 2) if mean and mean[0] is not None and dc else None)
+
+
+def exchange(agents):
+    """Intersection, never the minimum of six independent success counters."""
+    packets = [a["bw"] or {} for a in agents]
+    revisions = {p.get("rev") for p in packets}
+    if len(packets) != 6 or len(revisions) != 1 or not packets[0].get("rev"):
+        return None
+    air = [p.get("air") or {} for p in packets]
+    if any(a.get("rev") != packets[0]["rev"] for a in air):
+        return None
+    ends = [a.get("sent", 0)+a.get("failed", 0) for a in air]
+    end = min(ends)
+    start = max(0, max(ends)-256)
+    out = dict(turns=end, sample=max(0, end-start), sent=None, heard=None, total=None)
+    if (end and len(set(ends)) == 1 and
+            len({(a.get("rounds"), a.get("hash"), a.get("total")) for a in air}) == 1):
+        out["total"] = air[0].get("total") or None
+    if end <= start:
+        return out
+    for key in ("sent", "heard"):
+        masks = [p.get(key+"_bits", "") for p in packets]
+        if not all(isinstance(m, str) and len(m)==64 and all(c in "0123456789abcdefABCDEF" for c in m)
+                   for m in masks):
+            continue
+        words = [0xffffffff]*8
+        for mask in masks:
+            for i in range(8):
+                words[i] &= int(mask[8*i:8*i+8], 16)
+        out[key] = sum((words[(i//32)%8] >> (i%32)) & 1 for i in range(start, end))
+    return out
+
+
+def snapshot(directory, boards, sensors, now):
+    rows = wheel_layout("from_supply")
+    sources = {a["id"]: a for a in boards.values() if a.get("registered") and a.get("id")}
+    fixed = {s["id"]: witness(s, now) for s in sensors if s.get("id")}
+    groups = read_groups(directory)
+    # Never treat BMI calibration traffic from a moving wheel as static.
+    cells = []
+    for group in groups:
+        agent = group["agent"]
+        a = sources.get(agent, {})
+        p = a.get("p3") or {}
+        data = None
+        if group["kind"] == "single":
+            data = fixed.pop(agent, None)
+        elif now - p.get("t", 0) < SEEN and a.get("fw") in ("bmi-cal1", "bmi-cal2"):
+            data = four(p)
+        cells.append(dict(**group, data=data))
+    primary = fixed.pop(PRIMARY, dict(agent=PRIMARY, live=False))
+    agents = []
+    for i in range(0, 24, 4):
+        agent = rows[i][0]
+        a = sources.get(agent, {})
+        p = a.get("p3") or {}
+        fresh = now - p.get("t", 0) < SEEN
+        fw = a.get("fw") or ""
+        live = bool(a.get("last") and now - a["last"] < SEEN)
+        bw = p.get("bw") if fresh and live and (fw in bmi_cal.WINDOW_VERSIONS or fw.startswith("bmi-sim")) else None
+        bc = four(p) if fresh and live and fw in ("bmi-cal1", "bmi-cal2") else None
+        temp = (a.get("values") or {}).get("temp") if now - (a.get("tel_t") or 0) < SEEN else None
+        agents.append(dict(agent=agent, live=live, fw=fw, temp=temp, bc=bc,
+                           bw=bw if isinstance(bw, dict) else None,
+                           places=[dict(place=place, channel=ch, name=CHANNELS[ch-1])
+                                   for _, ch, place in rows[i:i+4]]))
+    profiles = bmi_cal.windows(directory, boards)["directions"]
+    return dict(agents=agents, primary=primary, cells=cells, exchange=exchange(agents),
+                others=list(fixed.values()),
+                profiles=profiles, timestamp=now)

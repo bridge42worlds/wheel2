@@ -16,6 +16,7 @@ class Turn:
         self.max_turn=max_turn
         self.start = None
         self.last = None
+        self.last_new_air = None
         self.fragments = {}
         self.ready = {}
         self.sizes = {}
@@ -48,7 +49,10 @@ class Turn:
             if self.sizes.setdefault(key,ident)!=ident:
                 self.bad=True
             block = message[HEADER.size:]
-            if self.fragments.setdefault((kind,src,part),block)!=block:
+            fragment = (kind,src,part)
+            if kind == AIR and fragment not in self.fragments:
+                self.last_new_air = t
+            if self.fragments.setdefault(fragment,block)!=block:
                 self.bad=True
             if kind==AIR:
                 self.last=t
@@ -78,10 +82,16 @@ class Turn:
                     h=((h^v)*16777619)&0xffffffff
             ident=(len(copies[0])//2,h)
             checked=all(self.ready.get(i)==ident==self.sizes.get((AIR,i)) for i in range(6))
+        # Times refer to this receiver. A duplicate may arrive after the next
+        # START even when every part of all six copies was already available.
+        complete = self.last_new_air if match and not self.bad and self.start is not None else None
         return dict(packets=self.packets,bytes=self.bytes,data=sum(map(bool,local)),
             ready=len(self.ready),air=sum(map(bool,copies)),matching=match,
             conflicts=self.bad,verified=bool(checked and not self.bad and self.start is not None),
             numbers=len(copies[0])//2 if match else None,
+            air_complete_ms=round(1000*(complete-self.start),2) if complete is not None else None,
+            air_complete_before_next=complete<next_start
+                if complete is not None and next_start is not None else None,
             last_ms=round(1000*(self.last-self.start),2)
                 if self.last is not None and self.start is not None else None,
             before_next=self.last<next_start if match and next_start is not None else None)
@@ -127,6 +137,8 @@ def main():
     summary=dict(revision=revision,seen=len(rows),expected=a.turns,ignored=ignored,
                  matching=sum(r['matching'] for r in rows.values()),
                  verified=sum(r['verified'] for r in rows.values()),
+                 air_timed=sum(r['air_complete_before_next'] is not None for r in rows.values()),
+                 air_late=sum(r['air_complete_before_next'] is False for r in rows.values()),
                  late=sum(r['before_next'] is False for r in rows.values()))
     print(json.dumps(summary))
     a.out.parent.mkdir(parents=True,exist_ok=True)

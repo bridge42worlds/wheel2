@@ -1,7 +1,6 @@
 """Build the offline, single-file overview from the archived analysis."""
 from pathlib import Path
 import json,base64
-from statistics import mean
 root=Path('docs')
 def load(name):return json.loads((root/(name+'.json')).read_text())
 def fmt(x,n=1):return f'{x:,.{n}f}'.replace(',',' ').replace('.',',')

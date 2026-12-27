@@ -545,20 +545,27 @@ class Watch:
     @staticmethod
     def _levels(psd, df, hz, mask):
         """Мощность в октавах, дБ, без бинов mask; (уровень, бинов) или (None, 0)."""
-        f = np.arange(len(psd)) * df
+        # Sum the unmasked bins of each window before taking the median.
+        # The median at each bin separately loses power even on white noise.
+        f = np.arange(psd.shape[-1]) * df
         out = []
         for lo, hi in OCTAVES:
             if lo >= hz / 2:
                 break
             sel = (f >= lo) & (f < min(hi, hz / 2)) & ~mask
-            out.append((10 * math.log10(max(float(psd[sel].sum()) * df, 1e-30)), int(sel.sum())) if sel.any()
-                       else (None, 0))
+            if not sel.any():
+                out.append((None, 0))
+                continue
+            power = psd[..., sel].sum(axis=-1)
+            if psd.ndim == 2:
+                power = np.median(power)
+            out.append((10 * math.log10(max(float(power) * df, 1e-30)), int(sel.sum())))
         return out
 
     def _band_finds(self, b, ax, psd, df, hz, known, lines, ns, nwin, tag=""):
         """Полосы — широкий шум: частоты известных и найденных линий (±2 бина) не входят ни в окно, ни в
         эталон — иначе одна линия тревожила бы дважды, а известная ещё и поднимала бы полосу."""
-        mask = np.zeros(len(psd), bool)
+        mask = np.zeros(psd.shape[-1], bool)
         for fk in [fk for fk, _ in known] + [x["f"] for x in lines]:
             k = int(round(fk / df))
             mask[max(0, k - 2):k + 3] = True
@@ -603,10 +610,10 @@ class Watch:
         df, hz = ws[-1]["df"], ws[-1]["hz"]
         ne = n / 1.25 ** 2 if n >= 3 else n             # сколько окон «стоит» медиана
         for ax in range(NCH):
-            L = np.median([10 * np.log10(np.maximum(w["psd"][ax].astype(np.float64), 1e-30)) for w in ws], axis=0)
+            psd = np.stack([w["psd"][ax] for w in ws]).astype(np.float64)
+            L = np.median(10 * np.log10(np.maximum(psd, 1e-30)), axis=0)
             lines = self._lines(b, ax, L, self._sde(b, ax, ns) * math.sqrt(1 / ne + 1 / b["n"]), df, known, tag)
             out += lines
-            psd = np.median([w["psd"][ax].astype(np.float64) for w in ws], axis=0)
             out += self._band_finds(b, ax, psd, df, hz, known, lines, ns, ne, tag)
             g = self._gauss(b, ax, float(np.median([w["skew"][ax] for w in ws])),
                             float(np.median([w["kurt"][ax] for w in ws])), int(np.median([w["nq"] for w in ws])), ne, tag)
@@ -736,7 +743,7 @@ class Watch:
                 s.conds = {}
             out["sensors"][mac] = {"ok": bool(b), "why": why, "quality": b["quality"] if b else None}
         self.last_rec = out
-        self.log(f"[static] эталон записан: " + ", ".join(f"{m}: {'✓' if v['ok'] else '✗ ' + v['why']}"
+        self.log("[static] эталон записан: " + ", ".join(f"{m}: {'✓' if v['ok'] else '✗ ' + v['why']}"
                                                          for m, v in out["sensors"].items()))
         return out
 

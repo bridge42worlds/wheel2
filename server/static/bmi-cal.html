@@ -14,7 +14,7 @@ td,th{text-align:left;white-space:nowrap;padding:9px 12px;border-bottom:1px soli
 .ok{color:#00685e}.bad{color:#9d4100}#msg{font-weight:600}p{max-width:90ch}
 </style>
 <main>
-<a href="/">← Установка</a>
+<a href="/" target="_top">← Установка</a> · <a href="/docs/bmi_windows.html" target="_blank" rel="noopener">Руководство BMI160</a>
 <h1>Калибровка колеса · BMI160</h1>
 <small>±8 g · 4 датчика на агенте · 18° · прошивка bmi-cal2</small>
 <section>
@@ -33,6 +33,8 @@ td,th{text-align:left;white-space:nowrap;padding:9px 12px;border-bottom:1px soli
 <label for="agents">Агенты</label><input id="agents" value="" readonly size="20">
 </div>
 <div id="layout"></div>
+<details><summary style="cursor:pointer;color:#02675f;padding:8px 0">Схема обода и распайка всех шести ячеек</summary>
+<a href="/docs/img/wheel1_map.svg" target="_blank" rel="noopener"><img src="/docs/img/wheel1_map.svg" style="width:100%;min-width:740px" alt="Нумерация от питания и каналы 24 датчиков" loading="lazy"></a></details>
 <small>Места пронумерованы от питания. Каналы 1, 2, 3, 4 соответствуют A68, B68, A69, B69. Для каждого направления нужна своя запись калибровки.</small>
 <div class="row">
 <button id="clockOn" disabled>Метки от №24 на 5 мин</button>

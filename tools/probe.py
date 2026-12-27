@@ -8,11 +8,9 @@
 """
 import argparse
 import json
-import math
 import os
 import random
 import subprocess
-import sys
 import time
 import urllib.request
 

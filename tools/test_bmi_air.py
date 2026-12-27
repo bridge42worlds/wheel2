@@ -83,6 +83,7 @@ def replay(payload, angles, sequence, reverse=False):
                     assert incomplete.add(ms/1000,wire)
                 assert conflict.add(ms/1000,wire)
                 if kind==AIR and src==2:
+                    repeat = wire
                     assert conflict.add(ms/1000,wire[:-1]+bytes([wire[-1]^1]))
     assert len(turns)==240
     expected={}
@@ -97,6 +98,17 @@ def replay(payload, angles, sequence, reverse=False):
             assert t.table(DATA,slot)==struct.pack(f'<{len(block)}H',*block)
         row=t.report(turns[i+1].start if i<240 else None)
         assert row["verified"] and row["before_next"] is not False
+        assert row["air_complete_ms"] <= row["last_ms"]
+        assert row["air_complete_before_next"] is (True if i<240 else None)
+    first=turns[1].report(turns[2].start)
+    assert turns[1].add(turns[2].start+.01,repeat)
+    retried=turns[1].report(turns[2].start)
+    assert retried["verified"] and retried["air_complete_before_next"]
+    assert retried["air_complete_ms"]==first["air_complete_ms"]
+    assert retried["before_next"] is False and retried["last_ms"]>first["last_ms"]
+    assert turns[1].report(turns[1].start)["air_complete_before_next"] is False
+    assert incomplete.report()["air_complete_ms"] is None
+    assert conflict.report()["air_complete_ms"] is None
     assert not incomplete.report()["verified"] and incomplete.report()["air"]==5
     assert not conflict.report()["verified"] and conflict.report()["conflicts"]
     assert not Turn().add(0,b"bad")

@@ -10,7 +10,7 @@
 Смотрим №8 каждые 2 с: наклон (°), среднее по осям (мкg), разброс; ступень — изменение среднего > 3 мg за ≤ 10 с.
 Журнал: data/series/replay_<дата>.json.
 """
-import argparse, json, math, os, sys, time, urllib.request
+import argparse, json, os, time, urllib.request
 
 URL = "http://127.0.0.1:8090"
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")

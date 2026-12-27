@@ -87,7 +87,6 @@ def main():
     dt = 1e-4                                # шаг модели 0,1 мс
     t, phi = 0.0, 0.0                        # угол колеса
     walk = 0.0
-    hist = []                                # (t, phi, w, alpha) для настоящего верха и показаний
     w_prev = w0
 
     def omega(t):

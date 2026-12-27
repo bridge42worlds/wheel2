@@ -17,7 +17,7 @@
 
 Управляет только катушкой (POST /api/coils) и в конце всегда её выключает. Итог — строки ✓ / ◐ / ✗.
 """
-import argparse, json, math, sys, time, urllib.error, urllib.request
+import argparse, json, sys, time, urllib.error, urllib.request
 
 sys.stdout.reconfigure(encoding="utf-8")
 ap = argparse.ArgumentParser()

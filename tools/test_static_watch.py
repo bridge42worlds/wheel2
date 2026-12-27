@@ -27,7 +27,8 @@ import numpy as np
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "server"))
 import static_watch as sw   # noqa: E402
 
-rng = np.random.default_rng(11)
+null_only = len(sys.argv) == 3 and sys.argv[1] == "--null-seed"
+rng = np.random.default_rng(int(sys.argv[2]) if null_only else 11)
 HZ, LSB = 500.0, 16384.0
 SIG = 70e-6 * math.sqrt(HZ / 2)          # 70 мкg/√Гц в полосе до 250 Гц — около 1,1 мg
 ok_all = True
@@ -113,7 +114,23 @@ try:
     v, rs, _ = verdict_of(300)
     finds = [f for w in list(s.windows)[-30:] for f in w["finds"]]
     check("ни одной тревоги", not finds, f"нашлось {len(finds)}: {finds[:2]}")
-    check("вывод «продолжать»", v == "ok", v)
+    check("вывод «продолжать»", v == "ok", v + " " + "; ".join(rs))
+    if null_only:
+        sys.exit(0 if ok_all else 1)
+
+    # Equal total power moves between bins of one octave. A binwise median
+    # would erase it entirely. Also retain sensitivity to a real level change.
+    bins = np.zeros((5, 129))
+    bins[np.arange(5), [69, 70, 71, 72, 73]] = 1
+    bins[:, 75] = 100
+    mask = np.zeros(129, dtype=bool)
+    mask[75] = True
+    for power in (1, 4):
+        db, n = W._levels(bins * power, 1., 256., mask)[6]
+        check("полоса 64–128 Гц, перенос энергии между частотами",
+              n == 63 and math.isclose(db, 10*math.log10(power), abs_tol=1e-9), f"{db:.3f} дБ")
+    bins[0, 69] = 1e6
+    check("один выброс не сдвигает медиану полосы", W._levels(bins, 1., 256., mask)[6][0] == 0)
 
     print("3. Линия 37 Гц, 400 мкg по z")
     v, rs, _ = verdict_of(60, line=(37.0, 400e-6))

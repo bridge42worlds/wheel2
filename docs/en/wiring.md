@@ -3,6 +3,8 @@
 *English translation of [docs/wiring.md](../wiring.md) — the Russian original is the source of truth. Labels
 inside the diagrams are in Russian.*
 
+[Explore wiring in the 3D model (RU)](../calc/phase3-rig.html). Click a part or its label, then enlarge the drawing. Motor labels reflect the bridge assignment saved when the model was built. Check the actual wiring before assembly.
+
 The rig has three power circuits that are not connected to each other by wires: the agents talk to the server over
 Wi‑Fi, a common ground between the circuits is not needed.
 
@@ -84,7 +86,7 @@ which is enough for the XIAO ESP32‑S3.
   otherwise the bridge stays silent.
 - A single-layer toroid (about 5 Ω): ±4.5 V on the coil, current about 0.9 A, the field at the magnetometer in the tube
   1.20–1.26 mT ([coil_test.md](coil_test.md)). Two layers (about 11 Ω) — about 0.45 A. How an uneven tube and winding
-  distort the field — the [toroid field](../toroid_field.html) calculator (Russian).
+  distort the field — the [toroid field](../calc/toroid_field.html) calculator (Russian).
 - How the server switches the field on — [sensors.md](sensors.md), section "Wheel coils"; how long a pair of 18650 lasts —
   [coil_test.md](coil_test.md).
 

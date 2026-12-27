@@ -4,12 +4,14 @@
 of truth. Every document in `docs/` has an English translation in `docs/en/`; labels inside the diagrams in
 `docs/img/` and the screens of the rig are in Russian.*
 
+[Open the interactive 3D model (RU)](../calc/phase3-rig.html). Select «Разрез» to explore the rim or «Окно 18°» to see sensors pass the top of the wheel in slow motion. The simulation assumes uniform spacing and runs independently of the hardware.
+
 The whole rig: what it consists of, what each agent does, how the server and the main screen work, which
 parameters exist. Each topic has its own page: [wiring](wiring.md), [sensors, phone, motors and
 coils](sensors.md), [modes](modes.md), [experiment and program](program.md), [static
 sensors](static_watch.md), [group mode](group_protocol.md), [absorption](scatter.md),
 [noise](randomness.md), [temperature](thermal.md), [bill of materials](spec.md), [coil endurance
-test](coil_test.md), the [toroid field calculator](../toroid_field.html) (Russian). Why the rig exists — the
+test](coil_test.md), the [toroid field calculator](../calc/toroid_field.html) (Russian). Why the rig exists — the
 [preamble](preamble.md).
 
 ---
@@ -181,6 +183,14 @@ noise — a loop through the air.
 
 ## 9. The main screen "Установка"
 
+The Phase 3 console is available at `/`, `/plan` and `/pult`. Select a wheel sector to inspect its four channels. “Вручную” controls motion and field separately. “Серия” starts acquisition for wheel 1. [Console guide and sensor placement (Russian)](../bmi_windows.md).
+
+![Phase 3 console awaiting telemetry](../img/station.png)
+
+### Legacy service console
+
+The instructions below refer to `/archive`. This service console still controls equipment. The offline demo shows its historical layout.
+
 ![The main screen: header with the menu and run controls, the rig diagram with the mini-card, two wheels, static sensors and motors between them, coils in the bottom corners; the right column — static sensors, runs, experiment](../img/main_screen.svg)
 
 `http://<server>:8090/` — a single window without scrolling (1280×800 and larger). Colour is never the
@@ -246,7 +256,7 @@ pattern and lane position.
 "✓ check" by role: a generator computes for 30 s; a coil — off → "+" → off → "−", 4 s each (current by
 INA219, field by the magnetometer); motors — each wheel 3 s at 30 % PWM; a measurer — 10 s of samples.
 
-For debugging, by address: `/pult` (console: logical groups and presets, per-agent parameters,
+For debugging, by address: `/archive-pult` (console: logical groups and presets, per-agent parameters,
 "≋ Quench"), `/watch` (static sensors and the prime stream in large type), `/old` (old panel: all
 counters, charts, sessions).
 

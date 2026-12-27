@@ -1,0 +1,39 @@
+/* Technical drawer and diagram reader. */
+#library{color:#97f3db;background:#16393e}#library:hover,#library[aria-expanded=true]{background:#29625f;color:white}
+#hoverPart{pointer-events:none;position:fixed;z-index:4;background:#102b38f5;color:#eafdfa;padding:7px 11px;font-size:13px;border-radius:9px;border:1px solid #69e3c975;box-shadow:0 5px 25px #04121d66}
+#sheet,#viewer{color:#e2eff3;background:#0c1e2bee;border:1px solid #759cab60;box-shadow:0 20px 70px #04121da0;backdrop-filter:blur(18px);border-radius:18px;overflow:hidden}
+#sheet{position:fixed;top:16px;bottom:16px;right:16px;width:min(438px,45vw);z-index:5;display:flex;flex-direction:column;user-select:text}
+#sheet.start{left:16px;right:auto}
+.sheetTop,.viewerTop{display:flex;align-items:center;gap:5px;padding:9px 13px;border-bottom:1px solid #8ebac32b;background:#182f3d}
+.sheetTop button,.viewerTop button{padding:6px 10px;font-size:14px;color:#abefd9}
+#dismiss,#closeFig,#backPart,#shrink,#grow{font:22px/24px "Segoe UI",sans-serif;color:white}
+#dismiss{margin-left:auto}#paperTrail{overflow:auto;overscroll-behavior:contain;scrollbar-color:#47707b transparent;padding:19px 20px 24px;flex:1}
+#paperTrail h2{font-size:23px;font-weight:600;line-height:1.18;margin:4px 0 9px;color:white}
+#paperTrail small{font-size:10px;color:#8fdbc8}#paperTrail p,#figfoot{font-size:14px;line-height:1.48;color:#c9dae3;margin:0 0 12px}
+#paperTrail h3{font-size:15px;margin:17px 0 8px}
+#paperTrail dl{margin:12px 0;display:grid;grid-template-columns:44% 56%;font-size:13.5px;line-height:1.38}
+#paperTrail dt,#paperTrail dd{border-bottom:1px solid #7fabb52e;padding:7px 0;margin:0}
+#paperTrail dt{color:#adc3ce}#paperTrail dd{color:#fcfdfd;font-weight:550;overflow-wrap:anywhere}
+#paperTrail .note{margin:8px 0;font-size:12.5px;color:#f5c29d}
+#paperTrail .source{color:#a0b8c6;font-size:12px;overflow-wrap:anywhere;margin:6px 0 10px}
+#paperTrail .thumb{display:block;position:relative;width:100%;padding:0;overflow:hidden;background:white;border:none;border-radius:10px}
+.thumb img{display:block;width:100%;height:auto;max-height:245px;object-fit:contain}
+.figSource{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.figSource button{padding:4px 6px;white-space:nowrap;color:#9af1da;font-size:12px}.thumb{cursor:zoom-in}
+#jumpPart{background:#265853;color:#baffec}
+#sheet :focus-visible,#viewer :focus-visible{outline:2px solid #80e7cb;outline-offset:2px}
+#paperTrail .choices{display:flex;flex-wrap:wrap;gap:5px;margin:9px 0}
+.choices button{padding:6px 9px;font-size:12.5px;background:#253e4e;font-weight:550;text-align:left;line-height:1.3}
+.choices button:hover{background:#375566}.choices button.on{background:#9af1da}
+#paperTrail details{margin-top:15px}#paperTrail summary{cursor:pointer;color:#abdfd6;font-size:14px}
+#paperTrail ul{font-size:13px;color:#c8d9df;line-height:1.55;margin:8px 0;padding-left:19px}
+#query{width:100%;font:inherit;color:#effffc;background:#0a1924;border:1px solid #86aab766;padding:10px 12px;border-radius:9px}
+#viewer{width:96vw;height:95vh;max-width:none;max-height:none;padding:0}
+#viewer[open]{display:flex;flex-direction:column}#viewer::backdrop{background:#03111ce6}
+#viewport{flex:1;overflow:auto;min-height:0;background:#233344;touch-action:none;cursor:grab;overscroll-behavior:contain}
+#viewport:active{cursor:grabbing}#drawing{display:block;background:white;pointer-events:none}
+#figtitle{flex:1;font-weight:550;padding-left:6px}#figfoot{padding:9px 18px;margin:0;font-size:13px}
+@media(max-width:850px){#sheet,#sheet.start{top:auto;bottom:6px;left:6px;right:6px;width:auto;height:69dvh;border-radius:18px}#paperTrail{padding:12px 16px 20px}.sheetTop{padding:3px 10px}.viewerTop{padding:5px;gap:0}#figtitle{font-size:13px}#figfoot{font-size:12px;max-height:20vh;overflow:auto}
+header .box{gap:1px}header .box button{padding:8px 7px;font-size:12px}}
+@media(max-width:430px){header .box{width:100%}header .box button{padding:8px 4px;font-size:11px;flex:1;white-space:nowrap}}
+@media(max-height:490px){#sheet,#sheet.start{height:95dvh}#paperTrail .thumb img{max-height:155px}}

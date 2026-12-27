@@ -1,0 +1,69 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Колесо · Фаза 3 — интерактивный макет</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0e1c29;color:#e9f0f2;font:15px "Segoe UI",Arial,sans-serif;overflow:hidden;user-select:none}
+#scene,#overlay{position:fixed;inset:0;width:100%;height:100%;touch-action:none}#scene{background:linear-gradient(#0d1b2b,#365367);cursor:grab}#scene:active{cursor:grabbing}#overlay{pointer-events:none}
+#scene canvas{display:block;width:100%;height:100%}
+.film .gui,.film #overlay{display:none}
+header,.bar,.box{display:flex;align-items:center;gap:6px}
+header{position:fixed;left:3vw;right:3vw;top:3vh;justify-content:space-between;pointer-events:none}
+header .box{pointer-events:auto}header>div:first-child{text-shadow:0 1px 6px #091929,0 0 15px #091929}
+header:before{content:'';position:absolute;inset:-4vh -3vw -28px;z-index:-1;background:linear-gradient(180deg,rgba(5,18,30,.73),transparent)}h1{font-weight:520;font-size:clamp(16px,2vw,30px);margin:4px 0}
+small{color:#8cedda;font-size:12px;letter-spacing:2px;text-transform:uppercase;font-weight:700}
+button{border-radius:9px;border:1px solid transparent;background:transparent;color:#e1edf3;padding:10px 13px;font:600 14px "Segoe UI",Arial,sans-serif;cursor:pointer}
+button:hover{background:#34505d}button.on{background:#9af1da;color:#092634}
+.box{background:#101e2bea;border:1px solid #8cada936;box-shadow:0 7px 24px #09162036;padding:5px;border-radius:14px;backdrop-filter:blur(10px)}
+.bar{position:fixed;width:max-content;max-width:96vw;bottom:3vh;left:50%;transform:translateX(-50%);flex-direction:column;gap:10px;white-space:nowrap}
+#help{font-size:13px;color:#d7e5ea;text-shadow:0 1px 5px #081921}
+#side{position:fixed;right:1.5vw;top:43%;flex-direction:column}
+#side button{font-size:20px;min-width:40px;padding:5px}
+#note{position:fixed;bottom:3vh;right:2vw;color:#acbdc8;font-size:11px}
+[hidden]{display:none!important}#cellRow button{padding:6px 11px}#layers,#cellRow{border-radius:11px;font-size:13px;color:#e0eff4}
+#layers{padding:9px 14px;gap:10px}#peel{width:min(190px,38vw);accent-color:#84e7d0;cursor:pointer}
+#help{background:rgba(9,24,37,.82);padding:4px 13px;border-radius:9px;line-height:1.5;white-space:normal;text-align:center;max-width:94vw}
+#presets{flex-wrap:wrap;justify-content:center;max-width:96vw}
+@media(max-width:1250px){#note{display:none}}
+@media(max-width:680px){#cellRow button{padding:6px 7px}#help{max-width:86vw}#side{transform:translateY(-50%)}}
+@media(max-width:1020px){#note{display:none}header{flex-wrap:wrap}.box{gap:1px}button{padding:8px 9px;font-size:13px}}
+@media(max-width:680px){header{top:14px}.bar{width:96%;bottom:2vh}.box{flex-wrap:wrap;justify-content:center}header .box{margin-top:4px}#help{font-size:11px}button{padding:8px;font-size:12px}small{font-size:10px}#side{right:6px;top:32%}#side button{padding:3px;min-width:28px}}
+#inZone{background:#0c2432e8;font-size:14px;font-weight:600;color:#96f3db;padding:7px 15px;border-radius:10px;border:1px solid #75dfc541;min-width:202px;text-align:center;letter-spacing:.25px;font-variant-numeric:tabular-nums}
+@media(max-width:680px){#presets button{flex:1 0 21%;padding:8px 5px}#help{padding:4px 8px}#side{top:32%}}
+@media(max-height:500px){header small,#help{display:none}header{top:2%;gap:0}#presets button,header button{font-size:12px;padding:5px 6px}.box{padding:3px}.bar{gap:4px;bottom:2vh}#side{top:38%}}
+#motors{gap:16px;padding:9px 12px;justify-content:center;max-width:96vw}
+#motors label{width:clamp(148px,20vw,225px);display:grid;grid-template-columns:auto 1fr;gap:3px 5px;align-items:center}
+#motors label:first-of-type{--accent:#91f3d9}#motors label:last-of-type{--accent:#ffbc88}
+#motors strong{font-size:13px;color:var(--accent)}#motors output{text-align:right;font-size:13px;font-variant-numeric:tabular-nums}
+#motors input{grid-column:1/-1;width:100%;margin:2px 0;cursor:pointer;accent-color:var(--accent);height:14px}
+#motors button{background:#253849;border:1px solid #5d869755;padding:8px}
+#motors button:hover{background:#36546b}#motors #zeroRpm{color:#ffc2b6}
+@media(max-width:680px){#motors{display:grid;grid-template-columns:1fr 1fr;gap:6px 15px}#motors label{width:39vw}#motors strong,#motors output{font-size:11px}#motors button{padding:5px}}
+@media(max-height:480px){#motors{display:flex;gap:8px;padding:5px 8px}#motors label{width:26vw}#motors button{font-size:11px}}
+/*SHEET*/
+</style></head>
+<body>
+<div id="scene"></div><canvas id="overlay"></canvas>
+<header class="gui"><div><small>Колесо &nbsp; / &nbsp; Фаза 03</small><h1 id="heading">Общий вид</h1></div>
+<div class="box"><button id="spin">▶ Вращать</button><button id="labels" class="on">Подписи</button><button id="future">+ Статика</button><button id="library" aria-controls="sheet" aria-expanded="false">Схемы</button><button id="reset">Сброс</button></div></header>
+<div class="bar gui">
+<div class="box" id="motors" role="group" aria-label="Виртуальные моторы" hidden>
+<label><strong id="m1"></strong><output id="v1" for="rpm1"></output><input aria-label="Колесо 1, оборотов в минуту" type="range" id="rpm1" min="-112" max="112" value="74"></label>
+<label><strong id="m2"></strong><output id="v2" for="rpm2"></output><input aria-label="Колесо 2, оборотов в минуту" type="range" id="rpm2" min="-112" max="112" value="74"></label>
+<button id="driveView">К колёсам</button><button id="zeroRpm">Стоп обоих</button></div>
+<div id="inZone" hidden></div>
+<div id="cellRow" class="box" aria-label="Агенты по порядку от начала шины" hidden></div>
+<label class="box" id="layers" hidden>Обмотка <input id="peel" type="range" min="0" max="200" value="150" aria-label="Раскрытие слоёв обода"> Разрез</label>
+<div id="help">Тяните мышью для поворота · колёсико для масштаба · Shift для сдвига</div>
+<div class="box" id="presets"><button data-p="0" class="on">Установка</button><button data-p="1">Привод</button><button data-p="7">Моторы</button><button data-p="2">Центр</button><button data-p="3">Диск</button><button data-p="4">Разрез</button><button data-p="5">Ячейки</button><button data-p="6">Окно 18°</button></div></div>
+<div class="box gui" id="side"><button id="plus" aria-label="Приблизить">+</button><button id="minus" aria-label="Отдалить">−</button></div><div class="gui" id="note">3D-макет · без подключения к установке</div>
+<div id="hoverPart" class="gui" hidden></div>
+<aside id="sheet" class="gui" aria-label="Схемы и спецификации" hidden>
+ <div class="sheetTop"><button id="backPart" aria-label="Назад" hidden>←</button><button id="contents">Все узлы</button><button id="jumpPart" hidden>Показать в 3D</button><button id="dismiss" aria-label="Закрыть карточку">×</button></div>
+ <div id="paperTrail"></div>
+</aside>
+<dialog id="viewer" aria-labelledby="figtitle">
+ <div class="viewerTop"><strong id="figtitle"></strong><button id="shrink" aria-label="Уменьшить схему">−</button><button id="fitPage" title="Вписать целиком">100%</button><button id="grow" aria-label="Увеличить схему">+</button><button id="closeFig" aria-label="Закрыть схему">×</button></div>
+ <div id="viewport"><img draggable="false" id="drawing" alt=""></div>
+ <div id="figfoot"></div>
+</dialog>
+<script>/*DRAWINGS*/</script>
+<script>/*THREE*/</script><script>/*SCENE*/</script></body></html>

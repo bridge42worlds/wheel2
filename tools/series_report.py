@@ -101,7 +101,7 @@ for i, r in enumerate(runs, 1):
         allq.append((q["p_adj"], i, r["name"], q))
     fmt = lambda L: ", ".join(f"{q['k']} {change(q)} (t {q['t']:+.1f}, p·m {q['p_adj']:.2g})" for q in L[:2]) or "—"
     print(f"{head}\n      генерация: {fmt(tg)}\n      статика: {fmt(ts)}\n      статика к эталону: {sv}")
-print(f"\n— сильнейшие отклонения серии (поправка на число сравнений опыта; порог z 4 ≈ p 6e-5) —")
+print("\n— сильнейшие отклонения серии (поправка на число сравнений опыта; порог z 4 ≈ p 6e-5) —")
 for p_adj, i, name, q in sorted(allq, key=lambda z: z[0])[:A.top]:
     print(f"  {i:2d}. {q['k']}: {change(q)}, t {q['t']:+.1f}, p с поправкой {p_adj:.2g} · {name[:60]}")
 nl = x.get("null") or P.null_checks(runs, (x.get("program") or {}).get("z", 4))

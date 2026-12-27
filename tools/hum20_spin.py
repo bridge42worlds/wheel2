@@ -5,7 +5,7 @@
 
     python -u tools/hum20_spin.py [--level 400] [--pairs 8]
 """
-import argparse, math, os, statistics as S, sys, time
+import argparse, math, os, sys, time
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))

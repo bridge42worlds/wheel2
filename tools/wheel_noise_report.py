@@ -65,7 +65,6 @@ def main():
     for m in re.finditer(r"^(\d\d:\d\d:\d\d) → «(.+?)» — (.+?) \(пробежка", text, re.M):
         picks.append({"t": time.mktime(time.strptime(f"{day} {m.group(1)}", "%Y-%m-%d %H:%M:%S")), "name": m.group(2),
                       "metric": m.group(3)})
-    holds = re.findall(r"^\d\d:\d\d:\d\d +(.+?): Δ ([+-][\d.]+) \(t ([+-][\d.]+), один знак (\d+)/(\d+)\).*— (✓ ДЕРЖИТСЯ|нет)", text, re.M)
     if picks:
         cnt, alln = set(wn.CNT), set(wn.ALL)
         ev = []

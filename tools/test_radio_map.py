@@ -3,7 +3,6 @@ from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"server"))
 import monitor as m
 import radio_map as rm
-import json
 p=dict(type="links",mac="00:00:00:00:00:01",id=6,cid=12,vid=3,cycle=18,cycles=10,expected=90,
        age=1,espnow=2,rateErrors=0,links=[[14,88,10,-64,530],[3,0,0,0,0]])
 rep=rm.parse(p,100)

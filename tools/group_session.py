@@ -47,7 +47,7 @@ def main():
     if x["state"] != "done" or not g:
         print(f"сессия: {x['state']} {x.get('note', '')}")
         return
-    cm, cp = g.get("cycle_ms") or [0] * 5, g.get("comp_ms") or [0] * 3
+    cm = g.get("cycle_ms") or [0] * 5
     print(f"итог: {g['primes']} простых = {g['primes_s']:.2f}/с, циклов {g['cycles']} ({g['cycles_s']:.1f}/с); "
           f"цикл {cm[4]:.2f} мс (ждали кусочки {cm[0]:.2f}, ждали отсев {cm[1]:.2f}, проверка {cm[2]:.2f}, "
           f"итог до нового мастера {cm[3]:.2f}), "

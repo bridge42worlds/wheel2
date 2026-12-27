@@ -29,7 +29,7 @@ class Layout(unittest.TestCase):
                     data["cells"][0][field] = value
                     path.write_text(json.dumps(data))
                     with self.assertRaises(ValueError):
-                        bc.wheel_layout("from_supply")
+                        bmi_layout.wheel_layout("from_supply")
 
     def test_monitor(self):
         tmp = tempfile.TemporaryDirectory()
@@ -54,8 +54,32 @@ class Layout(unittest.TestCase):
                 finally:
                     client.close()
 
+            def check_doc(path, mime=None):
+                client = http.client.HTTPConnection(*server.server_address, timeout=10)
+                try:
+                    client.request("GET", path)
+                    resp = client.getresponse()
+                    data = resp.read()
+                    if mime is None:
+                        self.assertEqual(resp.status, 302, path)
+                        self.assertEqual(resp.getheader("Location"), path + "/")
+                    else:
+                        self.assertEqual(resp.status, 200, path)
+                        self.assertEqual(resp.headers.get_content_type(), mime, path)
+                        self.assertTrue(data, path)
+                finally:
+                    client.close()
+
             try:
-                self.assertIn('id="direction"',api("/bmi-cal"))
+                page = api("/bmi-cal")
+                self.assertIn('id="direction"', page)
+                self.assertIn('/docs/img/wheel1_map.svg', page)
+                for root in ("/docs", "/docs/en"):
+                    check_doc(root)
+                    check_doc(root + "/", "text/html")
+                check_doc("/docs/bmi_windows.html", "text/html")
+                check_doc("/docs/img/wheel1_map.svg", "image/svg+xml")
+                check_doc("/docs/img/mpu24_20min.png", "image/png")
                 maps = api()["wheel1"]
                 self.assertEqual(maps["to_supply"], maps["from_supply"][::-1])
                 ids = [22,25,23,26,27,28]

@@ -27,7 +27,7 @@
     --data DIR     другая папка данных (проверка на имитации: tools/sim_agents.py)
     --no-beacon    без маяка — настоящие агенты такой сервер не найдут
 """
-import argparse, hashlib, hmac, io, math, csv, json, os, queue, random, re, shutil, socket, subprocess, sys, threading, time
+import argparse, hashlib, hmac, io, math, csv, json, os, queue, re, shutil, socket, subprocess, sys, threading, time
 from array import array
 from collections import deque
 from datetime import datetime
@@ -44,11 +44,14 @@ from safety import Guard
 from rimcal import RimCal
 import p3cal
 import bmi_cal
+import bmi_layout
+import station
 import radio_map
 import prime_profile
 from analysis import G as G_STD, gyro_eps, rim_fit
 from primecheck import BASES, is_probable_prime, Pool as PrimePool
 import nullmodel
+WATCH_ERR = "Ожидание запуска статического наблюдения"
 try:
     from static_watch import Watch
 except ImportError as e:                       # нет numpy — всё работает, кроме статических
@@ -1098,8 +1101,10 @@ def known_lines():
 def busy_generators():
     """Агенты, которые сейчас считают, — во время записи эталона их быть не должно."""
     with lock:
+        now = time.time()
         return [f"№{a['id']}" for a in agents.values()
-                if a["gen"] and a["gen"].get("run") and a["last"] and time.time() - a["last"] < 5]
+                if ((a.get("gen") or {}).get("run") and a.get("last") and now - a["last"] < 5)
+                or bmi_cal.capturing(a.get("p3"), now)]
 
 
 # Перечитывание сырья на старте. Ряды в памяти держат SERIES_LEN точек (2 ч), поэтому
@@ -3491,7 +3496,7 @@ RSV_KEYS = ("gath", "cands", "surv", "rdrop", "starts", "fillw", "early")
 
 def sensor_summary():
     """Колесо (imu), поле (mag), статические акселерометры — последнее по каждому агенту."""
-    wheel, field, stat = [], [], []
+    wheel, field = [], []
     cw = compose_state()["wheels"]
     for mac, a in agents.items():
         if a.get("imu"):
@@ -3506,7 +3511,7 @@ def sensor_summary():
     return {"wheel": sorted(wheel, key=lambda x: x["id"]), "field": sorted(field, key=lambda x: x["id"])}
 
 
-def static_summary(now=None):
+def static_summary(now=None, *, verdict=True):
     """Статические акселерометры: состояние анализа (static_watch) + агент (номер, телеметрия).
     Сначала замок watch, потом lock — не вложенно."""
     now = now or time.time()
@@ -3520,8 +3525,9 @@ def static_summary(now=None):
                 w["sensors"].append({"mac": mac, "id": a["id"], "label": a["label"], "tel": a["stel"],
                                      "status": "none", "text": "✗ отсчётов ещё нет", "conds": []})
         w["sensors"].sort(key=lambda s: (s.get("id") or 999, s["mac"]))
-        w["generators_busy"] = [f"№{a['id']}" for a in agents.values() if a["gen"] and a["gen"].get("run")]
-    w["now_verdict"] = current_verdict(now)
+    w["generators_busy"] = busy_generators()
+    if verdict:
+        w["now_verdict"] = current_verdict(now)
     return w
 
 
@@ -3872,6 +3878,59 @@ def session_get(sid):
     return json.load(open(path, encoding="utf-8"))
 
 
+def station_state():
+    now = time.time()
+    static = static_summary(now, verdict=False)
+    with lock:
+        boards = {m: dict(a) for m, a in agents.items()}
+    out = station.snapshot(DATA, boards, static["sensors"], now)
+    safety = safety_guard.brief()
+    out.update(motors=motors_state(), coils=coils_state(),
+               safety={k: safety[k] for k in ("on", "latched", "alarms")},
+               calibration=bmi_cal.session.snapshot()["active"],
+               recording=bool(static.get("rec")), static_error=static.get("error"),
+               program=bool(runner.brief() or session_active["s"]))
+    return out
+
+
+def station_stop():
+    # Independent attempts. A missing profile, a failed command, or a missing
+    # board must not prevent the other stops. This is not a power cut.
+    failed, sent, offline = [], [], []
+
+    def attempt(name, fn):
+        try:
+            fn()
+        except Exception as exc:
+            failed.append(f"{name} — {exc}")
+
+    attempt("Программа", lambda: runner.request_stop(True))
+    if session_active["s"] is not None:
+        attempt("Сессия", lambda: session_active["stop"].set())
+    attempt("Моторы", lambda: motors.set({"stop": True}))
+    attempt("Поле", lambda: coils.all_off("Стоп с пульта"))
+    with lock:
+        bmi_clock.active.clear()
+        boards = [dict(a) for a in agents.values() if a.get("registered") and
+                  (a.get("fw") in bmi_cal.WINDOW_VERSIONS or (a.get("fw") or "").startswith("bmi-sim"))]
+    for board in boards:
+        agent = board["id"]
+        if not board.get("ip") or time.time()-(board.get("last") or 0) >= station.SEEN:
+            offline.append(agent)
+            continue
+        try:
+            cmd_sock.sendto(f"BW1 {agent} 0".encode(), (board["ip"], CMD_PORT))
+            sent.append(agent)
+        except Exception as exc:
+            failed.append(f"№{agent} — {exc}")
+    attempt("Калибровка", lambda: bmi_cal.session.snapshot(stop=True))
+    with lock:
+        has_generators = bool(compose_all_gen())
+    if has_generators:
+        attempt("Генераторы", compose_stop)
+    return dict(sent=sent, offline=offline, failed=failed)
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
@@ -3915,13 +3974,20 @@ class Handler(BaseHTTPRequestHandler):
     def _get(self):
         u = urlparse(self.path)
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
-        if u.path in ("/", "/index.html", "/plan", "/plan.html"):   # основной экран (установка); подробное — его окнами
+        if u.path in ("/", "/index.html", "/plan", "/plan.html", "/pult", "/pult.html"):
+            return self.send_file(os.path.join(STATIC, "station.html"), "text/html; charset=utf-8")
+        if u.path in ("/station.css", "/station.js"):
+            mime = "text/css" if u.path.endswith(".css") else "text/javascript"
+            return self.send_file(os.path.join(STATIC, u.path[1:]), mime+"; charset=utf-8")
+        if u.path == "/api/station":
+            return self.send_json(station_state())
+        if u.path in ("/archive", "/archive.html"):
             return self.send_file(os.path.join(STATIC, "plan.html"), "text/html; charset=utf-8")
         if u.path in ("/old", "/old.html"):              # прежняя панель со всеми счётчиками — окно «⋯ ещё» установки
             return self.send_file(os.path.join(STATIC, "index.html"), "text/html; charset=utf-8")
         if u.path in ("/acc", "/acc.html"):              # статические акселерометры — второй экран
             return self.send_file(os.path.join(STATIC, "acc.html"), "text/html; charset=utf-8")
-        if u.path in ("/pult", "/pult.html"):            # экран 1: пульт
+        if u.path == "/archive-pult":                   # исходный ручной пульт
             return self.send_file(os.path.join(STATIC, "pult.html"), "text/html; charset=utf-8")
         if u.path in ("/watch", "/watch.html"):          # экран 2: наблюдение — статика и простые
             return self.send_file(os.path.join(STATIC, "watch.html"), "text/html; charset=utf-8")
@@ -3932,16 +3998,25 @@ class Handler(BaseHTTPRequestHandler):
                                   "text/javascript; charset=utf-8" if u.path.endswith(".js") else "text/css; charset=utf-8")
         if u.path in ("/flow", "/flow.html"):            # живая схема: протокол по шагам, замедленно
             return self.send_file(os.path.join(STATIC, "flow.html"), "text/html; charset=utf-8")
-        if u.path in ("/docs", "/docs/"):                # документация в HTML (tools/build_docs.py)
+        if u.path in ("/docs", "/docs/en"):
+            # Keep relative links and images inside the chosen language root.
+            self.send_response(302)
+            self.send_header("Location", u.path + "/")
+            self.end_headers()
+            return
+        if u.path == "/docs/":                # документация в HTML (tools/build_docs.py)
             return self.send_file(os.path.join(DOCS_HTML, "index.html"), "text/html; charset=utf-8")
-        if u.path in ("/docs/en", "/docs/en/"):          # английская версия документации
+        if u.path == "/docs/en/":          # английская версия документации
             return self.send_file(os.path.join(DOCS_HTML, "en", "index.html"), "text/html; charset=utf-8")
         if u.path.startswith("/docs/en/") and u.path.endswith(".html"):
             return self.send_file(os.path.join(DOCS_HTML, "en", os.path.basename(u.path)), "text/html; charset=utf-8")
         if u.path.startswith("/docs/") and u.path.endswith(".html"):
             return self.send_file(os.path.join(DOCS_HTML, os.path.basename(u.path)), "text/html; charset=utf-8")
-        if u.path.startswith("/docs/img/") and u.path.endswith(".svg"):    # схемы в документации
-            return self.send_file(os.path.join(DOCS_HTML, "img", os.path.basename(u.path)), "image/svg+xml")
+        if u.path.startswith("/docs/img/"):
+            mime = {".svg":"image/svg+xml", ".png":"image/png", ".jpg":"image/jpeg"}
+            ext = os.path.splitext(u.path)[1]
+            if ext in mime:
+                return self.send_file(os.path.join(DOCS_HTML, "img", os.path.basename(u.path)), mime[ext])
         if u.path == "/fw/prime_lab.bin":                # образ прошивки для агентов (OTA)
             return self.send_file(os.path.join(FW_DIR, "prime_lab.ino.bin"), "application/octet-stream")
         if u.path == "/api/agent_events":                # история ошибок агента (рейтинг)
@@ -3987,7 +4062,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(bmi_cal.windows(DATA, boards))
         if u.path == "/api/bmi-cal":
             snapshot = bmi_cal.session.snapshot(fit=q.get("fit") == "1")
-            snapshot["wheel1"] = {key:bmi_cal.wheel_layout(key) for key in bmi_cal.DIRECTIONS}
+            snapshot["wheel1"] = {key:bmi_layout.wheel_layout(key) for key in bmi_layout.DIRECTIONS}
             snapshot["channels"] = bmi_cal.CHANNELS
             with lock:
                 snapshot["clock"] = bmi_clock.status(agents, control)
@@ -4108,11 +4183,17 @@ class Handler(BaseHTTPRequestHandler):
                           "/api/static/baseline", "/api/ota",
                           "/api/usb", "/api/rest_rot", "/api/telemetry", "/api/ident", "/api/reboot", "/api/cmd", "/api/motors", "/api/coils",
                           "/api/battery", "/api/rig", "/api/fleet", "/api/clientlog", "/api/rimcal", "/api/safety",
-                          "/api/p3cal", "/api/bmi-cal"):
+                          "/api/p3cal", "/api/bmi-cal", "/api/station"):
             return self.send_error(404)
         try:
             n = int(self.headers.get("Content-Length", 0))
             body = json.loads(self.rfile.read(n).decode("utf-8") or "{}")
+            if u.path == "/api/station":
+                if body.get("action") == "stop":
+                    return self.send_json(station_stop())
+                if body.get("action") == "positions":
+                    return self.send_json({"groups": station.save_groups(DATA, body.get("groups"))})
+                raise ValueError("Неизвестная команда пульта")
             if u.path == "/api/bmi-cal":
                 action = body.get("action")
                 if action in ("clock", "clock-stop"):
@@ -4608,7 +4689,12 @@ def restart_blocked():
         return "USB upload in progress"
     if busy_generators():
         return "Generators are running"
+    with bmi_cal.session.lock:
+        if bmi_cal.session.active:
+            return "BMI calibration recording is active"
     with lock:
+        if any(deadline > time.monotonic() for _, _, deadline in bmi_clock.active.values()):
+            return "BMI clock is active"
         if any(time.time()-(a.get("ota_cmd") or {}).get("t",0)<120 for a in agents.values()):
             return "Recent OTA operation"
     m=motors.brief()

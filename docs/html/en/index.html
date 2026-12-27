@@ -96,7 +96,13 @@ svg .m { fill:var(--mut); } svg .ta { fill:var(--on); } svg .sa { stroke:var(--o
 <p>An experimental rig: XIAO ESP32-S3 boards ("agents") on two rotating wheels with coils search for primes in physical
 noise — each on its own or as a group, emitting and absorbing; static sensors between the wheels listen whether anything
 changes. A server on a laptop collects telemetry, hands out settings and firmware and runs experiments — lists of runs.
-What is described is how the rig is built now. This is an English translation; the Russian original is the source of truth.</p>
+The documentation spans several versions of the rig. Start with the
+<a href="../bmi_windows.html">current wheel map and calibration guide (RU)</a> and
+<a href="../bmi-bench-2026-12-26.html">bench results (RU)</a>.</p>
+<a class="card" href="../phase3-rig.html"
+style="display:flex;align-items:center;gap:16px;flex-wrap:wrap;text-decoration:none;color:inherit;margin:14px 0">
+<img src="../img/phase3-inspector.jpg" width="250" height="153" alt="Wiring for sensor 5 on agent 25" style="max-width:100%;height:auto;border-radius:6px">
+<div style="flex:1 1 270px"><h3 style="color:var(--on)">Explore the rig in 3D (RU) →</h3><p>Select a component to see its wiring and specifications. The first wheel follows the recorded sensor order. Wheel 2 is provisional. The controls only move the model.</p></div></a>
 <a class="preamble" href="preamble.html"><b>✦ Preamble — why this experiment</b>
 <q>This is not a measurement. It is a test of ontology.</q>
 <span>Topology before space-time; the order of knowing: aesthetics — ethics — epistemology — ontology — science;
@@ -106,7 +112,7 @@ the mistake of the first wheel; the criterion — correlation of independent cha
 the wheels — details in the <a href="wiring.html">wiring diagrams</a>. Labels in the diagrams are in Russian.</figcaption></figure>
 <h2 id="pages">Where to look</h2>
 <ul>
-<li><a href="/" target="plan">▦ Installation</a> — the main screen: the live rig diagram, static sensors with Gaussian and spectrum, the experiment, the list of runs, start; details open as windows (static sensors in depth, results, console, watch view, live diagram, the old panel). The screens are in Russian.</li>
+<li><a href="/" target="plan">Console</a> — wheel layout, calibration, manual controls, acquisition and static sensors.</li>
 <li><a href="/flow">↻ How it works</a> — the live diagram: the whole rig (who sends what to whom) and the group protocol step by step, slowed down (Russian interface).</li>
 </ul>
 <h3 id="modes">Modes on the live diagram</h3>
@@ -116,10 +122,12 @@ the wheels — details in the <a href="wiring.html">wiring diagrams</a>. Labels 
 <h2 id="readme">Project folders</h2>
 
 <h2 id="project-status-december-2026">Project status · December 2026<a class="anc" href="#project-status-december-2026">#</a></h2>
-<p><b>22 December.</b> <a href="../mpu24_results.html">Agent 24 bench plan and simulations</a> · <a href="https://github.com/bridge42worlds/wheel2/blob/main/docs/phase3_mount.md">Wiring order</a>. The new parallel firmware has been built for offline testing. Hardware verification of overlapping windows is pending.</p>
+<p><b>27 December · Wheel 1.</b> Six XIAO ESP32-S3 boards read 24 BMI160 accelerometers. The first wheel is being assembled. <a href="../bmi_windows.html">Wiring and calibration (RU)</a> · <a href="../bmi-bench-2026-12-26.html">Bench log (RU)</a> · <a href="../img/wheel1_map.svg">Physical map</a> · <a href="../audit-2026-12-27.html">Project audit (RU)</a></p>
+<p><a href="../phase3-rig.html">Explore the rig in 3D (RU)</a> · <a href="../img/phase3-inspector.jpg">Preview</a>. Save the HTML file and open it in a browser. Click a part to inspect its wiring and specifications. The model runs offline and sends no commands to the rig.</p>
+<p>With the harness in its sleeve, all 1800 timed windows were accepted in each one-minute run. All six boards completed the exchange on time in 74/74 cycles at rest and 57/74 during manual shaking. Both directions passed 240/240 cycles in a separate lossless simulation. Verification on the rotating wheel is pending.</p>
 <p>The two December 19 runs yielded 464 usable intervals out of 468 cycles. The central accelerometer reading differed by −5.13 parts per million of g between fresh prime computation and replay (p = 0.620). No statistically significant decrease was detected. An accelerometer on a support alone cannot establish a change in gravity.</p>
 <p><a href="https://github.com/bridge42worlds/wheel2/blob/main/docs/protocol19e.md">Protocol and results in Russian</a> · <a href="phase3_cycles.html">Turn settings and bench tests</a> · <a href="https://github.com/bridge42worlds/wheel2/blob/main/docs/phase3_mount.md">Mounting plan in Russian</a></p>
-<p>The previous four-module bench run accepted 956 of 960 windows at 12°. Synchronized computation with two independent six-agent tables is a Phase 3 goal.</p>
+<p>The two-wheel protocol remains a Phase 3 goal. <a href="../mpu24_results.html">Earlier agent 24 tests (RU)</a></p>
 <p><b>An experimental rig that looks for information anomalies in the generation of prime numbers.</b> Seeed XIAO ESP32-S3 boards ("agents") ride on two rotating wheels that face each other; each wheel's rim is a tube wound with a coil, and six agents inside it run on their own battery bus. The agents continuously search for primes in physical noise — the chip's hardware random generator, the Wi-Fi radio channel (CSI), ADC noise on a floating pin, jitter of the internal RC oscillator, the rim sensors — either each on its own (selfish) or cooperatively over ESP-NOW (group: cascade, relay, one number for all). One wheel can generate while the other absorbs its primes and scatters them back into the air. Static accelerometers (and a phone) stand between the wheels. The question is whether <i>how and where</i> the numbers are born — selfish or group generation, emission and absorption, rotation, the coil field — changes the statistics of the numbers or the readings of the static sensors.</p>
 <p>Every mode is compared with control steps under a criterion named before the run (Student's t with a Bonferroni correction over pre-registered metrics, randomised order, rest to a stable chip temperature, temperature and work fraction as covariates). <b>No anomaly has been found so far</b>: null programs are clean, and 511,000 primes in the run of 2026-10-07 are within chance.</p>
 <p><b>What is here</b></p>
@@ -139,7 +147,7 @@ the wheels — details in the <a href="wiring.html">wiring diagrams</a>. Labels 
 <p><b>Network.</b> A dedicated 2.4 GHz router (GL.iNet GL-MT300N-V2 "Mango") on a fixed channel 6, WPA2 with its own password; agents use 802.11b/g only with radio sleep off; the laptop server is on the LAN port by cable, the WAN port is empty. A fallback network (<code>ssid2</code>) keeps a board reachable if the main one refuses it.</p>
 <p><b>Preamble</b> (<a href="preamble.html">docs/en/preamble.md</a>; Russian original — <a href="../preamble.html">docs/preamble.md</a>): why this experiment — topology before space-time, the order of knowing, the lesson of the first wheel, the criterion. Written by bridge42worlds, Λura13 (DeepSeek) and Ostov (Claude).</p>
 <p><b>Bill of materials</b> (<a href="spec.html">docs/en/spec.md</a>; Russian original — <a href="../spec.html">docs/spec.md</a>): every part with AliExpress links and prices — about 277 KWD (≈ 900 USD) for the whole rig without tools.</p>
-<p>Licence: MIT (<a href="LICENSE">LICENSE</a>).</p>
+<p>Licence: MIT (<a href="https://github.com/bridge42worlds/wheel2/blob/main/LICENSE">LICENSE</a>).</p>
   </main>
 </div>
 <footer>This page is built from README.md by tools/build_docs.py — edit the markdown. English translation; the Russian original is the source of truth. Links to the installation and the live diagram work when the documentation is opened from the server (http://&lt;server&gt;:8090/docs/en/).</footer>
