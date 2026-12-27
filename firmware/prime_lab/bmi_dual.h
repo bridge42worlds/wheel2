@@ -52,6 +52,21 @@ struct DualStatus {
 };
 static DualStatus dualPublished;
 static unsigned captureFault;
+static bd::ClockHistory clockHistory;
+static bd::DieReading clockDie;
+static void clockTemperature(float temp,uint32_t at){
+  bool valid=isfinite(temp) && temp>=-60 && temp<=150;
+  bd::DieReading t{at,valid?int(lroundf(temp*10)):0,valid};
+  portENTER_CRITICAL(&bwLock);
+  clockDie=t;
+  portEXIT_CRITICAL(&bwLock);
+}
+static void markClock(uint32_t run,bd::Mark kind,const bd::Sync& sync,uint32_t at,
+                      bd::DieReading temp,uint32_t duration=0){
+  portENTER_CRITICAL(&bwLock);
+  clockHistory.record(run,kind,sync.group,at,duration,temp,sync.rawEcho);
+  portEXIT_CRITICAL(&bwLock);
+}
 
 bool onWheelFrame(const uint8_t* data,int len){
   if(!data||len<4)return false;
@@ -88,9 +103,11 @@ static void dualTask(void*){
   uint32_t nextBeacon=0,terminalAt=0,txBase=0,notQueued=0;
   uint32_t cutAt=0,cutGroup=0,previousTx=0,previousRepairs=0;
   bool terminal=false, silent=false;
+  uint32_t nextClock=0,airMarked=0;
   for(;;){
     portENTER_CRITICAL(&bwLock);
     auto cfg=streaming;
+    auto die=clockDie;
     unsigned failure=captureFault;
     bool stopped=requested.revision!=cfg.run;
     portEXIT_CRITICAL(&bwLock);
@@ -106,6 +123,10 @@ static void dualTask(void*){
     if(cfg.run!=d.run){
       // The producer cannot push until the new origin has been published.
       d={};d.run=cfg.run;
+      nextClock=micros();airMarked=0;
+      portENTER_CRITICAL(&bwLock);
+      clockHistory.run=cfg.run;clockHistory.seq=0;
+      portEXIT_CRITICAL(&bwLock);
       rawQueue->reset();
       xQueueReset(dualRx);
       volley.group=0;cutGroup=previousTx=previousRepairs=0;
@@ -127,10 +148,12 @@ static void dualTask(void*){
     dualRadio->drain(sync);
     sync.tick(micros(),rawQueue->ready());
     if(cutGroup!=sync.group){cutGroup=sync.group;cutAt=micros();}
-    if(!sync.fault && sync.due(micros())){
+    const uint32_t claimAt=micros();
+    if(!sync.fault && sync.due(claimAt)){
       if(!rawQueue->compute(sync.first,sync.last))sync.fail(35);
       else{
         sync.complete(micros());
+        markClock(cfg.run,bd::Compute,sync,claimAt,die,sync.duration);
         const auto& list=rawQueue->result;
         previousTx=d.tx;previousRepairs=d.repairs;
         volley.prepare(sync,cfg.run,cfg.slot,list,micros());
@@ -148,9 +171,18 @@ static void dualTask(void*){
       uint32_t queuedAt=micros();
       bool ok=group::wheelSend((const uint8_t*)&dualRadio->tx,len);
       volley.sent(ok,queuedAt);
+      if(ok && dualRadio->tx.kind==bd::TableFrame::Air && !dualRadio->tx.part &&
+         airMarked!=sync.group){
+        markClock(cfg.run,bd::Reemit,sync,queuedAt,die);
+        airMarked=sync.group;
+      }
       if(!ok)notQueued++;
     }
     uint32_t now=micros();
+    if(!terminal && int32_t(now-nextClock)>=0){
+      markClock(cfg.run,bd::Periodic,sync,now,die);
+      nextClock=now+1000000u;
+    }
     if(volley.group){
       const auto& table=volley.table;
       d.tx=previousTx+table.tx;d.repairs=previousRepairs+table.repairs;
@@ -300,6 +332,7 @@ static void run(void*){
 static void tel(Out& o){
   portENTER_CRITICAL(&bwLock);
   auto r=published;
+  auto history=clockHistory;
   auto d=dualPublished;
   auto cfg=requestedDual;
   portEXIT_CRITICAL(&bwLock);
@@ -317,7 +350,9 @@ static void tel(Out& o){
     cfg.slot,cfg.n,d.phase,d.mask,d.group,d.groups,d.first,d.last,d.words,d.lastWords,d.lastHits);
   add(o,",\"formed\":%u,\"total\":%u,\"checksum\":%u,\"aired\":%u,\"confirmed\":%u,\"tx\":%u,\"repairs\":%u,\"air_start_us\":%u,\"air_spread_us\":%u,\"max_air_us\":%u,\"max_cycle_us\":%u",
     d.formed,d.total,d.checksum,d.reemitted,d.confirmed,d.tx,d.repairs,d.airStart,d.airSpread,d.maxAirSpread,d.maxCycle);
-  add(o,",\"ready\":%u,\"consumed\":%u,\"tail\":%u,\"peak\":%u,\"start_us\":%u,\"calc_us\":%u,\"max_calc_us\":%u,\"spread_us\":%u,\"max_spread_us\":%u,\"err_us\":%u,\"max_err_us\":%u,\"tx_fail\":%u,\"rx_drop\":%u,\"done\":%s}}",
+  add(o,",\"ready\":%u,\"consumed\":%u,\"tail\":%u,\"peak\":%u,\"start_us\":%u,\"calc_us\":%u,\"max_calc_us\":%u,\"spread_us\":%u,\"max_spread_us\":%u,\"err_us\":%u,\"max_err_us\":%u,\"tx_fail\":%u,\"rx_drop\":%u,\"done\":%s}",
     d.ready,d.consumed,d.ready-d.consumed,d.peak,d.started,d.duration,d.maxDuration,d.spread,d.maxSpread,d.errorUs,d.maxError,d.txErrors,
     unsigned(__atomic_load_n(&dualDrops,__ATOMIC_RELAXED)),d.finished&&!fault?"true":"false");
+  history.append(o,d.run);
+  add(o,"}");
 }

@@ -1,3 +1,4 @@
+#include "../firmware/prime_lab/bmi_clock_witness.h"
 // End-to-end virtual time test of the dual-wheel firmware. The producer
 // models four overlapping physical windows per cell. It is independent of
 // radio traffic, other boards' readiness and the duration of the computation.
@@ -11,6 +12,7 @@
 #include <cassert>
 #include <cmath>
 #include <cstdio>
+#include <cstdarg>
 #include <cstdlib>
 #include <cstring>
 #include <memory>
@@ -64,8 +66,27 @@ struct Received {
   unsigned to;
   Time at;
 };
+// Optional replay of the passive P3 payload, separate from radio scheduling.
+bool traceClocks=false;
+struct Telemetry { int n=0; char buf[1460]{}; };
+void add(Telemetry& o,const char* fmt,...){
+  va_list ap;va_start(ap,fmt);
+  int n=vsnprintf(o.buf+o.n,sizeof(o.buf)-o.n,fmt,ap);va_end(ap);
+  assert(n>=0 && o.n+n<int(sizeof o.buf));o.n+=n;
+}
 struct Cell {
   bd::Sync sync;
+  bd::ClockHistory history{};
+  Time nextLog=0,claim=0;
+  bd::DieReading die{};
+  void log(unsigned session,unsigned i,Time t,bool end=false) const {
+    Telemetry payload{};
+    const int base=900+int(i)*8;
+    payload.n=base;
+    history.append(payload,session);
+    if(payload.n>base)
+      std::printf("clock %u %u %u %u %u %s\n",session,i,t,sync.group,end,payload.buf+base);
+  }
   bd::Volley volley;
   bd::Queue q;
   std::vector<Received> controls, tables;
@@ -241,6 +262,37 @@ struct Group {
 // accepts into the per-device three-item SW queue. The driver's 8 ms expiry
 // is tested at handoff, never while the radio waits for the shared channel.
 struct Radio {
+  bd::Witness observers[3]{};
+  Time nextReport=0;
+  std::mt19937 observerNoise{44}; // independent of the simulated wheel traffic
+  void report(Time t){
+    for (unsigned k=0;k<3;k++){
+      char msg[480]; // leave 980 B for fixed telemetry
+      unsigned len=observers[k].format(msg,sizeof msg,501+k);
+      if(len) std::printf("observer %u %u %s\n",k,t,msg);
+    }
+    nextReport=t+1000000;
+  }
+  void observe(const bd::Beacon& b,Time t){
+    const uint8_t src[6]={0,1,2,3,4,5};
+    const int ppm[]={11,-7,5};
+    for(unsigned k=0;k<3;k++){
+      if(observerNoise()%50==0 || t%13700000<12000)continue;
+      Time at=t+50+observerNoise()%451;
+      Time rx=0xff000000u+100000000u*k+at+Time(int64_t(at)*ppm[k]/1000000);
+      bd::DieReading die{rx-at%1000000,int(350+k*10+at/10000000),true};
+      auto& w=observers[k];
+      if(w.receive(src,b,rx,die)){
+        assert(!w.receive(src,b,rx+70,die));
+        auto other=b;
+        other.slot=0; other.tick+=1000000;
+        assert(!w.receive(src,other,rx+80,die));
+        char small[60];
+        assert(!w.format(small,sizeof small,501+k));
+      }
+    }
+    if(t>=nextReport)report(t);
+  }
   static constexpr unsigned bins=128;
   std::vector<Received> arrivals[bins];
   std::deque<std::shared_ptr<Packet>> queues[slots];
@@ -293,6 +345,7 @@ struct Radio {
       Time start=std::max(idle,p->eligible),duration=100+(p->bytes+2)/3;
       busy+=duration;idle=start+duration;
       deviceFree[who]=std::max(deviceFree[who],idle+100);
+      if(traceClocks && who==leader && !p->frame)observe(p->beacon,idle);
       if(p->frame){
         ++dataFrames;
         if(p->frame->kind==bd::TableFrame::Air){
@@ -364,6 +417,7 @@ unsigned replay(unsigned n, unsigned fastWheel, bool stress=false, unsigned seed
       if (c.doneAt) {
         verify(c,i);
         s.complete(now);
+        if(traceClocks)c.history.record(session,bd::Compute,s.group,c.claim,s.duration,c.die,s.rawEcho);
         c.volley.prepare(s,session,i,c.q.result,now);
         c.doneAt = 0;
       }
@@ -394,6 +448,7 @@ unsigned replay(unsigned n, unsigned fastWheel, bool stress=false, unsigned seed
         std::abort();
       }
       if (s.due(now)) {
+        c.claim=now;
         ++c.groups;
         assert(!c.doneAt && s.group==c.groups && s.group<=goal);
         auto& g = groups[s.group];
@@ -438,6 +493,7 @@ unsigned replay(unsigned n, unsigned fastWheel, bool stress=false, unsigned seed
               assert(c.volley.table.firstAir==now);
               g.airPlan=s.airPlanned;
               g.airStart[i]=t;
+              if(traceClocks)c.history.record(session,bd::Reemit,s.group,now,0,c.die,s.rawEcho);
             }
           }
         }
@@ -447,11 +503,18 @@ unsigned replay(unsigned n, unsigned fastWheel, bool stress=false, unsigned seed
           radio.enqueue(i,t,4+sizeof packet,&packet,nullptr);
         }
       }
+      if(traceClocks && !s.finished && t>=c.nextLog){
+        c.die={now,int(370+i+t/10000000u),true};
+        c.history.record(session,bd::Periodic,s.group,now,0,c.die,s.rawEcho);
+        c.log(session,i,t);
+        c.nextLog=t+1000000;
+      }
       done &= s.finished && !c.closeAt && !c.doneAt;
     }
     if (done) { elapsed = t-epoch; break; }
   }
   assert(elapsed>=600000000 && epoch && radio.beaconLoss && radio.dataLoss && repairs);
+  if(traceClocks)radio.report(radio.idle);
   unsigned count = cells[leader].groups;
   unsigned spread = 0, extras = 0, peak = 0, captured = 0, checked = 0, pending = 0;
   unsigned confirmedByBoards = 0;
@@ -510,6 +573,7 @@ unsigned replay(unsigned n, unsigned fastWheel, bool stress=false, unsigned seed
     unsigned expected = 0;
     while (edge(i,expected+1,false)<=c.lastActive) ++expected;
     assert(c.turns==expected);
+    if(traceClocks)c.log(session,i,elapsed,true);
     confirmedByBoards+=c.sync.confirmedGroup;
     assert(c.sync.finished && c.sync.confirmedGroup==count);
     assert(c.groups==count && used>=goal && c.q.consumed()==used && c.q.ready()==c.turns);
@@ -559,6 +623,7 @@ int main(int argc,char** argv) {
   for(int i=1;i<argc;i++){
     if(!std::strcmp(argv[i],"--stress"))stress=true;
     else if(!std::strcmp(argv[i],"--mixed"))requestedMixed=true;
+    else if(!std::strcmp(argv[i],"--clock-test"))traceClocks=true;
     else if(mixed && !std::strcmp(argv[i],"--full-lsb"))evenMpu=false;
     else if(!std::strcmp(argv[i],"--sensitivity"))sensitivity=true;
     else return 2;
@@ -570,7 +635,11 @@ int main(int argc,char** argv) {
   // Keep all integrity assertions fatal. Finish all timing profiles before
   // reporting a nonzero exit on any overrun, including for new seeds.
   unsigned late=0;
-  if(sensitivity) {
+  if(traceClocks){
+    if(!mixed || sensitivity || stress)return 2;
+    late+=replay(1,1,true);
+    late+=replay(10,1,true);
+  } else if(sensitivity) {
     if(!mixed || stress)return 2;
     for(unsigned seed : {502u,92313u})
       for(unsigned fast : {0u,1u})late+=replay(1,fast,true,seed);

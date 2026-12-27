@@ -2822,6 +2822,12 @@ static void task(void*) {
 
 static void on_recv(const esp_now_recv_info_t* info, const uint8_t* data, int len) {   // задача Wi-Fi
   static Event ev;
+#ifdef BMI_MOTOR_BRIDGE
+  if (len>=4 && !memcmp(data,"BDS2",4)) {
+    if (info) wheelBridge::clockReceive(info->src_addr,data,len,micros());
+    return;
+  }
+#endif
 #if defined(BMI_RADIO) || defined(BMI_MOTOR_BRIDGE)
 #ifdef BMI_DUAL
   if (wheelFrame(data,len)) {

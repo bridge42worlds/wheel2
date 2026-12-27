@@ -21,6 +21,9 @@
 namespace p3 {
 #ifdef BMI_WINDOWS
 bool windowCommand(const char*,unsigned);
+#ifdef BMI_DUAL
+void clockTemperature(float temp,uint32_t at);
+#endif
 #endif
 
 static const int NSENS = 2;

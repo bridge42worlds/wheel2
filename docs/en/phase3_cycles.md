@@ -13,6 +13,20 @@ The twelve runs used 74 and 72.5 rpm in both assignments, with 0.5% and 2% simul
 
 Run `python tools/test_bmi_dual.py --mixed --stress` for the mixed pair or `python tools/test_bmi_dual.py --stress` for two BMI160 wheels. The [full report in Russian](../phase3_cycles.md) separates I²C timing from radio simulation. The three firmware images compiled successfully. The second wheel still needs a physical map and calibration. Start the hardware check with ten-turn batches.
 
+## Local clock observations
+
+The two-wheel panel now records local computation start and end, the first successful queue submission for each rebroadcast, die temperature and sample age. Four unadjusted timestamps from the existing clock exchange yield the local offset relative to slot 11. The server estimates recent drift in ppm and shows each board relative to the median of all 12. Temperature is recorded alongside events without applying an uncalibrated correction. The queue timestamp does not measure physical RF emission.
+
+Download CSV from the clock panel or use `/api/dual-clock?run=ID&csv=1`. Run `python tools/test_dual_clock.py --replay` for the offline mixed-wheel check. In two simulations the server received 9,588 pairs of compute and rebroadcast marks. The largest final error in clock rate was 2.804 ppm. An external reference is needed to detect common changes on all boards. [Measurement and limitations in Russian](../phase3_cycles.md).
+
+### Motor and coil clocks
+
+The slot 11 coordinator still sets the schedule. Stationary motor board 10 and the two registered coil controllers (currently 13 on wheel 1 and 21 on wheel 2) passively receive its BDS2 broadcasts. Build `bmi-bridge2` with `tools/build_bmi_bridge.ps1` for these role M boards. Only board 10 supports the existing table relay. None of the three must acknowledge a barrier.
+
+Record the first reception per 500 ms coordinator interval and send the latest records in spare space in ordinary telemetry. The clock panel and `/api/dual-clock?run=ID&csv=refs` include local receive ticks, sender ticks, die temperature, group and phase. CSV joins coordinator compute and queue events by group. Timing includes radio delay. Estimate relative rates using low-delay points every 5 s over 120 s. Subtract the motor rate from the twelve rates relative to the coordinator. For the coils use median reception differences for the exact same broadcasts received by board 10. A reboot or conflicting sample invalidates that controller’s comparison for the run.
+
+Two synthetic ten-minute runs yielded 1,205 and 1,207 observations per controller. The maximum final rate errors for the twelve agents versus board 10 were 2.630 ppm for N = 1 and 2.059 ppm for N = 10. These are simulated errors, with no server telemetry losses.
+
 ## Bench builds
 
 **22 December 2026.** The new mpu24-net14 bench build uses two I²C tasks, with sensor order A–B–A–B. Compare it to the serial net12 build at 14–18 degrees. The timing model passed 960 windows per simulated run with parallel buses. The new builds have not been run on agent 24. The turns3-v3 build adds optional checks of both neighbours of even raw XYZ codes. Keep raw observations, derived candidates and prime hits separate. See [bench details](../mpu24_results.md) and [assembly order](../phase3_mount.md).

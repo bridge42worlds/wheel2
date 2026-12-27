@@ -664,6 +664,9 @@ static void check_mpu_bus(TwoWire& bus, int n, int sda, int scl) {
 #include "bmi25_four.h"
 #ifdef BMI_WINDOWS
 bool windowCommand(const char* line,unsigned id){return bmi25::receive(line,id);}
+#ifdef BMI_DUAL
+void clockTemperature(float temp,uint32_t at){bmi25::clockTemperature(temp,at);}
+#endif
 #endif
 #else
 #include "bmi25.h"

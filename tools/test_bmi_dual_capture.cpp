@@ -224,6 +224,21 @@ static void trial(unsigned n){
   assert(std::equal(expected.begin(),expected.end(),rawQueue->result.values));
   Out o{};
   tel(o);
+  assert(strstr(o.buf,"\"clk\":[") && clockHistory.run==revision);
+  unsigned marked[3]={};
+  for(unsigned k=0;k<clockHistory.seq && k<bd::ClockHistory::depth;k++){
+    const auto& row=clockHistory.rows[k];
+    assert(!row.echo.valid); // slot 11 is the reference, never a fake zero-delay observation
+    ++marked[row.kind];
+    if(row.kind==bd::Compute)assert(row.at==dualPublished.started && row.duration==dualPublished.duration);
+    if(row.kind==bd::Reemit)assert(row.at==dualPublished.airStart);
+  }
+  assert(marked[0] && marked[1]==1 && marked[2]==1);
+  Out full{}; full.n=1440;
+  clockHistory.append(full,revision);
+  assert(full.n==1440);
+  clockHistory.append(full,revision+1);
+  assert(full.n==1440);
   assert(strstr(o.buf,"\"done\":true") && strstr(o.buf,"\"tail\":0,"));
   assert(strstr(o.buf,"\"map\":3412,") && strstr(o.buf,"\"now_v\":2,"));
   assert(receive("BW1 61 0",61) && !requested.revision && !requestedDual.run);

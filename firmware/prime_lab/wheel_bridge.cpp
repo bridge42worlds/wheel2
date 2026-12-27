@@ -1,5 +1,8 @@
 #ifdef BMI_MOTOR_BRIDGE
 #include "wheel_bridge.h"
+#include "bmi_clock_witness.h"
+#include <esp_random.h>
+#include <esp_timer.h>
 #include "wheel_bridge_wire.h"
 #include "group.h"
 #include <esp_heap_caps.h>
@@ -22,6 +25,49 @@ static bool capable;
 static QueueHandle_t inbox;
 static bwt::Sent* sent;
 
+static bd::Witness witness;
+static bd::DieReading die;
+static uint32_t boot;
+static bool listening;
+static int64_t lastRx;
+static void beginRelay();
+
+void clockBegin(bool motor) {
+  boot = esp_random();
+  listening = group::wheelReceiverBegin();
+  if (motor && listening) beginRelay(); // only #10 allocates the table relay
+}
+
+void clockReceive(const uint8_t* src, const uint8_t* data, int len, uint32_t local) {
+  if (len != int(sizeof(bd::Beacon)+4)) return;
+  bd::Beacon b;
+  memcpy(&b, data+4, sizeof b);
+  if (b.slot != bd::leader) return;
+  portENTER_CRITICAL(&mux);
+  if (witness.receive(src, b, local, die)) lastRx = esp_timer_get_time();
+  portEXIT_CRITICAL(&mux);
+}
+
+void clockTemperature(float temp, uint32_t at) {
+  bool valid = isfinite(temp) && temp>=-60 && temp<=150;
+  bd::DieReading t{at,valid?int(lroundf(temp*10)):0,valid};
+  portENTER_CRITICAL(&mux);
+  die = t;
+  portEXIT_CRITICAL(&mux);
+}
+
+void clockTelemetry(Out& out) {
+  if (out.over || sizeof out.b <= unsigned(out.n)+24) return;
+  add(out,",\"rcap\":%u",unsigned(listening));
+  bd::Witness copy;
+  portENTER_CRITICAL(&mux);
+  const int64_t at = lastRx;
+  copy = witness;
+  portEXIT_CRITICAL(&mux);
+  if (!at || esp_timer_get_time()-at > 5000000) return;
+  out.n += copy.format(out.b+out.n,sizeof out.b-out.n-1,boot);
+}
+
 bool command(const char* line, uint32_t server) {
   bwt::Session next;
   if (!bwt::parse(line, next) || (next.rev && (!capable || !server))) return false;
@@ -35,6 +81,7 @@ bool command(const char* line, uint32_t server) {
 }
 
 void receive(const uint8_t* src, const uint8_t* data, int len) {
+  if (!capable) return;
   // Sole producer is the ESP-NOW callback. Ignore re-emissions and repairs
   // carrying only control information before copying the payload.
   const unsigned kind = bwt::word(data+16); // group::on_recv already checked the header
@@ -96,8 +143,7 @@ static void forward(void*) {
   }
 }
 
-void begin() {
-  if (!group::wheelReceiverBegin()) return;
+static void beginRelay() {
   sent = (bwt::Sent*)heap_caps_calloc(1, sizeof(bwt::Sent), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   if (!sent) return;
   inbox = xQueueCreate(8, sizeof(Received));

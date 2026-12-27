@@ -59,7 +59,7 @@
 
 #ifdef BMI_MOTOR_BRIDGE
 #undef FW_VERSION
-#define FW_VERSION "bmi-bridge1"
+#define FW_VERSION "bmi-bridge2"
 #endif
 #ifdef BMI160_PROBE
 #undef FW_VERSION
@@ -1029,6 +1029,9 @@ static void build_tel(Out& o, const GenStats& g, const group::Stats& gs, uint32_
       (unsigned long)csi_received(), (unsigned long)csi_dropped(), (unsigned long)ping_replies(),
       (unsigned long)cd[0], (unsigned long)cd[1], (unsigned long)cd[2], (unsigned long)cd[3]);
   if (lvl >= 2 && g.last_hex[0]) add(o, ",\"lp\":\"%s\"", g.last_hex);
+#ifdef BMI_MOTOR_BRIDGE
+  if (g_boot_role == ROLE_M) wheelBridge::clockTelemetry(o);
+#endif
   add(o, "}");
 }
 
@@ -1875,6 +1878,12 @@ static void comms_task(void*) {
       if ((int32_t)(now - next_s) > 2000) next_s = now + 1000;
       temp = agent::chip_temp();
       s_temp_now = temp;
+#ifdef BMI_MOTOR_BRIDGE
+      if (g_boot_role == ROLE_M) wheelBridge::clockTemperature(temp,micros());
+#endif
+#ifdef BMI_DUAL
+      p3::clockTemperature(temp,micros());
+#endif
       thermal::update(temp);                                 // предел температуры кристалла
       if (!fixed) group::set_alive_info(temp, s_cur.run);    // в свой пульс соседям
       const bool up1 = WiFi.status() == WL_CONNECTED;
@@ -2163,7 +2172,7 @@ void setup() {
     } else {
       motor::begin();
 #ifdef BMI_MOTOR_BRIDGE
-      if (agent::device_id() == 10) wheelBridge::begin();
+      wheelBridge::clockBegin(agent::device_id() == 10);
 #endif
       bat::begin(true);              // INA219 на D4/D5 — катушка, на D8/D9 — шина колеса (шины I2C запускает сам)
     }

@@ -44,6 +44,7 @@ from safety import Guard
 from rimcal import RimCal
 import p3cal
 import bmi_cal
+import dual_clock
 import bmi_layout
 import station
 import radio_map
@@ -450,6 +451,11 @@ def ingest(t, ip, text, live=False):
             if p["type"] == "p3":                      # калибровка медленным вращением: новые отрезки по номеру
                 if "fw" in p:
                     a["p3"]["fw"] = p["fw"]  # reject stale readiness after changing firmware
+                if a.get("registered") and p.get("fw") in ("bmi-dual2", "mpu-dual2"):
+                    try:
+                        dual_clock.watch.take(a["id"], p, t)
+                    except ValueError:
+                        stats["bad"] += 1
                 prime_profile.take(mac, p, t)
                 p3cal_take(mac, t, p)
                 if live and "bc" in p and a.get("registered") and p.get("fw") in bmi_cal.CAL_VERSIONS:
@@ -568,10 +574,21 @@ def ingest(t, ip, text, live=False):
                     a["cfg_sent"] = t
                     resend = (cfg_line(want), ip)
         if motor:                                     # агент моторов: что велено и что на мостах
+            if a.get("registered") and p.get("fw") == "bmi-bridge2" and "rclock" in p:
+                composition = compose_state()
+                wheel = composition["wheels"].get(mac)
+                role = "motor" if a["id"] == 10 else None
+                if not role and composition["slot"].get(mac) == "coil" and wheel in ("1","2"):
+                    role = "coil"+wheel
+                if role:
+                    try:
+                        dual_clock.watch.take_ref(a["id"], role, p["rclock"], t)
+                    except ValueError:
+                        stats["bad"] += 1
             a["kind"], a["gen"], a["gstat"] = "M", None, None
             a.pop("stel", None)
             a["mtel"] = {k: p.get(k) for k in ("cid", "role", "run", "mot", "temp", "rssi", "heap", "net", "tl",
-                                               "bwm", "bwr", "bwf", "bwd")}
+                                               "bwm", "bwr", "bwf", "bwd", "rcap")}
             want = control["desired"].get(mac)
             if live and want and want["cid"] != p.get("cid") and t - a["cfg_sent"] >= RESEND_S:
                 a["cfg_sent"] = t
@@ -4114,6 +4131,29 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(rimcal_state())
         if u.path == "/bmi-cal":
             return self.send_file(os.path.join(STATIC, "bmi-cal.html"), "text/html; charset=utf-8")
+        if u.path == "/api/dual-clock":
+            try:
+                run = int(q["run"]) if "run" in q else None
+                if run is not None and not 1 <= run <= 0x7fffffff:
+                    raise ValueError
+            except ValueError:
+                return self.send_json({"error": "Неверный номер серии"}, 400)
+            if q.get("csv") in ("1","refs"):
+                refs = q.get("csv") == "refs"
+                prefix = "witnesses" if refs else "clocks"
+                try:
+                    body = dual_clock.watch.export_refs(run) if refs else dual_clock.watch.export(run)
+                except KeyError:
+                    return self.send_json({"error": "Серия отсутствует в журнале часов"}, 404)
+                self.send_response(200)
+                self.send_header("Content-Type", "text/csv; charset=utf-8")
+                self.send_header("Content-Disposition", f'attachment; filename="{prefix}-{run}.csv"')
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            return self.send_json(dual_clock.watch.snapshot(run))
         if u.path == "/api/bmi-windows":
             with lock:
                 boards = {k: dict(v) for k, v in agents.items()}

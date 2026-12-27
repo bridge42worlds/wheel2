@@ -16,6 +16,10 @@ Imagine removing every point of reference. There is no “here” or “there”
 
 **Status.** The primacy of information is a working hypothesis. The possibility that [cosmic inflation](https://science.nasa.gov/universe/overview/) amplified tiny differences helped us frame the question. A wheel experiment cannot establish what preceded matter.
 
+### A working hypothesis about the arrow of time
+
+We ask whether a disturbance of a hypothetical information medium could affect several physical processes together. The proposed ordering runs from distinctions and information through asymmetric transitions and the arrow of time to possible geometric and gravitational effects. The place of entropy in this ordering is open. Learning that a buffer contains primes, or none at all, does not establish a reduction in thermodynamic entropy. Local ordering does not show that time has reversed. See [thermodynamic asymmetry](https://plato.stanford.edu/entries/time-thermo/) and [the thermodynamics of information](https://arxiv.org/abs/1712.06858).
+
 ## 1. The primacy of relations
 
 *Duality, identity and difference. The logic of relations.*
@@ -163,6 +167,10 @@ After exchange, six identical tables reflect order imposed by the program. Can a
 
 **Earlier test.** In the [19 December experiment](../protocol19e.md), two agents either calculated primes or took prepared numbers from memory. The average traffic was comparable, but lists differed within pairs. We measured the magnitude of the mean vector from No. 8 over 0.8 s following the exchange completion message. Of 468 intervals, 464 were usable. The difference was −5.13 millionths of g, p = 0.620. We found no convincing decrease. Our new comparison calls for preserving the actual lists and the transmission schedule, and separating computation from the subsequent exchange.
 
+**Secondary observations.** Compare the [raw clocks of all twelve agents](phase3_cycles.md), die temperatures, prime statistics before exchange and stationary accelerations. Align observations separately to computation and queueing of the first rebroadcast frame. Vary the delay in a future control series to distinguish the two. Check power, radio traffic, CPU load and vibration before attributing a shared transient to anything else. Relative clocks cannot detect a change common to every oscillator. An external reference is needed for that test. The primary outcome at witness 8 is unchanged.
+
+**Three control boards.** Use stationary motor board 10 as a comparison outside the wheel pair. Coil boards 13 and 21 move with the wheels without computing primes. Compare the three sets of clocks within the same run. A common change relative to board 10 can also result from drift of board 10 itself. Check temperature, power, PWM and radio latency. These boards provide no absolute time reference.
+
 ## A requirement across all principles. Robustness to small changes
 
 **What should survive a small disturbance?** Neighbour order, window overlap, a prime table and any witness response may have very different tolerances. Even a change of one least significant bit can alter the arithmetic result. Decide beforehand which observable to compare and within what limits.
@@ -181,7 +189,7 @@ The server minimises the mean squared residual at all 24 top passages separately
 | Field | Map the new assembly’s field. Repeat radio checks after winding |
 | Computation and radio | Test bmi-air4 on six physical boards with bridge No. 10. Verify empty and populated lists. Compare N1 and U1 and measure the overhead of observation |
 | Reproducing the calculation | Provide selective recording of original XYZ values, processing rules and calculation timestamps. The server’s list log currently lacks some of this information |
-| Two wheels | Two separate maps are supported. Label the second wheel and verify its measurement format. A joint computation trigger and parallel observation of both wheels remain to be implemented |
+| Two wheels | Two separate maps are supported. Label the second wheel and verify its measurement format. The joint trigger, separate tables and raw clock observations passed simulation. Physical checks are pending |
 | Witness experiment | Implement replay of recorded lists in the new mode. Before the series, specify duration, number of pairs, alternation order, precision and exclusions. Check the radio schedule, current, temperature, speed and vibration |
 
 This is the research programme so far. A reproducible difference at the witness would call for an investigation of its cause. If we detect no difference, we will report what size of effect remains compatible with the precision of the series.

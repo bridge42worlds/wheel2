@@ -3,6 +3,7 @@
 // capture task publishes cumulative, contiguous counts of closed four-window
 // turns. No reliance on identical boot times or on packet delivery order.
 #include <stdint.h>
+#include "bmi_clock_trace.h"
 
 namespace bd {
 constexpr unsigned mpuControlDepth = 128; // burst while the MPU leader computes ten 8 kHz turns
@@ -36,6 +37,7 @@ struct Beacon {
 static_assert(sizeof(Beacon) == 184, "dual control wire format");
 
 struct Sync {
+  RawEcho rawEcho{}; // passive: most recent valid exchange before selecting offset_
   uint32_t first = 0, last = 0, group = 0, confirmedGroup = 0;
   uint32_t epoch = 0, planned = 0, started = 0, duration = 0, spread = 0, errorUs = 0;
   uint32_t airPlanned = 0, airStarted = 0, airSpread = 0;
@@ -252,6 +254,7 @@ private:
     if ((b.heard & (1u << slot_)) && (!sampleCount_ || sent != lastEcho_)) {
       const uint32_t rtt = (now - sent) - (b.tick - received);
       if (now - sent <= 500000 && rtt <= 16000) {
+        rawEcho = {sent,received,b.tick,now,true};
         lastEcho_ = sent;
         samples_[sampleCount_++ % 24] = {now, received - sent - rtt / 2, rtt};
       }
