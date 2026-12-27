@@ -1,4 +1,4 @@
-"""Receive-only observer for bmi-air1 and bmi-air2 broadcasts."""
+"""Receive-only observer for bmi-air1, bmi-air2 and bmi-air3 broadcasts."""
 import argparse
 import json
 from pathlib import Path

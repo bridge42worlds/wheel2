@@ -5,9 +5,11 @@ import struct
 import threading
 import time
 from collections import deque
+from functools import lru_cache
 from pathlib import Path
 
 import p3cal
+from bmi_layout import CHANNELS, DIRECTIONS, WHEEL1, passage, wheel_layout
 
 # 16 Hz per sensor, 6 s segments. Bounds are engineering gates for the pilot.
 STEP = 6_000_000
@@ -76,9 +78,10 @@ def phase(seg, model):
     return math.degrees(math.atan2(xy[1], xy[0])) % 360
 
 
-def analyse(ids, samples):
+def analyse(ids, samples, direction=None):
     import numpy as np
-    keys = [(agent, i) for agent in ids for i in range(4)]
+    layout = passage(ids, direction)
+    keys = [(agent, ch-1) for agent, ch, _ in layout]
     # Use only one clock domain for the full wheel. Never use UDP arrival time.
     common = set.intersection(*({g for _, g, _ in samples[a] if g} for a in ids))
     sync = len(ids) > 1 and len(common) == 1
@@ -105,9 +108,11 @@ def analyse(ids, samples):
             if seg:
                 fits[agent, i][slot] = seg
     sensors, models = [], {}
-    for k in keys:
+    for k, (_, ch, place) in zip(keys, layout):
         slots = sorted(fits[k])
         row = dict(agent=k[0], sensor=k[1]+1, segments=len(slots), state="need_speeds")
+        if place is not None:
+            row.update(place=place, channel=CHANNELS[ch-1])
         sensors.append(row)
         if len(slots) < 5:
             continue
@@ -167,18 +172,24 @@ class Session:
     def __init__(self):
         self.lock = threading.Lock()
         self.ids = []
+        self.direction = "manual"
+        self.layout = []
         self.active = False
         self.generation = 0
 
-    def start(self, ids):
+    def start(self, ids, direction="manual"):
         if (not isinstance(ids, list) or not 1 <= len(ids) <= 6
                 or any(type(i) is not int or not 1 <= i <= 255 for i in ids)
                 or len(set(ids)) != len(ids)):
             raise ValueError("Нужны 1–6 разных номеров агентов в порядке прохождения верха")
+        layout = passage(ids, direction)
+        if direction not in DIRECTIONS and set(ids) == WHEEL1:
+            raise ValueError("Для первого колеса выберите направление прохождения")
         with self.lock:
             if self.active:
                 raise ValueError("Сначала остановите текущую запись")
             self.ids = list(ids)
+            self.direction, self.layout = direction, layout
             self.data = {a: deque(maxlen=MAX_ROWS) for a in ids}
             self.info = {a: {} for a in ids}
             self.started = time.time()
@@ -214,10 +225,15 @@ class Session:
             info = {i: dict(self.info[i], samples=len(self.data[i])) for i in ids}
             out = dict(active=self.active, generation=self.generation, agents=ids, info=info,
                        start=getattr(self, "started", None), range_g=8, width_deg=18, version=1)
+            direction = self.direction
+            if direction in DIRECTIONS:
+                out.update(version=2, direction=direction, layout=self.layout)
             if not fit or not ids:
                 return out
             data = {i: list(self.data[i]) for i in ids}
-        out.update(analyse(ids, data))
+        if out["version"] == 2 and out["layout"] != passage(ids, direction):
+            raise ValueError("Карта изменилась во время записи")
+        out.update(analyse(ids, data, direction))
         return out
 
     def save(self, directory):
@@ -238,13 +254,29 @@ session = Session()
 def window_commands(result, revision):
     """Translate a saved, verified profile to four physical slots per board."""
     ids = result["agents"]
-    if (result["version"] != 1 or result["range_g"] != 8 or result["width_deg"] != 18
+    mapped = result["version"] == 2
+    if (result["version"] not in (1,2) or result["range_g"] != 8 or result["width_deg"] != 18
             or result["active"] or not 1 <= len(ids) <= 6 or len(set(ids)) != len(ids)
             or result["fitted"] != 4*len(ids) or not 0 < revision < 2**31):
         raise ValueError("Несовместимый профиль")
     sensors = {(s["agent"], s["sensor"]): s for s in result["sensors"]}
     edges = {(tuple(e["from"]), tuple(e["to"])): e for e in result["edges"]}
-    order = [(i, s) for i in ids for s in range(1, 5)]
+    if mapped:
+        if result.get("direction") not in DIRECTIONS:
+            raise ValueError("Нет направления профиля")
+        layout = passage(ids, result["direction"])
+        if (result.get("layout") != layout or len(sensors) != 24 or len(edges) != 24
+                or len(result["sensors"]) != 24 or len(result["edges"]) != 24):
+            raise ValueError("Карта профиля изменилась. Повторите калибровку")
+        for a, ch, place in layout:
+            row = sensors.get((a,ch), {})
+            if row.get("place")!=place or row.get("channel")!=CHANNELS[ch-1]:
+                raise ValueError("Профиль не соответствует датчикам")
+    else:
+        if set(ids) == WHEEL1 or "layout" in result or "direction" in result:
+            raise ValueError("Нужен новый профиль с физической картой и направлением")
+        layout = passage(ids)
+    order = [(a, ch) for a, ch, _ in layout]
     if len(ids) == 6:
         order.append(order[0])
     if len(ids) > 1 and not result["group"]:
@@ -258,9 +290,10 @@ def window_commands(result, revision):
     for agent in ids:
         values = []
         angle = 0
-        for i in range(1, 5):
-            if i > 1:
-                angle += edges[((agent, i-1), (agent, i))]["step_deg"]
+        channels = [ch for a,ch,_ in layout if a==agent]
+        for j, i in enumerate(channels):
+            if j:
+                angle += edges[((agent, channels[j-1]), (agent, i))]["step_deg"]
             sensor = sensors[agent, i]
             m = sensor["model"]
             if (sensor["state"] != "fit" or not 30 <= m["r_mm"] <= 1500
@@ -270,45 +303,54 @@ def window_commands(result, revision):
                            *m["axis"], m["r_mm"]/1000, angle])
         if not all(math.isfinite(v) for v in values):
             raise ValueError("Ошибка коэффициентов")
-        commands[agent] = f"BW1 {agent} {revision} " + " ".join(f"{v:.8g}" for v in values)
+        head = (f"BW2 {agent} {revision} " + "".join(map(str,channels)) if mapped
+                else f"BW1 {agent} {revision}")
+        commands[agent] = head + " " + " ".join(f"{v:.8g}" for v in values)
     return commands
 
 
-def load_windows(directory, name, revision):
+def load_windows(directory, name, revision, *, stop=False, direction=None):
     if not isinstance(name, str) or not name.endswith(".json") or not name[:-5].isdigit():
         raise ValueError("Неверное имя профиля")
     try:
         result = json.loads((Path(directory)/"bmi-cal"/name).read_text(encoding="utf8"))
+        if stop:
+            return [(result["info"][str(i)]["mac"], i, "") for i in result["agents"]]
+        if direction is not None and result.get("direction","manual") != direction:
+            raise ValueError("Направление не совпадает с профилем. Выберите соответствующую запись")
         commands = window_commands(result, revision)
         return [(result["info"][str(i)]["mac"], i, cmd) for i, cmd in commands.items()]
     except (OSError, KeyError, TypeError, IndexError) as exc:
         raise ValueError("Не удалось загрузить профиль") from exc
 
 
-RADIO_VERSIONS = ("bmi-air1", "bmi-air2")
-WINDOW_VERSIONS = ("bmi-win1", *RADIO_VERSIONS)
+RADIO_VERSIONS = ("bmi-air1", "bmi-air2", "bmi-air3")
+WINDOW_VERSIONS = ("bmi-win1", "bmi-win2", *RADIO_VERSIONS)
 
 
-def dispatch(directory, name, registry, send, *, stop=False, turns=240):
+def dispatch(directory, name, registry, send, *, stop=False, turns=240, direction=None):
     """Resolve entire group before arming. A stop reaches every available member."""
     revision = 0 if stop else (time.time_ns() % 2147483646 + 1)
-    commands = load_windows(directory, name, revision or 1)
+    commands = load_windows(directory, name, revision or 1, stop=stop, direction=direction)
     pending, offline = [], []
     versions = {registry.get(mac, {}).get("fw") for mac, _, _ in commands}
     radio = len(commands)==6 and len(versions)==1 and next(iter(versions)) in RADIO_VERSIONS
-    live = radio and versions == {"bmi-air2"}
+    live = radio and versions != {"bmi-air1"}
+    maps = {agent:cmd.split()[3] for _,agent,cmd in commands if cmd.startswith("BW2 ")}
     if not stop:
+        if maps and versions not in ({"bmi-air3"}, {"bmi-win2"}):
+            raise ValueError("Для карты нужны шесть плат одной версии bmi-air3 или bmi-win2")
         if type(turns) is not int or not 1 <= turns <= 3000:
             raise ValueError("Укажите целое число оборотов от 1 до 3000")
         if turns != 240 and not live:
-            raise ValueError("Настройка числа оборотов доступна для шести плат bmi-air2")
+            raise ValueError("Настройка числа оборотов доступна для шести плат bmi-air2 или bmi-air3")
     for slot, (mac, agent, cmd) in enumerate(commands):
         if radio:
             cmd += f" {slot}"
             if live:
                 cmd += f" {turns}"
         a = registry.get(mac, {})
-        if (not a.get("registered") or a.get("id") != agent or (not (stop or radio) and a.get("fw") != "bmi-win1")
+        if (not a.get("registered") or a.get("id") != agent or (not (stop or radio) and a.get("fw") not in ("bmi-win1","bmi-win2"))
                 or a.get("fw") not in WINDOW_VERSIONS
                 or not a.get("ip") or time.time()-(a.get("last") or 0) > 5):
             offline.append(agent)
@@ -318,15 +360,29 @@ def dispatch(directory, name, registry, send, *, stop=False, turns=240):
         raise ValueError(f"Проверьте связь и единую прошивку (bmi-air требует 6 агентов), номера {offline}")
     for agent, ip, cmd in pending:
         send(cmd, ip)
-    return dict(revision=revision, sent=[a for a, _, _ in pending], offline=offline)
+    return dict(revision=revision, sent=[a for a, _, _ in pending], offline=offline, maps=maps)
+
+
+@lru_cache(maxsize=128)
+def profile_direction(path, modified):
+    # Display hint only. Dispatch always reopens and validates the whole profile.
+    profile = json.loads(path.read_text(encoding="utf8"))
+    return profile.get("direction", "manual")
 
 
 def windows(directory, registry):
     profiles = sorted((Path(directory)/"bmi-cal").glob("[0-9]*.json"), reverse=True)
+    directions = {}
+    for path in profiles:
+        if path.stem.isdigit():
+            try:
+                directions[path.name] = profile_direction(path, path.stat().st_mtime_ns)
+            except (OSError, ValueError, AttributeError):
+                directions[path.name] = "invalid"
     status = []
     for a in registry.values():
         if a.get("fw") in WINDOW_VERSIONS and a.get("registered"):
             p = a.get("p3") or {}
             status.append(dict(agent=a["id"], age=round(time.time()-p.get("t", 0), 2),
                                report=p.get("bw")))
-    return dict(profiles=[p.name for p in profiles if p.stem.isdigit()], boards=status)
+    return dict(profiles=list(directions), directions=directions, boards=status)

@@ -6,7 +6,7 @@ import struct
 import tempfile
 import unittest
 
-from bmi_sim import IDS, PERIOD, prime
+from bmi_sim import IDS, PERIOD, prime, slot_maps
 from bmi_sim_report import mask_for, summary, reconstruct
 
 
@@ -120,6 +120,19 @@ class StationaryWheel(unittest.TestCase):
     def test_stale_revision(self):
         self.agents[28]['rev']=2
         self.assertRaises(ValueError,self.report)
+
+    def test_channel_order(self):
+        path=self.path/'air.json'
+        data=json.loads(path.read_text())
+        for direction in ('from_supply','to_supply'):
+            slots=slot_maps(direction)
+            data['summary'].update(firmware='bmi-sim11',direction=direction,slots=slots)
+            path.write_text(json.dumps(data))
+            for a,code in slots:
+                self.agents[a]['map']=int(code)
+            self.assertEqual(self.report()['received'],72)
+            self.agents[25]['map']=3412
+            self.assertRaises(ValueError,self.report)
 
     def test_bad_prime(self):
         f=self.path/'local_tables.bin'

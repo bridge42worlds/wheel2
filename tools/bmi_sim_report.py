@@ -58,6 +58,14 @@ def summary(folder):
     n=meta['expected']
     rows=radio['turns']
     agents=json.loads((folder/'agents.json').read_text())
+    ids=IDS
+    if 'slots' in meta or meta.get('firmware')=='bmi-sim11':
+        slots=meta.get('slots',[])
+        ids=[i for i,_ in slots]
+        if (sorted(ids)!=sorted(IDS) or meta.get('direction') not in ('from_supply','to_supply')
+                or any(code not in ('1234','2143','3412','4321','1432','2341','3214','4123')
+                       or str((agents.get(str(i)) or {}).get('map'))!=code for i,code in slots)):
+            raise ValueError('Missing or mismatched channel order')
     if set(agents)!=set(map(str, IDS)) or any(
             not b or b['rev']!=meta['revision'] or b['air']['rev']!=meta['revision']
             or b['fault'] or b['armed']!=n+1 for b in agents.values()):
@@ -69,7 +77,7 @@ def summary(folder):
         if not 1<=turn<=n or not 0<=slot<6 or len(block)!=rows[str(turn)]['parts_by_cell'][slot]:
             raise ValueError('invalid received table')
         nonprime+=sum(not prime(x) for x in block)
-        totals[IDS[slot]]+=len(block)
+        totals[ids[slot]]+=len(block)
         by_turn[turn].extend(block)
     full=[int(k) for k,v in rows.items() if v['verified']]
     if any(len(by_turn[k])!=rows[str(k)]['numbers'] for k in full):
@@ -153,7 +161,8 @@ def summary(folder):
            unverified=sorted(set(range(1,n+1))-complete_set),windows=good,expected_windows=m,errors=errors,frames=sum(doses),raw=raw,
            first_included_hits=sum(b['abs'] for b in agents.values()),
            hits=sum(generated.values()),received=sum(totals.values()),
-           by_agent=generated,nonprime=nonprime,unique_mean=round(st.mean(unique),1) if unique else None,
+           by_agent=generated,received_by_agent={i:totals[i] for i in ids},
+           nonprime=nonprime,unique_mean=round(st.mean(unique),1) if unique else None,
            mHz_range=[min(min(s['mHz']) for s in statuses),max(max(s['mHz']) for s in statuses)],
            controls=[sum(b.get('edges',[0]*3)[k] for b in agents.values()) for k in range(3)],
            repairs=[sum(b.get('repairs',[0,0])[k] for b in agents.values()) for k in range(2)],

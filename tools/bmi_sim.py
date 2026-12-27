@@ -7,6 +7,7 @@ import datetime
 import json
 from pathlib import Path
 import socket
+import sys
 import time
 import struct
 import math
@@ -17,6 +18,10 @@ from bmi_air_watch import Turn, HEADER, AIR, DATA
 from threading import Thread, Event
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT/"server"))
+from bmi_layout import DIRECTIONS, wheel_layout
+
+# Legacy captures have no slot metadata and always used this order.
 IDS = [25, 22, 23, 26, 27, 28]
 PERIOD = .810811
 
@@ -38,7 +43,7 @@ def check_targets():
     for i in IDS:
         a = agents.get(i, {})
         if not (a.get('status')=='online' and a['age']<4 and a['mac']==macs[i]
-                and a['fw'] in ('bmi-sim8','bmi-sim9','bmi-sim10') and not a['ota'][1] and not a['values']['run'] and a['values']['role']==0
+                and a['fw'] in ('bmi-sim8','bmi-sim9','bmi-sim10','bmi-sim11') and not a['ota'][1] and not a['values']['run'] and a['values']['role']==0
                 and 'bw' in a['p3']):
             raise RuntimeError(f'Agent {i} is not ready')
     if len({a['fw'] for a in agents.values()})!=1:
@@ -86,8 +91,17 @@ def listen(s, deadline, rev, turns, times, epoch, arrivals, n):
             times[k]=t
 
 
-def run(n,schedule):
+def slot_maps(direction):
+    layout=wheel_layout(direction)
+    return [(layout[k][0], ''.join(str(ch) for _,ch,_ in layout[k:k+4]))
+            for k in range(0,24,4)]
+
+
+def run(n,schedule,direction=None):
     agents=check_targets()
+    if (agents[IDS[0]]['fw']=='bmi-sim11') != (direction is not None):
+        raise ValueError('Physical order requires bmi-sim11 and --direction from_supply or to_supply')
+    slots=slot_maps(direction) if direction else [(i,None) for i in IDS]
     if not 1<=n<=3000 or schedule not in range(32):
         raise ValueError("invalid simulation parameters")
     if schedule>=30 and agents[IDS[0]]['fw']=='bmi-sim8':
@@ -107,9 +121,11 @@ def run(n,schedule):
         monitor_thread.start()
         epoch=time.monotonic()+8
         for attempt in range(3):
-            for slot,i in enumerate(IDS):
+            for slot,(i,code) in enumerate(slots):
                 delay=round((epoch-time.monotonic())*1000)
-                tx.sendto(f'BWS1 {i} {rev} {slot} {delay} {n} {schedule}'.encode(),(agents[i]['ip'],5007))
+                body=f'{i} {rev} {slot} {delay} {n} {schedule}'
+                cmd=f'BWS2 {body} {code}' if code else f'BWS1 {body}'
+                tx.sendto(cmd.encode(),(agents[i]['ip'],5007))
             time.sleep(.09)
         end=epoch+(n+2.5)*PERIOD+2
         while time.monotonic()<end:
@@ -135,6 +151,8 @@ def run(n,schedule):
                  matching=sum(r['matching'] for r in rows.values()),
                  before_next=sum(r['before_next'] is True for r in rows.values()),
                  late=sum(r['before_next'] is False for r in rows.values()))
+    if direction:
+        summary.update(direction=direction, slots=slots)
     (out/'air.json').write_text(json.dumps(dict(summary=summary,turns=rows),indent=2))
     with (out/'local_tables.bin').open('wb') as f:
         for k,tr in sorted(turns.items()):
@@ -158,9 +176,10 @@ def run(n,schedule):
 if __name__=='__main__':
     ap=argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--turns',type=int,default=240)
+    ap.add_argument('--direction', choices=DIRECTIONS)
     ap.add_argument('--schedule',type=int,choices=range(32),default=28,
                     help='0 original, 1 one pass, 2 two passes, 3 selective repeats, 4-15 spaced schedules, 16-29 selective repairs, 30-31 also repair DATA')
     args=ap.parse_args()
     if not 1<=args.turns<=3000:
         ap.error('expected 1..3000 turns')
-    run(args.turns,args.schedule)
+    run(args.turns,args.schedule,args.direction)

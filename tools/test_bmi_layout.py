@@ -1,0 +1,97 @@
+"""Isolated monitor HTTP test. No receiver threads or installation traffic."""
+import http.client
+import http.server
+import json
+import tempfile
+import threading
+import unittest
+from unittest.mock import patch
+
+from test_bmi_cal import bc, wheel, Path
+import bmi_layout
+import monitor
+
+
+def tearDownModule():
+    monitor.cmd_sock.close()
+
+
+class Layout(unittest.TestCase):
+    def test_reject_corrupt_wiring(self):
+        original = bmi_layout.MAP_FILE
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)/"wheel.json"
+            with patch.object(bmi_layout, "MAP_FILE", path):
+                for field, value in (("physical_channels", ["A68","A69","B68","B69"]),
+                                     ("physical_channels", ["A68","B68","A68","B69"]),
+                                     ("confirmed_agent", 25), ("bus_A","D4/D5")):
+                    data = json.loads(original.read_text())
+                    data["cells"][0][field] = value
+                    path.write_text(json.dumps(data))
+                    with self.assertRaises(ValueError):
+                        bc.wheel_layout("from_supply")
+
+    def test_monitor(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        sent, boards = [], {}
+        session = bc.Session()
+        with patch.object(bc, "session", session), patch.multiple(
+                monitor, agents=boards, DATA=tmp.name,
+                send_line=lambda line, ip:sent.append((line,ip))), \
+                http.server.HTTPServer(("127.0.0.1",0),monitor.Handler) as server:
+            worker = threading.Thread(target=server.serve_forever, daemon=True)
+            worker.start()
+
+            def api(path="/api/bmi-cal", status=200, **body):
+                client = http.client.HTTPConnection(*server.server_address, timeout=10)
+                try:
+                    client.request("POST" if body else "GET", path, json.dumps(body) if body else None)
+                    resp = client.getresponse()
+                    payload = resp.read().decode()
+                    self.assertEqual(resp.status, status, payload[:120])
+                    return payload if path=="/bmi-cal" else json.loads(payload)
+                finally:
+                    client.close()
+
+            try:
+                self.assertIn('id="direction"',api("/bmi-cal"))
+                maps = api()["wheel1"]
+                self.assertEqual(maps["to_supply"], maps["from_supply"][::-1])
+                ids = [22,25,23,26,27,28]
+                api(action="start",agents=ids,status=400)
+                api(action="start",agents=ids,direction="to_supply",status=400)
+                result = api(action="start",agents=ids,direction="from_supply")
+                self.assertEqual(result["layout"],maps["from_supply"])
+                self.assertEqual(result["layout"][4:8],[[25,4,5],[25,3,6],[25,2,7],[25,1,8]])
+                offsets = [(j*4+code.index(str(ch)))*15
+                           for j,code in enumerate(["3412","4321"]+["3412"]*4)
+                           for ch in range(1,5)]
+                for i, stream in wheel(ids,offsets=offsets).items():
+                    session.data[i].extend(stream)
+                    session.info[i] = {"mac":str(i)}
+                self.assertEqual(api(action="stop")["fitted"],24)
+                name = api(action="save")["saved"]
+                self.assertEqual(api("/api/bmi-windows")["directions"][name],"from_supply")
+                for i in ids:
+                    boards[str(i)] = dict(registered=True,id=i,fw="bmi-air3",ip=str(i),last=bc.time.time())
+                api(action="apply",profile=name,direction="to_supply",status=400)
+                self.assertFalse(sent)
+                reply = api(action="apply",profile=name,direction="from_supply",turns=1)
+                self.assertEqual(reply["maps"]["25"],"4321")
+                self.assertEqual([ip for line,ip in sent],list(map(str,ids)))
+                self.assertTrue(all(len(line)<1280 for line,ip in sent))
+                for i in ids:
+                    boards[str(i)]["fw"]="bmi-win2"
+                sent.clear()
+                api(action="apply",profile=name,direction="from_supply")
+                self.assertEqual([len(line.split()) for line,ip in sent],[48]*6)
+                api(action="disarm",profile=name,direction="to_supply")
+                self.assertEqual([line for line,ip in sent[6:]],[f"BW1 {i} 0" for i in ids])
+            finally:
+                server.shutdown()
+                worker.join()
+
+
+if __name__=="__main__":
+    unittest.main()

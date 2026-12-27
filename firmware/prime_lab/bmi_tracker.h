@@ -4,7 +4,12 @@
 namespace bw {
 constexpr float tau=6.28318530718f;
 struct Sensor {float bias[3],inward[3],axis[3],radius,deg;};
-struct Profile {unsigned revision;Sensor s[4];};
+// s[] is in passage order. hw[] selects the hardware channel A68,B68,A69,B69.
+struct Profile {
+  unsigned revision;
+  Sensor s[4];
+  uint8_t hw[4]={0,1,2,3};
+};
 struct Plan {uint32_t entry[4],width,period;float spread;};
 struct Point {uint32_t t;float r,h;};
 inline float dot(const float* a,const float* b){

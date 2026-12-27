@@ -3892,7 +3892,8 @@ class Handler(BaseHTTPRequestHandler):
         if not os.path.isfile(path):
             self.send_error(404)
             return
-        body = open(path, "rb").read()
+        with open(path, "rb") as file:
+            body = file.read()
         self.send_response(200)
         self.send_header("Content-Type", ctype)
         if ctype.startswith(("text/html", "text/javascript", "text/css")):
@@ -3986,6 +3987,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(bmi_cal.windows(DATA, boards))
         if u.path == "/api/bmi-cal":
             snapshot = bmi_cal.session.snapshot(fit=q.get("fit") == "1")
+            snapshot["wheel1"] = {key:bmi_cal.wheel_layout(key) for key in bmi_cal.DIRECTIONS}
+            snapshot["channels"] = bmi_cal.CHANNELS
             with lock:
                 snapshot["clock"] = bmi_clock.status(agents, control)
                 snapshot["temperatures"] = bmi_clock.temperatures(agents)
@@ -4129,10 +4132,11 @@ class Handler(BaseHTTPRequestHandler):
                         boards = {k: dict(v) for k, v in agents.items()}
                     return self.send_json(bmi_cal.dispatch(DATA, body.get("profile"), boards,
                                                           send_line, stop=action == "disarm",
-                                                          turns=body.get("turns", 240)))
+                                                          turns=body.get("turns", 240),
+                                                          direction=body.get("direction", "manual")))
                 session = bmi_cal.session
                 if action == "start":
-                    session.start(body.get("agents"))
+                    session.start(body.get("agents"), body.get("direction", "manual"))
                 elif action == "stop":
                     return self.send_json(session.snapshot(fit=True, stop=True))
                 elif action == "save":

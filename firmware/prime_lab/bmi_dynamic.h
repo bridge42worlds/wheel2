@@ -8,6 +8,7 @@ static void capture(unsigned n){buffers->tx.push(n);}
 #endif
 struct Status {
   unsigned rev,armed,good,miss,unstable,period,width,spread,counts[4],ok[4],fault,raw,absHits;
+  unsigned mapCode;
 };
 static Status published;
 #ifdef BMI_RADIO
@@ -25,15 +26,33 @@ static Diagnostics metrics;
 static EdgeStats edgeStats;
 #endif
 static bw::Track tracking;
+static bool parseMap(const char* digits,bw::Profile& p){
+  unsigned used=0;
+  for(unsigned i=0;i<4;i++){
+    if(digits[i]<'1'||digits[i]>'4')return false;
+    unsigned hw=digits[i]-'1';
+    if((used&(1u<<hw)) || (i && (p.hw[i-1]&1)==(hw&1)))return false;
+    used|=1u<<hw;
+    p.hw[i]=hw;
+  }
+  return true;
+}
 static bool receive(const char* line,unsigned me){
 #ifdef BMI_SIM
   unsigned deviceId,rev,idx,ms,cycles,schedule; char extra;
-  if(sscanf(line,"BWS1 %u %u %u %u %u %u %c",&deviceId,&rev,&idx,&ms,&cycles,&schedule,&extra)==6){
+  char digits[5]={};
+  bool routed=!strncmp(line,"BWS2 ",5);
+  if(routed || !strncmp(line,"BWS1 ",5)){
+    bw::Profile sim{};
+    if(routed){
+      if(sscanf(line,"BWS2 %u %u %u %u %u %u %4s %c",&deviceId,&rev,&idx,&ms,&cycles,&schedule,digits,&extra)!=7
+          || !parseMap(digits,sim))return true;
+    }else if(sscanf(line,"BWS1 %u %u %u %u %u %u %c",&deviceId,&rev,&idx,&ms,&cycles,&schedule,&extra)!=6)return true;
     if(deviceId!=me||schedule>31||!rev||idx>=6||ms<6500||ms>20000||!cycles||cycles>=turns)return true;
     uint32_t epoch=micros()+1000u*ms;
     portENTER_CRITICAL(&bwLock);
     if(requested.revision!=rev){
-      requested.revision=rev;requestedSlot=idx;simEpoch=epoch;requestedLimit=cycles+1;simSchedule=schedule;
+      sim.revision=rev;requested=sim;requestedSlot=idx;simEpoch=epoch;requestedLimit=cycles+1;simSchedule=schedule;
     }
     portEXIT_CRITICAL(&bwLock);
     return true;
@@ -41,7 +60,8 @@ static bool receive(const char* line,unsigned me){
   if(strncmp(line,"BW1 ",4)||atoi(line+4)!=int(me))return false;
   if(strcmp(strchr(line+4,' ')?strchr(line+4,' '):""," 0"))return true;
 #endif
-  if(strncmp(line,"BW1 ",4))return false;
+  const bool mapped=!strncmp(line,"BW2 ",4);
+  if(!mapped && strncmp(line,"BW1 ",4))return false;
   char* end=nullptr;
   unsigned device=strtoul(line+4,&end,10);
   if(device!=me)return true;
@@ -49,6 +69,12 @@ static bool receive(const char* line,unsigned me){
   bw::Profile p{};
   p.revision=strtoul(cur,&end,10);
   if(end==cur)return true;
+  if(mapped){
+    if(!p.revision || *end!=' ')return true;
+    if(!parseMap(end+1,p))return true;
+    end+=5;
+    if(*end!=' ')return true;
+  }
   if(p.revision){
     for(auto& s:p.s){
       for(float* block:{s.bias,s.inward,s.axis,&s.radius,&s.deg}){
@@ -85,7 +111,7 @@ static bool sample(const bw::Profile& p){
   int16_t xyz[4][3];uint32_t t[4];
   for(unsigned i=0;i<4;i++){
     uint8_t b[6];uint32_t start=micros();
-    if(!read(i,0x12,b,6))return false;
+    if(!read(p.hw[i],0x12,b,6))return false;
     unsigned dt=micros()-start;
     if(dt>1800)return false;
     t[i]=start+dt/2;
@@ -96,19 +122,20 @@ static bool sample(const bw::Profile& p){
 #ifdef BMI_RADIO
 static unsigned computeUs;
 #endif
-static bool acquire(const bw::Plan& plan,Page& p){
+static bool acquire(const bw::Plan& plan,Page& p,const bw::Profile& profile){
+  const auto& hw=profile.hw;
   __atomic_store_n(&quietUntil18,plan.entry[3]+plan.width+16000,__ATOMIC_RELEASE);
-  openGate(0,plan.entry[0]);
+  openGate(hw[0],plan.entry[0]);
   for(unsigned i=0;i<4;i++){
-    if(i<3)openGate(i+1,plan.entry[i+1]);
-    closeGate(i,plan.entry[i],p.sensor[i],plan.width);
+    if(i<3)openGate(hw[i+1],plan.entry[i+1]);
+    closeGate(hw[i],plan.entry[i],p.sensor[hw[i]],plan.width);
   }
 #ifdef BMI_RADIO
   uint32_t started=micros();
 #endif
   bool all=true;
   for(unsigned i=0;i<4;i++){
-    if(gate[i].valid)analyze(i,p.sensor[i]);
+    if(gate[hw[i]].valid)analyze(hw[i],p.sensor[hw[i]]);
     else all=false;
   }
 #ifdef BMI_RADIO
@@ -163,6 +190,7 @@ static void run(void*){
       if(!p.revision){
         for(unsigned i=0;i<4;i++)set(i,0x47,0);
       }else{
+        for(auto ch:p.hw)st.mapCode=10*st.mapCode+ch+1;
         st.fault=configure(2); // range index 2 = +/-8 g
 #ifdef BMI_RADIO
         if(!mailbox)st.fault|=16;
@@ -204,7 +232,7 @@ static void run(void*){
         last=plan.entry[0];seen=true;
 #ifdef BMI_RADIO
         batch.n=0;
-        bool full=acquire(plan,page);
+        bool full=acquire(plan,page,p);
         batch.rev=p.revision;batch.at=millis();batch.period=plan.period;
         batch.turn=st.armed+1;batch.slot=slot;
 #ifdef BMI_RADIO
@@ -221,7 +249,7 @@ static void run(void*){
         if(!full)batch.n=0;
         if(mailbox)xQueueOverwrite(mailbox,&batch);
 #else
-        acquire(plan,page);
+        acquire(plan,page,p);
 #endif
         st.armed++;st.good=page.complete;st.absHits=st.raw=0;
         for(unsigned i=0;i<4;i++){
@@ -253,6 +281,7 @@ static void tel(Out& o){
   portEXIT_CRITICAL(&bwLock);
   add(o,",\"s\":[],\"bw\":{\"rev\":%u,\"armed\":%u,\"good\":%u,\"miss\":%u,\"unstable\":%u,\"period\":%u,\"width\":%u,\"spread_mdeg\":%u,\"fault\":%u,\"raw\":%u,\"abs\":%u",
     r.rev,r.armed,r.good,r.miss,r.unstable,r.period,r.width,r.spread,r.fault,r.raw,r.absHits);
+  add(o,",\"map\":%u",r.mapCode);
 #ifdef BMI_RADIO
   add(o,",\"air\":{\"rev\":%u,\"rounds\":%u,\"formed\":%u,\"sent\":%u,\"failed\":%u,\"late\":%u,\"peak_ms\":%u,\"errors\":%u,\"heard_all\":%u,\"total\":%u,\"hash\":%u}",m.rev,m.rounds,m.formed,m.sent,m.failed,m.late,m.peak,m.errors,m.confirmed,m.total,m.hash);
 #endif

@@ -66,12 +66,12 @@
 #ifdef BMI_WINDOWS
 #ifdef BMI_RADIO
 #ifdef BMI_SIM
-#define FW_VERSION "bmi-sim10"
+#define FW_VERSION "bmi-sim11"
 #else
-#define FW_VERSION "bmi-air2"
+#define FW_VERSION "bmi-air3"
 #endif
 #else
-#define FW_VERSION "bmi-win1"
+#define FW_VERSION "bmi-win2"
 #endif
 #elif defined(BMI25_FOUR)
 #define FW_VERSION "bmi25-four1"

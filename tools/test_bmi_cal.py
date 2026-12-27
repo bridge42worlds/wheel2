@@ -7,7 +7,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]/"server"))
 import bmi_cal as bc
 
 
-def wheel(ids, sync=True, speeds=(36,36,60,60,60), shift=0, offsets=None):
+def wheel(ids, sync=True, speeds=(36,36,60,60,60), shift=0, offsets=None, reverse=False):
     data = {}
     for j, agent in enumerate(ids):
         stream = []
@@ -23,8 +23,9 @@ def wheel(ids, sync=True, speeds=(36,36,60,60,60), shift=0, offsets=None):
                     a = us*1e-6*w-math.radians(angle)
                     # Arbitrary mounting angle and a small scale error.
                     x = .163*w*w/9.80665-math.cos(a)
-                    y = math.sin(a)
-                    c,s = math.cos(pos),math.sin(pos)
+                    y = (-1 if reverse else 1)*math.sin(a)
+                    mount = (5-j)*4+i if reverse else pos
+                    c,s = math.cos(mount),math.sin(mount)
                     xyz = [(x*c-y*s)*1.01+.03, x*s+y*c-.04, .05]
                     pts.append(((slot+1)*6000000+us-offset, *[round(t*4096) for t in xyz]))
                 stream.append((pts, 45 if sync else 0, offset))

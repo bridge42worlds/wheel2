@@ -1,4 +1,4 @@
-"""Start one hour of slow ID-only Morse, or stop it. First wheel, bmi-sim10."""
+"""Start one hour of slow ID-only Morse, or stop it. First wheel, bmi-sim10/11."""
 import argparse
 import csv
 import json
@@ -15,7 +15,7 @@ def mark(ids,enable):
     for i in ids:
         a=agents.get(i,{})
         if not (a.get('registered') and a['mac']==registry[i] and a['status']=='online'
-                and a['age']<3 and a['fw']=='bmi-sim10' and not a['ota'][1]
+                and a['age']<3 and a['fw'] in ('bmi-sim10','bmi-sim11') and not a['ota'][1]
                 and (not enable or not a['values']['run'])):
             raise RuntimeError(f'Check agent {i}')
     with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as sock:

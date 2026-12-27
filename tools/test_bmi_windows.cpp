@@ -32,7 +32,7 @@ static std::mt19937 rng(942);
 static std::normal_distribution<double> noise(0,.004);
 static unsigned cell;
 static double rpm,offsets[24],omega;
-static bool drift;
+static bool drift,reverseMotion;
 static double physical(double us){
   return drift ? us/(1+(int(cell)-2)*19e-6)+cell*3700.0 : us;
 }
@@ -40,7 +40,9 @@ static void renderXYZ(bool second,unsigned addr,double time,uint8_t* b){
   unsigned i=cell*4+2*addr+second;
   double a=time*1.e-6*omega-offsets[i]*3.141592653589793/180;
   double x=.163*omega*omega/9.80665-cos(a),y=sin(a);
-  double c=cos(i),s=sin(i);
+  unsigned mount=reverseMotion?(5-cell)*4+2*addr+second:i;
+  if(reverseMotion)y=-y;
+  double c=cos(mount),s=sin(mount);
   double xyz[]={(x*c-y*s)*1.01+.03,x*s+y*c-.04,.05};
   for(int j=0;j<3;j++){
     int16_t q=lround(4096*(xyz[j]+noise(rng)));
@@ -65,7 +67,7 @@ static void xQueueOverwrite(int,wheel::Batch* b){
   // Check the exact order and multiplicity against the selected bytes.
   unsigned n=0;
   PrimeStats stats;
-  for(unsigned i=0;i<4;i++){
+  for(unsigned i:bmi25::requested.hw){
     auto& g=bmi25::gate[i];
     for(unsigned k=g.prefix;k<g.end;k+=2){
       int16_t word;memcpy(&word,bmi25::bytes[i]+k,2);
@@ -137,6 +139,7 @@ static void checkLock(const bw::Profile& p){
 }
 int main(int argc,char**){
   drift=argc>1;
+  reverseMotion=argc>2;
   for(double& a:offsets)assert(scanf("%lf",&a)==1);
   assert(scanf("%lf\n",&rpm)==1);
   omega=rpm*3.141592653589793/30;
@@ -146,7 +149,26 @@ int main(int argc,char**){
     line[strcspn(line,"\r\n")]=0;
     using namespace bmi25;
     now=0;emitted=0;requested={};published={};
-    assert(receive(line,cell+11)&&requested.revision);
+    unsigned me;
+#ifdef BMI_SIM
+    unsigned code;
+    assert(sscanf(line,"BWS2 %u %*u %*u %*u %*u %*u %u",&me,&code)==2);
+    assert(receive(line,me)&&requested.revision==42);
+    char bad[90];
+    snprintf(bad,sizeof(bad),"BWS2 %u 43 0 8000 240 30 1122",me);
+    assert(receive(bad,me)&&requested.revision==42);
+#else
+    assert(sscanf(line,"BW%*u %u",&me)==1);
+    assert(receive(line,me)&&requested.revision==42);
+    if(!strncmp(line,"BW2 ",4)){
+      for(const char* bad:{"1111","1324","1235","421","43211"}){
+        char broken[1024];
+        const char* values=strstr(line," 42 ")+8;
+        snprintf(broken,sizeof(broken),"BW2 %u 43 %s%s",me,bad,values);
+        assert(receive(broken,me)&&requested.revision==42);
+      }
+    }
+#endif
 #ifdef BMI_AIR_REPLAY
     assert(requestedLimit==241 && requestedSlot==cell);
     static RadioBuffers storage;
@@ -155,15 +177,26 @@ int main(int argc,char**){
     buffers=&storage;
     mailbox=1;
 #endif
+#ifndef BMI_SIM
     checkLock(requested);
-    assert(receive("BW1 11 12 nan",cell+11)&&requested.revision==42);
+#endif
+    char invalid[64];
+    snprintf(invalid,sizeof(invalid),"BW1 %u 12 nan",me);
+    assert(receive(invalid,me)&&requested.revision==42);
     try {run(nullptr);} catch(Finished&){}
     fprintf(stderr,"%u %u %u %u %u %u\n",cell,published.armed,published.good,published.miss,published.unstable,published.fault);
 #ifdef BMI_AIR_REPLAY
     assert(published.armed==241 && published.good==241 && !published.miss);
+#ifndef BMI_SIM
+    unsigned code=!strncmp(line,"BW2 ",4)?unsigned(atoi(strstr(line," 42 ")+4)):1234u;
+#endif
+    assert(published.mapCode==code);
     assert(!metrics.io && !metrics.off && !metrics.late && !metrics.full);
     Out out;tel(out);
-    assert(strstr(out.buf,"\"target\":241") && strstr(out.buf,"\"capture\":"));
+    assert(strstr(out.buf,"\"target\":241") && strstr(out.buf,"\"map\":"));
+#ifndef BMI_SIM
+    assert(strstr(out.buf,"\"capture\":"));
+#endif
 #else
     assert(published.armed==turns&&published.good==turns&&!published.miss);
 #endif
