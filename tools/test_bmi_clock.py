@@ -16,6 +16,59 @@ class TestClock(unittest.TestCase):
                 fw='mpu24-net19' if i==24 else 'bmi-cal1',ip='local',p3={'done':2})
     def begin(self):
         return clock.start(self.boards,self.ctrl,[22,23,25],30,False)
+
+    def test_clock_bridge(self):
+        sent=[]
+        self.addCleanup(clock.stop)
+        def send(line,ip):
+            sent.append((line,ip))
+        self.boards.pop("24")
+        mot = dict(ok=1,a=[0,0,0],b=[0,0,0])
+        mt = dict(role=3,rcap=1,bwr=0,bclk=[0,0,0],mot=mot)
+        self.boards["10"]=dict(id=10,fw="bmi-bridge3",registered=True,ip="local",
+                               last=time.time(),mtel=mt)
+        ids=[22,23,25]
+        for failure in ("running","missing"):
+            mot["a"]=[1,1,2] if failure=="running" else [0,0,0]
+            mt["rcap"]=int(failure!="missing")
+            with self.assertRaises(ValueError):
+                clock.start(self.boards,self.ctrl,ids,30,False,10,send)
+        self.assertEqual(sent,[])
+        mt["rcap"]=1
+        result=clock.start(self.boards,self.ctrl,ids,30,False,10,send)
+        self.assertEqual(result["leader"],10)
+        self.assertEqual(set(clock.active),set(map(str,ids)))
+        self.assertFalse(any(cfg["vm"] for _,cfg,_ in clock.active.values()))
+        vid=clock.group_id(ids)
+        self.assertEqual(sent,[(f"BCLOCK {vid} 3 30","local")])
+        self.assertFalse(clock.status(self.boards,self.ctrl)[0]["live"])
+        mt["bclk"]=[vid,12,0]
+        self.assertTrue(clock.status(self.boards,self.ctrl)[0]["live"])
+        clock.stop()
+        self.assertEqual(sent[-1],("BCLOCK stop","local"))
+        self.assertNotIn("10",self.ctrl["desired"])
+        self.assertFalse(clock.active)
+
+    def test_clock_fixed_motor(self):
+        self.addCleanup(clock.stop)
+        self.boards.pop("24")
+        sent=[]
+        mt=dict(role=3,cid=4,run=0,rcap=1,bwr=0,mot=dict(ok=1,a=[0,0,0],b=[0,0,0]))
+        self.boards["10"]=dict(id=10,fw="bmi-bridge2",registered=True,ip="local",
+                               last=time.time(),mtel=mt)
+        old=dict(cid=4,role=3,run=0)
+        self.ctrl["desired"]["10"]=old.copy()
+        ids=[22,23,25]
+        clock.start(self.boards,self.ctrl,ids,30,False,10,lambda *args:sent.append(args))
+        cfg=clock.selected("10",old)
+        self.assertEqual((cfg["role"],cfg["run"],cfg["p3"],cfg["vm"],cfg["vl"]),(3,1,0,1,2))
+        self.assertEqual(cfg["grp"],ids)
+        mt.update(cid=cfg["cid"],run=1)
+        self.assertTrue(next(r["live"] for r in clock.status(self.boards,self.ctrl) if r["leader"]))
+        clock.stop()
+        self.assertEqual(clock.selected("10",old),old)
+        self.assertEqual(self.ctrl["desired"]["10"],old)
+        self.assertEqual(sent,[])
     def test_timeout(self):
         self.begin()
         with self.assertRaises(ValueError): self.begin()

@@ -19,7 +19,7 @@
 #include "esp_timer.h"
 #include "esp_random.h"
 #include "psram.h"
-#if defined(MPU_BOOT_TEST) || defined(BMI25_TEST)
+#if defined(MPU_BOOT_TEST) || defined(BMI25_TEST) || defined(BMI_CAL_AIR)
 #include "primes.h"
 #endif
 #ifdef BMI_DUAL
@@ -673,7 +673,13 @@ void clockTemperature(float temp,uint32_t at){bmi25::clockTemperature(temp,at);}
 #endif
 #endif
 #ifdef BMI_CAL
+#ifdef BMI_CAL_AIR
+#include "bmi_cal_air.h"
+#endif
 #include "bmi_cal.h"
+#ifdef BMI_CAL_FAST
+bool normPage(Out& o,unsigned page){return bcal::normPage(o,page);}
+#endif
 #endif
 void begin(bool bus1_taken) {
 #ifdef BMI160_PROBE

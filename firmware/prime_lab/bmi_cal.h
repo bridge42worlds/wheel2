@@ -10,6 +10,53 @@ static int16_t tempRaw[4]={-32768,-32768,-32768,-32768};
 static unsigned tempErrors=0;
 static unsigned head, count, present, errors;
 static portMUX_TYPE mux=portMUX_INITIALIZER_UNLOCKED;
+#ifdef BMI_CAL_FAST
+// One overlapping snapshot per second. Send five MTU-sized pages; retain the
+// usual 16 Hz XYZ stream independently for phase, speed and motor supervision.
+struct NormFrame { int64_t start; uint16_t delta[4], magnitude[4]; };
+static NormFrame normRing[160], normCopy[160];
+static unsigned normHead, normCount, copied;
+static unsigned slowReads, failedReads;
+static NormFrame norms(const Frame (&frame)[4]){
+  NormFrame row{};
+  row.start=frame[0].us;
+  for(unsigned i=0;i<4;i++){
+    auto b=frame[i].xyz;
+    float sum=0;
+    for(unsigned j=0;j<6;j+=2){
+      float axis=int16_t(uint16_t(b[j])|(uint16_t(b[j+1])<<8));
+      sum+=axis*axis;
+    }
+    row.magnitude[i]=uint16_t(sqrtf(sum)+0.5f);
+    row.delta[i]=uint16_t(frame[i].us-row.start);
+  }
+  return row;
+}
+static bool normPage(Out& o,unsigned page){
+  if(page==0){
+    portENTER_CRITICAL(&mux);
+    copied=normCount;
+    for(unsigned j=0;j<copied;j++)normCopy[j]=normRing[(normHead+160-copied+j)%160];
+    portEXIT_CRITICAL(&mux);
+  }
+  unsigned first=32*page;
+  if(first>=copied)return false;
+  int64_t base=normCopy[first].start;
+  add(o,",\"base\":%lld,\"norm\":\"",(long long)base);
+  static const char hex[]="0123456789abcdef";
+  for(unsigned j=first;j<copied && j<first+32;j++){
+    const auto& row=normCopy[j];
+    for(unsigned i=0;i<4;i++){
+      int64_t dt=(row.start+row.delta[i]-base+4)/8;
+      if(dt<0 || dt>65535 || o.n+8>=int(sizeof o.b))return false;
+      uint32_t v=uint32_t(dt)<<16 | row.magnitude[i];
+      for(int shift=28;shift>=0;shift-=4)o.b[o.n++]=hex[(v>>shift)&15];
+    }
+  }
+  add(o,"\"");
+  return !o.over;
+}
+#endif
 static TwoWire& bus(unsigned i){return i&1?Wire1:Wire;}
 static uint8_t addr(unsigned i){return 0x68+i/2;}
 static bool read(unsigned i,uint8_t reg,uint8_t* b,size_t n){
@@ -76,7 +123,13 @@ static int configure(unsigned i){
   if(id!=0xd1)return 2;
   if(!set(i,0x7e,0x11))return 3;
   if(!set(i,0x47,0))return 4;
+#ifdef BMI_CAL_AIR
+  if(!set(i,0x41,3))return 5;
+  uint8_t range;
+  if(!read(i,0x41,&range,1) || (range&15)!=3)return 5;
+#else
   if(!set(i,0x41,8))return 5;
+#endif
   if(!set(i,0x40,0x2c))return 6;
   if(!read(i,2,st,2))return 7;
   if(st[0])return 8;
@@ -128,6 +181,12 @@ static void run(void*){
     portEXIT_CRITICAL(&mux);
     if(mask!=15){delay(1000);continue;}
     int64_t due=esp_timer_get_time();
+#ifdef BMI_CAL_FAST
+    unsigned sub=0;
+    portENTER_CRITICAL(&mux);
+    normHead=normCount=0;
+    portEXIT_CRITICAL(&mux);
+#endif
 #ifndef MPU_DUAL
     int64_t nextTemp=due;
 #endif
@@ -141,15 +200,42 @@ static void run(void*){
         bool ok=read(i,0x12,f[i].xyz,6);
 #endif
         int64_t end=esp_timer_get_time();
+#ifdef BMI_CAL_FAST
+        // Preemption can stretch the wall-clock interval around a successful
+        // transaction. Reacquire XYZ and timestamp only that fresh transfer.
+        // An actual failed transaction still invalidates the acquisition.
+        if(ok && end-t>1500){
+          ++slowReads;
+          t=esp_timer_get_time();
+          ok=read(i,0x12,f[i].xyz,6);
+          end=esp_timer_get_time();
+        }
+        if(!ok)++failedReads;
+#endif
         f[i].us=(t+end)/2;
         if(!ok||end-t>1500){mask&=~(1u<<i);err++;}
       }
+#ifdef BMI_CAL_FAST
+      NormFrame row=norms(f);
+#ifdef BMI_CAL_AIR
+      bmi25::measure(f,mask);
+#endif
+#endif
       portENTER_CRITICAL(&mux);
       errors=err;present=mask;
       if(mask==15){
+#ifdef BMI_CAL_FAST
+        normRing[normHead]=row;
+        normHead=(normHead+1)%160;
+        if(normCount<160)normCount++;
+        if(sub==0){
+#endif
         memcpy(ring[head],f,sizeof f);
         head=(head+1)%N;
         if(count<N)count++;
+#ifdef BMI_CAL_FAST
+        }
+#endif
       }else count=0;
       portEXIT_CRITICAL(&mux);
 #ifndef MPU_DUAL
@@ -172,7 +258,12 @@ static void run(void*){
         nextTemp=now+2000000;
       }
 #endif
+#ifdef BMI_CAL_FAST
+      due+=7812+(sub&1);
+      sub=(sub+1)%8;
+#else
       due+=62500;
+#endif
       int64_t wait=due-esp_timer_get_time();
       if(wait<0)due=esp_timer_get_time();
       delay(wait>1000?wait/1000:1);
@@ -180,6 +271,9 @@ static void run(void*){
   }
 }
 static void begin(){
+#ifdef BMI_CAL_AIR
+  bmi25::initThresholdRadio();
+#endif
   Wire.begin(SDA1_PIN,SCL1_PIN,400000);
   Wire1.begin(SDA2_PIN,SCL2_PIN,400000);
   Wire.setTimeOut(20);Wire1.setTimeOut(20);
@@ -212,6 +306,14 @@ static void tel(Out& o){
   add(o,",\"s\":[],\"bc\":[%u,%u,%lld,%u,%lld,\"",m,e,(long long)base,group,(long long)offset);
   static const char hex[]="0123456789abcdef";
   for(unsigned k=0;k<n;k++)for(auto& f:copy[k]){
+#ifdef BMI_CAL_AIR
+    // Only the legacy 16 Hz feedback copy uses 4096/g. Never rescale capture.
+    for(unsigned j=0;j<6;j+=2){
+      int x=int16_t(f.xyz[j]|uint16_t(f.xyz[j+1])<<8);
+      uint16_t v=uint16_t((x+(x>=0?2:-2))/4);
+      f.xyz[j]=v; f.xyz[j+1]=v>>8;
+    }
+#endif
     int64_t dt=(f.us-base+16)/32;
     if(dt<0||dt>65535||o.n+20>=int(sizeof o.b)){o.over=true;return;}
     for(unsigned j=0;j<8;j++){
@@ -225,6 +327,9 @@ static void tel(Out& o){
     else add(o,"%s%d",i?",":"",int(tr[i]));
   }
   add(o,"],\"bte\":%u",te);
+#ifdef BMI_CAL_FAST
+  add(o,",\"bqr\":[%u,%u]",slowReads,failedReads);
+#endif
   if(m!=15){
     add(o,",\"buscheck\":[%d,%d",diagNow.line[0],diagNow.line[1]);
     for(int i=0;i<4;i++)

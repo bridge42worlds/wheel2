@@ -16,6 +16,10 @@
 <div class="actions">
 <button id="diagram"><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="8"/><circle cx="10" cy="10" r="4"/><path d="M10 2v4m8 4h-4m-4 8v-4m-8-4h4"/></svg>Схема</button>
 <button id="manual"><svg viewBox="0 0 20 20"><path d="M2 5h5m4 0h7M2 15h9m4 0h3"/><circle cx="9" cy="5" r="2"/><circle cx="13" cy="15" r="2"/></svg>Вручную</button>
+<label>Длительность, с <input id="experimentSeconds" type="number" min="15" max="300" step="1" value="60" style="width:5em"></label>
+<label>В эфир <select id="experimentSource"><option value="direct">Только прямые</option><option value="mixed">Прямые и соседи ±1</option></select></label>
+<button class="primary" id="experimentStart">Запустить эксперимент</button>
+<span id="experimentStatus" role="status"></span>
 <button id="series" class="primary"><svg viewBox="0 0 20 20"><path d="M5 3l11 7-11 7z"/></svg>Серия</button>
 </div></div>
 <div id="notice" role="alert" hidden></div><div id="warning" role="status" hidden></div>

@@ -735,9 +735,9 @@ def site_pages(lang, static=False):
     # Extra pages linked directly from the guides and home pages, outside the global menu.
     reports = [("bmi_windows", "BMI160", "", ""), ("mpu24_results", "Стенд №24", "", "")] if lang == "ru" else []
     reports.append(("principles", page_title("principles", lang), "", ""))
-    bench = ("clock-2026-12-25", "stand-2026-12-25")
+    bench = ("clock-2026-12-25", "stand-2026-12-25", "rim-start-2026-12-27")
     if lang == "ru":
-        reports.extend((n,n,"","") for n in ("phase3-rig",*bench,"BMI160-25-four","bmi-bench-2026-12-26",
+        reports.extend((n,n,"","") for n in ("phase3-rig","threshold-2026-12-27","bmi-capture",*bench,"BMI160-25-four","bmi-bench-2026-12-26",
                                             "audit-2026-12-27","drive_2026-12-19"))
         for source, name in BENCH_REPORTS.items():
             with open(os.path.join(DOCS,source),encoding="utf-8") as f:

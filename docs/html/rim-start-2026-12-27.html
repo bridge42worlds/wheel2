@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Первое колесо · 27 декабря 2026 · Колесо-2</title>
+<style>
+:root { --bg:#f6f5f2; --card:#ffffff; --ink:#1d2228; --mut:#6b7380; --line:#ddd9d0; --soft:#efece6; --on:#0072B2;
+        --warn:#E69F00; --ok:#009E73; --code:#f1eee8; --sb:#D55E00; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --bg:#15181c; --card:#1e2228; --ink:#e8eaed; --mut:#9aa1ab; --line:#353b44; --soft:#262b33;
+          --on:#56B4E9; --code:#262b33; --sb:#ff8a4c; color-scheme:dark; }
+}
+:root[data-theme="dark"] { --bg:#15181c; --card:#1e2228; --ink:#e8eaed; --mut:#9aa1ab; --line:#353b44; --soft:#262b33;
+          --on:#56B4E9; --code:#262b33; --sb:#ff8a4c; color-scheme:dark; }
+* { box-sizing:border-box; }
+body { margin:0; font:15px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--ink); }
+a { color:var(--on); }
+header { padding:10px 18px; display:flex; gap:16px; align-items:baseline; flex-wrap:wrap; border-bottom:1px solid var(--line);
+         background:var(--card); position:sticky; top:env(safe-area-inset-top, 0px); z-index:2; }
+header .brand { font-weight:700; font-size:16px; text-decoration:none; color:var(--ink); }
+header nav { display:flex; gap:14px; flex-wrap:wrap; font-size:13px; }
+.layout { display:grid; grid-template-columns:250px minmax(0, 1fr); gap:24px; max-width:1240px; margin:0 auto; padding:18px; }
+aside { position:sticky; top:62px; align-self:start; max-height:calc(100vh - 80px); overflow:auto; font-size:13px; }
+aside h4 { margin:0 0 6px; font-size:12px; text-transform:uppercase; letter-spacing:.04em; color:var(--mut); }
+aside ul { list-style:none; margin:0 0 16px; padding:0; }
+aside li { margin:2px 0; }
+aside a { text-decoration:none; display:block; padding:3px 8px; border-radius:6px; }
+aside a.cur { background:var(--soft); color:var(--ink); font-weight:650; }
+aside .toc a { padding:2px 8px; color:var(--mut); }
+aside .toc .l3 a { padding-left:20px; }
+main.doc { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:22px 30px 30px; min-width:0; }
+main.doc h1 { font-size:26px; line-height:1.25; margin:0 0 14px; }
+main.doc h2 { font-size:20px; margin:30px 0 10px; padding-top:10px; border-top:1px solid var(--soft); }
+main.doc h3 { font-size:16.5px; margin:22px 0 8px; }
+main.doc h4 { font-size:15px; margin:18px 0 6px; }
+main.doc h2 a.anc, main.doc h3 a.anc { opacity:0; margin-left:6px; text-decoration:none; color:var(--mut); }
+main.doc h2:hover a.anc, main.doc h3:hover a.anc { opacity:1; }
+code { font:13px/1.4 ui-monospace, Consolas, monospace; background:var(--code); padding:1px 5px; border-radius:4px; }
+pre { background:var(--code); padding:12px 14px; border-radius:8px; overflow:auto; }
+pre code { padding:0; background:none; font-size:12.5px; }
+.tw { overflow-x:auto; margin:10px 0 14px; }
+table { border-collapse:collapse; font-size:13.5px; min-width:60%; }
+th, td { border:1px solid var(--line); padding:5px 9px; vertical-align:top; text-align:left; }
+th { background:var(--soft); font-weight:650; }
+td.r, th.r { text-align:right; } td.c, th.c { text-align:center; }
+hr { border:0; border-top:1px solid var(--line); margin:24px 0; }
+figure { margin:16px 0 22px; }
+figure img { display:block; max-width:100%; height:auto; background:#fff; border:1px solid var(--line); border-radius:8px; }
+figcaption { color:var(--mut); font-size:13px; margin-top:6px; }
+.flowbox { margin:12px 0 18px; }
+.flowbox iframe { width:100%; height:min(82vh, 860px); border:1px solid var(--line); border-radius:8px; background:var(--bg); display:block; }
+.flowbox .small { font-size:13px; color:var(--mut); margin-top:4px; }
+li { margin:3px 0; }
+.live { display:inline-flex; gap:6px; align-items:center; padding:6px 12px; border:1px solid var(--on); border-radius:8px;
+        text-decoration:none; font-size:14px; margin:0 0 12px; }
+.preamble { display:flex; flex-direction:column; gap:4px; margin:14px 0 18px; padding:12px 16px; border:1px solid var(--line);
+             border-left:4px solid var(--on); border-radius:8px; background:var(--soft); color:var(--ink); text-decoration:none; }
+.preamble b { color:var(--on); }
+.preamble q { font-style:italic; quotes:"«" "»"; }
+.preamble span { font-size:13px; color:var(--mut); }
+.cards { display:grid; grid-template-columns:repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap:12px; margin:14px 0; }
+.card { border:1px solid var(--line); border-radius:10px; padding:12px 14px; background:var(--card); }
+.card h3 { margin:0 0 6px; font-size:16px; }
+.card p { margin:0; color:var(--mut); font-size:13.5px; }
+.mut { color:var(--mut); }
+footer { max-width:1240px; margin:0 auto; padding:0 18px 24px; font-size:12px; color:var(--mut); }
+svg text { font-family:system-ui, -apple-system, "Segoe UI", sans-serif; fill:var(--ink); }
+svg .m { fill:var(--mut); } svg .ta { fill:var(--on); } svg .sa { stroke:var(--on); } svg .tb { fill:var(--sb); } svg .sb { stroke:var(--sb); }
+@media (max-width:880px) {
+  .layout { grid-template-columns:1fr; padding:10px; gap:10px; }
+  aside { position:static; max-height:none; }
+  aside ul { display:flex; flex-wrap:wrap; gap:4px; margin-bottom:4px; }
+  aside a { border:1px solid var(--line); }
+  aside .toc, aside h4 + ul.toc, aside h4:nth-of-type(2) { display:none; }
+  main.doc { padding:16px; }
+}
+@media print { header, aside { display:none; } .layout { display:block; } main.doc { border:0; } }
+</style>
+</head>
+<body>
+<header>
+  <a class="brand" href="index.html">Колесо-2 · документация</a>
+  <nav><a href="/" target="plan">▦ Установка</a><a href="/flow" target="flow">↻ Как работает</a><a href="preamble.html">✦ Преамбула</a><a href="en/index.html" hreflang="en" title="English version"><b>EN</b></a></nav>
+</header>
+<div class="layout">
+  <aside>
+    <h4>Документы</h4>
+    <ul><li><a href="index.html">Обзор</a></li><li><a href="preamble.html">Преамбула</a></li><li><a href="handover.html">Памятка экспериментатору</a></li><li><a href="phase3_cycles.html">Сбор по оборотам</a></li><li><a href="phase3.html">Фаза 3</a></li><li><a href="safety.html">Безопасность</a></li><li><a href="pair.html">Пара колёс на старой установке</a></li><li><a href="p3cal.html">Калибровка датчиков окон</a></li><li><a href="how_it_works.html">Как всё работает</a></li><li><a href="modes.html">Режимы</a></li><li><a href="wiring.html">Схемы подключения</a></li><li><a href="coil_test.html">Катушка на выносливость</a></li><li><a href="check_2026-11-03.html">Первая полная проверка</a></li><li><a href="toroid_field.html">Поле тороида — расчёт</a></li><li><a href="spec.html">Спецификация и смета</a></li><li><a href="sensors.html">Датчики, телефон, моторы и катушки</a></li><li><a href="static_watch.html">Статика: эталон и слежение</a></li><li><a href="program.html">Эксперимент и программа</a></li><li><a href="group_protocol.html">Групповой режим</a></li><li><a href="scatter.html">Поглощение</a></li><li><a href="randomness.html">Откуда берётся случайность</a></li><li><a href="thermal.html">Температура агентов</a></li></ul>
+
+    <h4>На этой странице</h4><ul class="toc"><li class="l2"><a href="#наблюдения">Наблюдения</a></li><li class="l2"><a href="#как-читать-данные">Как читать данные</a></li><li class="l2"><a href="#синхронизация-и-границы-проверки">Синхронизация и границы проверки</a></li></ul>
+  </aside>
+  <main class="doc">
+
+<h1>Первое колесо · 27 декабря 2026</h1>
+<p>Первое колесо подключено к физическому выходу A агента №10. На ободе от ввода питания последовательно стоят №22, 25, 23, 26, 27, 28. Порядок каналов подтверждён при сборке и записан в <code>docs/marking-wheel1-20261226.json</code>. Прошивка обода <code>bmi-cal2</code> передаёт три оси ускорения, без гироскопа.</p>
+<h2 id="наблюдения">Наблюдения<a class="anc" href="#наблюдения">#</a></h2>
+<div class="tw"><table><thead><tr><th>Запись</th><th class="r">Длительность команды</th><th>Результат</th></tr></thead><tbody>
+<tr><td>Первый пуск</td><td class="r">10,18 с</td><td>По первому датчику 10,48 об/мин</td></tr>
+<tr><td>Длинный пуск</td><td class="r">59,96 с</td><td>Все 24 датчика показали 10 полных оборотов. Медиана за отдельный оборот от 10,45 до 10,83 об/мин</td></tr>
+<tr><td>Следующая ступень</td><td class="r">16,05 с</td><td>По первому датчику 13,06 об/мин</td></tr>
+<tr><td>Первая проба с контролем расхождения</td><td class="r">1,24 с</td><td>Остановка по расхождению. Пиковый разброс последних пакетов до остановки 6,49 об/мин</td></tr>
+</tbody></table></div>
+<p>Предварительный радиус до датчиков по оценке сборщика около 180 мм. По формуле ω²r = g получается 70,48 об/мин для идеального равномерного вращения в вертикальной плоскости. Это расчётная точка. Физический опыт на такой скорости не проводился. Общая настройка 450 мм относится к прежней геометрии, а значение 170 мм в реестре относится к агенту №6. Ни одно из них не подтверждает фактический радиус этих 24 датчиков.</p>
+<h2 id="как-читать-данные">Как читать данные<a class="anc" href="#как-читать-данные">#</a></h2>
+<p>В начале разгона последние пакеты разных плат могут описывать покой и движение одновременно. На записи 16,05 с разброс достигал 13,17 об/мин. При приблизительном совмещении по времени прихода и оценке по секундной хорде максимум составил 3,03 об/мин. Этот метод из <code>tools/replay_rim_spread.py</code> предназначен только для диагностики малых скоростей. Секундная хорда неоднозначна выше 30 об/мин. Задержка Wi-Fi тоже влияет на результат.</p>
+<p>Сервер сравнивает данные с общей меткой по одному интервалу времени ведущего. Для оценки скорости используются хорды за четверть секунды. При частичной синхронизации, утрате меток во время синхронного прогона или потере данных измерение нельзя считать достоверным. Для диагностики сохраняются разброс последних пакетов и разброс на общем интервале. Ожидание стабилизации ступени не приостанавливает проверки привода.</p>
+<p>Сервер отсчитывает 10 с с подтверждения неизменного ШИМ в установившемся состоянии контроллера. Затем ждёт три полных обновления всех плат без переходных выборок. В <code>/api/motors</code> доступны <code>rim_feedback</code>, <code>rim_stop</code> и <code>rim_steps</code>. Измеритель ступеней только записывает среднее, минимум и максимум. Сам он не повышает ШИМ.</p>
+<h2 id="синхронизация-и-границы-проверки">Синхронизация и границы проверки<a class="anc" href="#синхронизация-и-границы-проверки">#</a></h2>
+<p>Страница калибровки предлагает ведущих №10 и №24. Для совместимости API без явного выбора сохраняет №24. В первой проверке на неподвижном ободе установленная прошивка №10 <code>bmi-bridge2</code> передала метки штатным режимом ведущего ESP-NOW. Все шесть плат обода увидели одну группу. У №27 была краткая потеря метки. Роль мотора сохраняется. Во время проверки сервер временно подменяет настройки связи в памяти и по завершении возвращает предыдущую конфигурацию. Метки на №10 не означают включение привода.</p>
+<p>Образ <code>bmi-bridge3</code> собран как отдельный вариант с ограниченной по времени рассылкой каждые 271 мс и отчётом о состоянии передатчика. Во время первых проверок на №10 ещё был bmi-bridge2. Позднее №10 обновили до bmi-bridge3, что подтверждают пакеты обеих серий при 68 об/мин. Показатель отправки считает принятые радиостеком заявки. Приём проверяют по отчётам каждой платы обода.</p>
+<p>Для сопоставления требуются все шесть плат с одним ненулевым номером группы. При отсутствии общей шкалы сервер показывает <code>need_sync</code>. Пересекающиеся снимки кольцевого буфера отсчитывают время от разных начал с шагом 32 мкс. Повтор на границе снимков отбрасывается при совпадении всех 12 координат и расхождении времени не более 32 мкс. Сравнение по общему интервалу не заменяет проверку свежести каждого источника.</p>
+<p>Во второй неподвижной серии с №10 сервер опросили 65 раз с интервалом около секунды. Сопоставить все шесть плат удалось в 60 проверках. В первых шести проверках было пять неполных результатов, включая краткое прерывание общей метки. Последние 59 проверок подряд показали совпадение интервалов и нулевую скорость. Медиана разброса за эти 59 проверок составила 0,103 об/мин, максимум 0,230 об/мин. Это число проверок сервера, по нему нельзя судить о доле потерянных радиокадров. После остановки меток все семь плат подтвердили возврат к исходным настройкам.</p>
+<p>В 20 вариантах модели с радиусами 176,4–183,6 мм, разбросом времени пакетов и шумом 0,005 g проверено 160 ступеней. При заданных 70 об/мин среднее последних пяти оценок за ступень лежало в пределах 69,956–70,045 об/мин. Эти числа характеризуют вычисление на модели, а не достижимую точность или прочность установки.</p>
+<p>Программные проверки — <code>tools/test_bmi_rpm.py</code>, <code>tools/test_bmi_clock.py</code> и <code>tools/test_dual_clock.py</code>. В <code>tools/sim_rim_feedback.py</code> задано угловое движение. Модель проверяет оценку скорости и не моделирует крутящий момент, прочность креплений, биение или физический аварийный останов.</p>
+  </main>
+</div>
+<footer>Страница собрана из docs/rim-start-2026-12-27.md командой tools/build_docs.py — правьте markdown. Ссылки на установку и живую схему
+работают, когда документация открыта с сервера (http://&lt;сервер&gt;:8090/docs/).</footer>
+</body>
+</html>

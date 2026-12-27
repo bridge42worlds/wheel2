@@ -6,6 +6,19 @@ from bmi_layout import BMI, CAL_MODELS, CAL_VERSIONS
 
 active = {}
 LEADERS = ("mpu24-net19","mpu24-net20","mpu24-net21")
+bridge = {}
+
+def group_id(ids):
+    value = 2166136261 ^ len(ids)
+    for i in ids:
+        value = ((value ^ i) * 16777619) & 0xffffffff
+    return value
+
+def stop():
+    active.clear()
+    if bridge:
+        bridge["send"]("BCLOCK stop",bridge["ip"])
+        bridge.clear()
 
 def selected(mac, desired):
     entry = active.get(mac)
@@ -13,10 +26,12 @@ def selected(mac, desired):
         old, new, deadline = entry
         if old == desired and time.monotonic() < deadline:
             return new
-        active.clear()  # one shared time source, never leave a partial group
+        stop()  # one shared time source, never leave a partial group
     return desired
 
-def start(boards, control, ids, seconds, replay):
+def start(boards, control, ids, seconds, replay, leader=24, send=None):
+    if type(leader)!=int or leader not in (10,24):
+        raise ValueError("Ведущим может быть №10 или №24")
     if replay or not isinstance(ids, list) or not 2 <= len(ids) <= 6 or any(
             type(i) is not int or not 1 <= i <= 255 or i == 24 for i in ids) or len(set(ids)) != len(ids):
         raise ValueError("Нужны 2–6 разных агентов калибровки и прямая связь с установкой")
@@ -28,7 +43,27 @@ def start(boards, control, ids, seconds, replay):
     if any(c.get("vl") and c.get("run") for c in desired.values()):
         raise ValueError("Уже работает другая группа синхронизации")
     targets = []
-    for i in ids + [24]:
+    legacy = False
+    if leader == 10:
+        found = [(m,b) for m,b in boards.items() if b.get("id")==10]
+        if len(found)!=1 or not send or 10 in ids:
+            raise ValueError("Для меток нужен отдельный агент №10")
+        master, board = found[0]
+        mt = board.get("mtel") or {}
+        mot = mt.get("mot") or {}
+        legacy = board.get("fw")=="bmi-bridge2"
+        if (not board.get("registered") or board.get("fw") not in ("bmi-bridge2","bmi-bridge3")
+                or not board.get("ip") or time.time()-board.get("last",0)>3
+                or mt.get("role")!=3 or not mt.get("rcap") or mt.get("bwr")
+                or (not legacy and (mt.get("bclk") or [1])[0]!=0) or not mot.get("ok")
+                or any(mot.get(ch)!=[0,0,0] for ch in ("a","b"))):
+            raise ValueError("Для меток нужен свободный №10 с остановленными выходами")
+        if legacy:
+            base=desired.get(master,{})
+            if (base.get("role")!=3 or base.get("cid")!=mt.get("cid") or mt.get("run")
+                    or any(base.get(k) for k in ("run","vl","p3","det","dc","gw","ve","pc","dur","tl","vm"))):
+                raise ValueError("Проверьте режим ожидания №10")
+    for i in ids + ([24] if leader==24 else []):
         matches = [(m,b) for m,b in boards.items() if b["id"] == i and b.get("ip")]
         if len(matches) != 1:
             raise ValueError(f"Агент №{i} не найден или его номер повторяется")
@@ -42,7 +77,8 @@ def start(boards, control, ids, seconds, replay):
             or (i == 24 and (b.get("p3") or {}).get("done") != 2)):
             raise ValueError(f"Агент №{i} не готов. Проверьте версию прошивки, режим ожидания и завершение теста №24")
         targets.append(m)
-    models = {CAL_MODELS[boards[m]["fw"]] for m in targets[:-1]}
+    members = targets[:-1] if leader==24 else targets
+    models = {CAL_MODELS[boards[m]["fw"]] for m in members}
     required = bmi_layout.required_model(ids, bmi_layout.wheel_id(ids))
     if len(models) != 1 or (required and required not in models):
         raise ValueError("Для калибровки колеса нужны датчики одной модели, совпадающей с картой")
@@ -52,18 +88,46 @@ def start(boards, control, ids, seconds, replay):
     for m in targets:
         c = desired[m]
         # pc suppresses window generation. vm selects the beacon sender, never change role.
-        new = dict(c,cid=cid,bits=256,p3=1,pc=1,vl=2,run=1,vm=int(m==targets[-1]),
-                   grp=list(ids),gm=targets[:-1],dur=seconds,va=0,kn=0)
+        new = dict(c,cid=cid,bits=256,p3=1,pc=1,vl=2,run=1,vm=int(m not in members),
+                   grp=list(ids),gm=members,dur=seconds,va=0,kn=0)
         active[m] = (dict(c),new,until)
-    return {"cid":cid,"seconds":seconds,"leader":24,"agents":ids}
+    if legacy:
+        # Existing fixed role M supports pass timing. No P3 capture on the motor.
+        cfg = dict(base,cid=cid,vl=2,run=1,vm=1,grp=list(ids),gm=members,
+                   dur=seconds,p3=0,pc=0,va=0,kn=0)
+        active[master]=(dict(base),cfg,until)
+    elif leader==10:
+        vid = group_id(ids)
+        bridge.update(mac=master,ip=board["ip"],send=send,until=until,vid=vid)
+        try:
+            send(f"BCLOCK {vid} {len(ids)} {seconds}",board["ip"])
+        except Exception:
+            active.clear()
+            bridge.clear()
+            raise
+    return {"cid":cid,"seconds":seconds,"leader":leader,"agents":ids}
 
 def status(boards, control):
     result = []
     for m in list(active):
         selected(m, control["desired"].get(m))
+    if bridge and active:
+        board=boards.get(bridge["mac"],{})
+        clock=(board.get("mtel") or {}).get("bclk")
+        ok=isinstance(clock,list) and len(clock)==3 and clock[0]==bridge["vid"]
+        result.append(dict(id=10,leader=True,group=clock[0] if ok else 0,
+                           live=bool(ok and clock[1] and time.time()-board.get("last",0)<2.5),
+                           beacons=clock[1] if ok else None,offset_us=0,
+                           remaining=max(0,int(bridge["until"]-time.monotonic()))))
     for m in active:
         _, cfg, deadline = active[m]
         b = boards.get(m, {})
+        if cfg["vm"] and cfg.get("role")==3:
+            mt=b.get("mtel") or {}
+            live=bool(mt.get("cid")==cfg["cid"] and mt.get("run") and time.time()-b.get("last",0)<2.5)
+            result.append(dict(id=10,leader=True,group=group_id(cfg["grp"]),live=live,
+                               beacons=None,offset_us=0,remaining=max(0,int(deadline-time.monotonic()))))
+            continue
         pkt = b.get("p3") or {}
         bc = pkt.get("bc") or []
         live = (time.time()-pkt.get("t",0) < 2.5 and

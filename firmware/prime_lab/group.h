@@ -216,7 +216,9 @@ bool wheelSend(const uint8_t* data, int len);  // accepted into the shared radio
 uint32_t wheelTxFailures();                    // asynchronous failures after acceptance
 #endif
 #ifdef BMI_MOTOR_BRIDGE
-bool wheelReceiverBegin();                     // passive only, no W5 task or heartbeats
+bool wheelReceiverBegin();                     // no W5 task or heartbeats
+bool clockPeer();
+bool clockSend(uint8_t* frame, size_t len);
 #endif
 bool vl_tx_idle();                             // очередь отправки пуста и радио отчиталось (зовёт задача протокола)
 void vl_tx_counts(uint32_t& cb, uint32_t& fail);

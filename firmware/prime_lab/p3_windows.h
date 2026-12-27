@@ -19,8 +19,12 @@
 #include "jsonout.h"
 
 namespace p3 {
-#ifdef BMI_WINDOWS
+#if defined(BMI_WINDOWS) || defined(BMI_CAL_AIR)
 bool windowCommand(const char*,unsigned);
+#ifdef BMI_CAL_AIR
+bool capturePage(Out&,unsigned);
+void thresholdReport(Out&);
+#endif
 #ifdef BMI_DUAL
 void clockTemperature(float temp,uint32_t at);
 #endif
@@ -105,6 +109,9 @@ void done(const Window& w, uint32_t cands, uint32_t primes, uint32_t us);   // �
 
 // ---- телеметрия ----
 void add_tel(Out& o);                 // тело пакета "p3"
+#ifdef BMI_CAL_FAST
+bool normPage(Out& o,unsigned page);
+#endif
 void totals(uint32_t& wins, uint32_t& drop, uint32_t& err);   // по всем датчикам: окон, пропавших окон, ошибок шины
 int  finds(Find* out, int max);       // снимок таблицы находок (для залпа)
 

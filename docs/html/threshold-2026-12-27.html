@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Первые опыты при 68 об/мин · 27 декабря 2026 · Колесо-2</title>
+<style>
+:root { --bg:#f6f5f2; --card:#ffffff; --ink:#1d2228; --mut:#6b7380; --line:#ddd9d0; --soft:#efece6; --on:#0072B2;
+        --warn:#E69F00; --ok:#009E73; --code:#f1eee8; --sb:#D55E00; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --bg:#15181c; --card:#1e2228; --ink:#e8eaed; --mut:#9aa1ab; --line:#353b44; --soft:#262b33;
+          --on:#56B4E9; --code:#262b33; --sb:#ff8a4c; color-scheme:dark; }
+}
+:root[data-theme="dark"] { --bg:#15181c; --card:#1e2228; --ink:#e8eaed; --mut:#9aa1ab; --line:#353b44; --soft:#262b33;
+          --on:#56B4E9; --code:#262b33; --sb:#ff8a4c; color-scheme:dark; }
+* { box-sizing:border-box; }
+body { margin:0; font:15px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--ink); }
+a { color:var(--on); }
+header { padding:10px 18px; display:flex; gap:16px; align-items:baseline; flex-wrap:wrap; border-bottom:1px solid var(--line);
+         background:var(--card); position:sticky; top:env(safe-area-inset-top, 0px); z-index:2; }
+header .brand { font-weight:700; font-size:16px; text-decoration:none; color:var(--ink); }
+header nav { display:flex; gap:14px; flex-wrap:wrap; font-size:13px; }
+.layout { display:grid; grid-template-columns:250px minmax(0, 1fr); gap:24px; max-width:1240px; margin:0 auto; padding:18px; }
+aside { position:sticky; top:62px; align-self:start; max-height:calc(100vh - 80px); overflow:auto; font-size:13px; }
+aside h4 { margin:0 0 6px; font-size:12px; text-transform:uppercase; letter-spacing:.04em; color:var(--mut); }
+aside ul { list-style:none; margin:0 0 16px; padding:0; }
+aside li { margin:2px 0; }
+aside a { text-decoration:none; display:block; padding:3px 8px; border-radius:6px; }
+aside a.cur { background:var(--soft); color:var(--ink); font-weight:650; }
+aside .toc a { padding:2px 8px; color:var(--mut); }
+aside .toc .l3 a { padding-left:20px; }
+main.doc { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:22px 30px 30px; min-width:0; }
+main.doc h1 { font-size:26px; line-height:1.25; margin:0 0 14px; }
+main.doc h2 { font-size:20px; margin:30px 0 10px; padding-top:10px; border-top:1px solid var(--soft); }
+main.doc h3 { font-size:16.5px; margin:22px 0 8px; }
+main.doc h4 { font-size:15px; margin:18px 0 6px; }
+main.doc h2 a.anc, main.doc h3 a.anc { opacity:0; margin-left:6px; text-decoration:none; color:var(--mut); }
+main.doc h2:hover a.anc, main.doc h3:hover a.anc { opacity:1; }
+code { font:13px/1.4 ui-monospace, Consolas, monospace; background:var(--code); padding:1px 5px; border-radius:4px; }
+pre { background:var(--code); padding:12px 14px; border-radius:8px; overflow:auto; }
+pre code { padding:0; background:none; font-size:12.5px; }
+.tw { overflow-x:auto; margin:10px 0 14px; }
+table { border-collapse:collapse; font-size:13.5px; min-width:60%; }
+th, td { border:1px solid var(--line); padding:5px 9px; vertical-align:top; text-align:left; }
+th { background:var(--soft); font-weight:650; }
+td.r, th.r { text-align:right; } td.c, th.c { text-align:center; }
+hr { border:0; border-top:1px solid var(--line); margin:24px 0; }
+figure { margin:16px 0 22px; }
+figure img { display:block; max-width:100%; height:auto; background:#fff; border:1px solid var(--line); border-radius:8px; }
+figcaption { color:var(--mut); font-size:13px; margin-top:6px; }
+.flowbox { margin:12px 0 18px; }
+.flowbox iframe { width:100%; height:min(82vh, 860px); border:1px solid var(--line); border-radius:8px; background:var(--bg); display:block; }
+.flowbox .small { font-size:13px; color:var(--mut); margin-top:4px; }
+li { margin:3px 0; }
+.live { display:inline-flex; gap:6px; align-items:center; padding:6px 12px; border:1px solid var(--on); border-radius:8px;
+        text-decoration:none; font-size:14px; margin:0 0 12px; }
+.preamble { display:flex; flex-direction:column; gap:4px; margin:14px 0 18px; padding:12px 16px; border:1px solid var(--line);
+             border-left:4px solid var(--on); border-radius:8px; background:var(--soft); color:var(--ink); text-decoration:none; }
+.preamble b { color:var(--on); }
+.preamble q { font-style:italic; quotes:"«" "»"; }
+.preamble span { font-size:13px; color:var(--mut); }
+.cards { display:grid; grid-template-columns:repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap:12px; margin:14px 0; }
+.card { border:1px solid var(--line); border-radius:10px; padding:12px 14px; background:var(--card); }
+.card h3 { margin:0 0 6px; font-size:16px; }
+.card p { margin:0; color:var(--mut); font-size:13.5px; }
+.mut { color:var(--mut); }
+footer { max-width:1240px; margin:0 auto; padding:0 18px 24px; font-size:12px; color:var(--mut); }
+svg text { font-family:system-ui, -apple-system, "Segoe UI", sans-serif; fill:var(--ink); }
+svg .m { fill:var(--mut); } svg .ta { fill:var(--on); } svg .sa { stroke:var(--on); } svg .tb { fill:var(--sb); } svg .sb { stroke:var(--sb); }
+@media (max-width:880px) {
+  .layout { grid-template-columns:1fr; padding:10px; gap:10px; }
+  aside { position:static; max-height:none; }
+  aside ul { display:flex; flex-wrap:wrap; gap:4px; margin-bottom:4px; }
+  aside a { border:1px solid var(--line); }
+  aside .toc, aside h4 + ul.toc, aside h4:nth-of-type(2) { display:none; }
+  main.doc { padding:16px; }
+}
+@media print { header, aside { display:none; } .layout { display:block; } main.doc { border:0; } }
+</style>
+</head>
+<body>
+<header>
+  <a class="brand" href="index.html">Колесо-2 · документация</a>
+  <nav><a href="/" target="plan">▦ Установка</a><a href="/flow" target="flow">↻ Как работает</a><a href="preamble.html">✦ Преамбула</a><a href="en/index.html" hreflang="en" title="English version"><b>EN</b></a></nav>
+</header>
+<div class="layout">
+  <aside>
+    <h4>Документы</h4>
+    <ul><li><a href="index.html">Обзор</a></li><li><a href="preamble.html">Преамбула</a></li><li><a href="handover.html">Памятка экспериментатору</a></li><li><a href="phase3_cycles.html">Сбор по оборотам</a></li><li><a href="phase3.html">Фаза 3</a></li><li><a href="safety.html">Безопасность</a></li><li><a href="pair.html">Пара колёс на старой установке</a></li><li><a href="p3cal.html">Калибровка датчиков окон</a></li><li><a href="how_it_works.html">Как всё работает</a></li><li><a href="modes.html">Режимы</a></li><li><a href="wiring.html">Схемы подключения</a></li><li><a href="coil_test.html">Катушка на выносливость</a></li><li><a href="check_2026-11-03.html">Первая полная проверка</a></li><li><a href="toroid_field.html">Поле тороида — расчёт</a></li><li><a href="spec.html">Спецификация и смета</a></li><li><a href="sensors.html">Датчики, телефон, моторы и катушки</a></li><li><a href="static_watch.html">Статика: эталон и слежение</a></li><li><a href="program.html">Эксперимент и программа</a></li><li><a href="group_protocol.html">Групповой режим</a></li><li><a href="scatter.html">Поглощение</a></li><li><a href="randomness.html">Откуда берётся случайность</a></li><li><a href="thermal.html">Температура агентов</a></li></ul>
+
+    <h4>На этой странице</h4><ul class="toc"><li class="l2"><a href="#что-измеряли">Что измеряли</a></li><li class="l2"><a href="#сводка">Сводка</a></li><li class="l3"><a href="#источник-чисел">Источник чисел</a></li><li class="l2"><a href="#платы-и-окна">Платы и окна</a></li><li class="l2"><a href="#совпадения">Совпадения</a></li><li class="l2"><a href="#статический-8">Статический №8</a></li><li class="l2"><a href="#следующий-опыт">Следующий опыт</a></li><li class="l2"><a href="#воспроизведение">Воспроизведение</a></li></ul>
+  </aside>
+  <main class="doc">
+
+<h1>Первые опыты при 68 об/мин · 27 декабря 2026</h1>
+<p>Серии 1798390705 и 1798391025, шесть плат bmi-cal-air1, ведущий №10 bmi-bridge3, статический №8. Окно 0,15 g, диапазон ±8 g, в таблице прямые простые и соседи ±1. Разбор сохранённых данных. Время всей работы стенда не равно длительности этих двух записей. Вторая серия оборвалась до плановых пяти минут. Использована фактическая часть записи, без дополнения нулями.</p>
+<p><b>Итог.</b> В среднем 163,55 и 165,13 вхождения на полную таблицу. Число общих простых у шести плат укладывается в диапазон контрольных перестановок. Всплеск №8 не совпал с общим простым. На месте 19 остаются пропуски. Стабильное попадание всех мест на каждом обороте пока не достигнуто.</p>
+<h2 id="что-измеряли">Что измеряли<a class="anc" href="#что-измеряли">#</a></h2>
+<p>В firmware/prime_lab/bmi_cal.h читаются шесть байтов начиная с 0x12. В bmi_cal_air.h функция measure собирает три знаковых int16, младший байт первым. При ±8 g один g соответствует 4096 единицам. Перед проверкой простоты применяется строгое условие</p>
+<p>(X² + Y² + Z²) × 10000 &lt; (15 × 4096)².</p>
+<p>Полная точность целых сохраняется, квадрат и сумма считаются с расширением до 64 бит. В тест простоты из primes.cpp поступает модуль каждой координаты отдельно. Знак теряется, +53 и −53 эквивалентны. Дробной части в регистровом коде нет. Модуль вектора служит для отбора и в список не записывается. Это сырое ускорение с остатком движения, смещением, вибрацией и шумом. По этим данным выделить только случайный шум нельзя.</p>
+<p>Для чётного n дополнительно проверяются n−1 (при n&gt;0) и n+1. Нули и единицы не дают простых. Двойка даёт 2 и 3. Повторы сохраняются. Пример из xyz.csv, плата 26, время 147813727 мкс, XYZ = (−487, 65, −270). Получаем 487 напрямую, 65 составное, из 270 получаем сразу 269 и 271. Так возникает пара близнецов за одно измерение одной оси.</p>
+<p>Радиус сферы отбора в кодах 614,4. Каждая координата по модулю не больше 614, с соседями максимум проверяемого кандидата 615. Самое большое возможное простое 613. Для прямого 613 сумма квадратов двух других осей должна быть меньше 1718,36, то есть их общий модуль меньше 41,46 кода. Вблизи края мало допустимых комбинаций. Также 613 могло прийти от 612 или 614. Его отсутствие не доказывает обрезку. При другом диапазоне акселерометра или пороге граница изменится.</p>
+<h2 id="сводка">Сводка<a class="anc" href="#сводка">#</a></h2>
+<div class="tw"><table><thead><tr><th>Показатель</th><th class="r">Первый</th><th class="r">Второй</th></tr></thead><tbody>
+<tr><td>Средние об/мин по периоду</td><td class="r">67,901</td><td class="r">68,019</td></tr>
+<tr><td>Запись №8, с, примерно</td><td class="r">60</td><td class="r">208</td></tr>
+<tr><td>Интервалов принято / запланировано</td><td class="r">68/68</td><td class="r">237/340</td></tr>
+<tr><td>Полных таблиц на сервере</td><td class="r">66</td><td class="r">234</td></tr>
+<tr><td>Все полученные вхождения</td><td class="r">11 062</td><td class="r">39 021</td></tr>
+<tr><td>Из них в полных таблицах</td><td class="r">10 794</td><td class="r">38 641</td></tr>
+<tr><td>Среднее на полную таблицу ± стандартное отклонение</td><td class="r">163,55 ± 14,77</td><td class="r">165,13 ± 13,10</td></tr>
+<tr><td>Минимум и максимум полных</td><td class="r">136–197</td><td class="r">131–196</td></tr>
+<tr><td>Разных простых</td><td class="r">111</td><td class="r">111</td></tr>
+<tr><td>Простое 2</td><td class="r">55</td><td class="r">212</td></tr>
+<tr><td>Простое 607</td><td class="r">2</td><td class="r">10</td></tr>
+</tbody></table></div>
+<p>Таблица относится к интервалу 882 353 мкс, примерно одному обороту при 68 об/мин. Границы задаёт таймер. Интервал не гарантирует один физический проход каждого места. Все 50 083 локальных вхождения проверены независимым делением до квадратного корня. Повторные радиопередачи не досчитывались. В 300 полных интервалах 49 435 вхождений, в пяти частичных ещё 648. В первом опыте не получена локальная часть №26 в интервале 3 и №23 в 48. Во втором отсутствуют №25 в 42 и 72, №28 в 96. Пустых полученных списков и конфликтов журнал не показывает. Полнота серверной таблицы не доказывает приём каждого переизлучения всеми участниками.</p>
+<div class="tw"><table><thead><tr><th>Диапазон</th><th class="r">Первый</th><th class="r">Второй</th></tr></thead><tbody>
+<tr><td>2–99</td><td class="r">3619</td><td class="r">12883</td></tr>
+<tr><td>100–199</td><td class="r">2991</td><td class="r">10842</td></tr>
+<tr><td>200–299</td><td class="r">1949</td><td class="r">6829</td></tr>
+<tr><td>300–399</td><td class="r">1405</td><td class="r">4704</td></tr>
+<tr><td>400–499</td><td class="r">827</td><td class="r">2928</td></tr>
+<tr><td>500–599</td><td class="r">268</td><td class="r">810</td></tr>
+<tr><td>600–615</td><td class="r">3</td><td class="r">25</td></tr>
+</tbody></table></div>
+<p>В обоих опытах встречены все простые от 2 до 607 включительно. Наиболее частые суммарно — 113 (725), 43 (719), 13 (707), 41 (706), 19 (703). Простое 607 встречалось в 12 разных интервалах, каждый раз на одной плате.</p>
+<h3 id="источник-чисел">Источник чисел<a class="anc" href="#источник-чисел">#</a></h3>
+<p>Быстрый цикл берёт около 128 отсчётов в секунду на канал. В архив полных XYZ попадает каждый восьмой кадр. Для проверки заново обработаны уникальные по плате, каналу и времени кадры из пакетов, принятых от 2 с после начала до 1 с перед концом записи №8. Края исключены из-за задержки пакетов. Это выборка по времени приёма. Точной привязки каждого числа в радиообмене к оси нет.</p>
+<div class="tw"><table><thead><tr><th>Выборка</th><th class="r">Троек в окне</th><th class="r">Прямые</th><th class="r">Соседи</th><th class="r">Доля соседей</th></tr></thead><tbody>
+<tr><td>1</td><td class="r">824</td><td class="r">486</td><td class="r">998</td><td class="r">67,3%</td></tr>
+<tr><td>2</td><td class="r">3094</td><td class="r">1857</td><td class="r">3562</td><td class="r">65,7%</td></tr>
+<tr><td>Всего</td><td class="r">3918</td><td class="r">2343</td><td class="r">4560</td><td class="r">66,1%</td></tr>
+</tbody></table></div>
+<p>Это пересчёт выборки. Разделить все 50 083 записи задним числом точно невозможно. У нечётного простого до трёх источников, у 2 только один. Сравнение с равномерным случайным выбором из 111 чисел исказило бы результат.</p>
+<h2 id="платы-и-окна">Платы и окна<a class="anc" href="#платы-и-окна">#</a></h2>
+<div class="tw"><table><thead><tr><th>Агент</th><th class="r">Всего 1</th><th class="r">Всего 2</th><th class="r">На полный интервал 1</th><th class="r">На полный интервал 2</th></tr></thead><tbody>
+<tr><td>22</td><td class="r">2179</td><td class="r">7474</td><td class="r">32,11</td><td class="r">31,53</td></tr>
+<tr><td>25</td><td class="r">2008</td><td class="r">6986</td><td class="r">29,52</td><td class="r">29,76</td></tr>
+<tr><td>23</td><td class="r">2044</td><td class="r">7169</td><td class="r">30,58</td><td class="r">30,20</td></tr>
+<tr><td>26</td><td class="r">1766</td><td class="r">6313</td><td class="r">26,27</td><td class="r">26,71</td></tr>
+<tr><td>27</td><td class="r">1296</td><td class="r">4839</td><td class="r">19,20</td><td class="r">20,47</td></tr>
+<tr><td>28</td><td class="r">1769</td><td class="r">6240</td><td class="r">25,88</td><td class="r">26,47</td></tr>
+</tbody></table></div>
+<p>У №27 меньше всего вхождений в обеих сериях. В первой её счётчик троек в окне составил 769 против 1026–1188 у остальных. На одну принятую тройку у неё 1,69 вхождения против 1,88 у №22. Количество простых зависит и от времени в окне. Счётчики второй серии закончились на разных границах, поэтому для них такая нормировка не применялась.</p>
+<p>По сохранённым минимумам в окно попали при каждом оценённом проходе 20 из 24 мест в первой серии и 18 во второй. Место 19 (№27, канал 1) дало 40/66 (60,6%) и 195/232 (84,1%). Медиана минимума снизилась с 0,1464 до 0,1315 g. Вторая серия также дала пропуски у мест 12 (2), 16 (3), 18 (1), 20 (10), 23 (4). У места 17 той же платы 232/232. По двум сериям нельзя разделить влияние геометрии, калибровки и вибрации. Сохранённые нормы округлены, пограничный отсчёт может отличаться от точного сравнения в прошивке.</p>
+<h2 id="совпадения">Совпадения<a class="anc" href="#совпадения">#</a></h2>
+<p>В каждом интервале повторы внутри платы удалены для сравнения множеств. Мера Дайса равна удвоенной сумме размеров пересечений, делённой на сумму размеров пар. По журналу для сопоставимых соседних интервалов (63 и 230 пар) совпадение плат в одном интервале составило 25,125% и 25,557%. При сдвиге на один интервал — 25,140% и 25,793%. Избытка одновременных совпадений здесь нет.</p>
+<p>Общее число у всех шести в первом опыте — 127 в интервале 5. Во втором, в формате интервал → число, получены 1 → 269, 10 → 277, 14 → 109, 21 → 7, 25 → 109, 35 → 83, 77 → 37, 134 → 41, 155 → 23, 191 → 89, 227 → 283, 229 → 191. Простое 109 повторилось у всех дважды. Совпадение в таблице не означает одновременность до отсчёта.</p>
+<p>Контроль — 5000 циклических перестановок по полным интервалам с начальным значением генератора 68. Первая плата фиксирована, для остальных выбраны разные ненулевые сдвиги. Сохраняются частоты и порядок внутри ряда каждой платы за исключением склейки краёв и удаления неполных интервалов. Число интервалов с общим простым у всех шести составило 1 и 12. При сдвигах среднее 2,17 и 8,95, центральные 95% результатов 0–5 и 4–15. Столько же или больше наблюдалось в 89,2% и 19,0% перестановок соответственно. Оба результата совместимы с фоном. Такой контроль не исключает эффектов иной формы.</p>
+<h2 id="статический-8">Статический №8<a class="anc" href="#статический-8">#</a></h2>
+<p>Непрерывность индексов проверена. Частота около 503,94 Гц, масштаб 16 000 кодов/g. Для модуля XYZ получено 30 236 и 104 815 отсчётов, средние 0,947587 и 0,947581 g. Отличие уровня от 1 g около 5,24% повторяется. Нужна отдельная проверка масштаба и смещения с неподвижным эталоном. Разность средних около 0,006 mg. Здесь mg означает тысячную долю g.</p>
+<p>Стандартное отклонение 0,622 и 0,633 mg. Максимальные отклонения от медианы −2,453 mg на 19,0 с и +4,109 mg на 141,2 с. По времени от начала записи это примерно интервалы 22 и 161. Во втором случае в таблице 174 вхождения, общих у всех шести нет. В соседних 160 и 162 таких совпадений также нет. Стандартное отклонение в 161 выросло до 0,950 mg.</p>
+<p>Во второй серии среднее внутритабличное стандартное отклонение №8 при общих числах 0,629 mg, в остальных полных интервалах 0,627 mg. Корреляция числа вхождений с этим отклонением −0,21 в первом опыте и +0,09 во втором. Для сравнения использованы полные таблицы с более чем 440 отсчётами №8, привязка по номинальному периоду от начала записи. Это грубая проверка без точных меток радиоимпульсов. Устойчивой связи не видно. Без контрольного вращения при отключённом переизлучении причину всплеска установить нельзя.</p>
+<h2 id="следующий-опыт">Следующий опыт<a class="anc" href="#следующий-опыт">#</a></h2>
+<ol><li>Раздельные счётчики прямых и соседних попаданий на каждой оси, подписанные XYZ внутри окна, номер места, общую метку времени и идентификатор интервала. Для каждого результата сохранять источник 0, −1 или +1.</li><li>Раздельно считать пропуск окна, пустой список при наличии отсчётов и потерю пакета. Сопоставлять число простых на 1000 принятых координат.</li><li>Записать фон №8 в покое, при том же вращении без переизлучения и с переизлучением. Чередовать условия и сохранять метки фактической отправки. Отдельно проверить места 19 и 20.</li></ol>
+<p>Для следующего опыта подготовлен <a href="bmi-capture.html">профиль bmi-cal-air2</a>. На момент отчёта он собран и проверен программно, на платы не загружен. Одновременно меняются шкала и состав таблицы. Для сравнения режимов стоит при одной шкале пересчитать обе выборки на одних и тех же XYZ. Сравнение двух разных шкал само по себе не выделяет влияние соседей.</p>
+<h2 id="воспроизведение">Воспроизведение<a class="anc" href="#воспроизведение">#</a></h2>
+<p>В корне проекта выполнить <code>python tools/analyze_first_wheel.py</code>. Нужны исходные JSONL, включая data/raw/2026-12-27.jsonl, каталоги двух серий, серверный декодер и NumPy. Результаты записываются в <code>data/threshold-experiments/analysis-68/</code>. Скрипт читает архивы, выводит сводные показатели и заново формирует четыре CSV. В xyz.csv индекс канала начинается с нуля, в windows.csv с единицы.</p>
+  </main>
+</div>
+<footer>Страница собрана из docs/threshold-2026-12-27.md командой tools/build_docs.py — правьте markdown. Ссылки на установку и живую схему
+работают, когда документация открыта с сервера (http://&lt;сервер&gt;:8090/docs/).</footer>
+</body>
+</html>

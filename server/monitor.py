@@ -44,8 +44,10 @@ from safety import Guard
 from rimcal import RimCal
 import p3cal
 import bmi_cal
+import bmi_rpm
 import dual_clock
 import bmi_layout
+import bmi_capture
 import station
 import radio_map
 import prime_profile
@@ -419,6 +421,15 @@ def ingest(t, ip, text, live=False):
         with lock:
             stats["bad"] += 1
         return
+    if p.get("type") == "bxyz":
+        if live:
+            ack = bmi_capture.receive(DATA, p, REG)
+            cmd_sock.sendto(ack, (ip, CMD_PORT))
+        return
+    if p.get("type") in ("bnorm","threshold"):
+        # Fast norm pages are analysed from the raw archive. They must never
+        # replace agent status or refresh the motor's feedback watchdog.
+        return
     if p.get("type") == "vp":                          # отчёт посредника о залпе: состояния участников и их находки
         ingest_vp(t, ip, mac, p, live)
         return
@@ -458,6 +469,8 @@ def ingest(t, ip, text, live=False):
                         stats["bad"] += 1
                 prime_profile.take(mac, p, t)
                 p3cal_take(mac, t, p)
+                if live and a.get("registered"):
+                    bmi_rpm.rim.take(a["id"], p, time.monotonic())
                 if live and "bc" in p and a.get("registered") and p.get("fw") in bmi_cal.CAL_VERSIONS:
                     try:
                         bmi_cal.session.take(a["id"], mac, p, t)
@@ -574,7 +587,7 @@ def ingest(t, ip, text, live=False):
                     a["cfg_sent"] = t
                     resend = (cfg_line(want), ip)
         if motor:                                     # агент моторов: что велено и что на мостах
-            if a.get("registered") and p.get("fw") == "bmi-bridge2" and "rclock" in p:
+            if a.get("registered") and p.get("fw") in ("bmi-bridge2","bmi-bridge3") and "rclock" in p:
                 composition = compose_state()
                 wheel = composition["wheels"].get(mac)
                 role = "motor" if a["id"] == 10 else None
@@ -588,8 +601,10 @@ def ingest(t, ip, text, live=False):
             a["kind"], a["gen"], a["gstat"] = "M", None, None
             a.pop("stel", None)
             a["mtel"] = {k: p.get(k) for k in ("cid", "role", "run", "mot", "temp", "rssi", "heap", "net", "tl",
-                                               "bwm", "bwr", "bwf", "bwd", "rcap")}
-            want = control["desired"].get(mac)
+                                               "bwm", "bwr", "bwf", "bwd", "rcap", "bclk")}
+            if live and a.get("registered") and a["id"] == 10:
+                bmi_rpm.steps.observe(p.get("mot"), rig.get("swap"), bmi_rpm.rim, time.monotonic())
+            want = bmi_clock.selected(mac, control["desired"].get(mac))
             if live and want and want["cid"] != p.get("cid") and t - a["cfg_sent"] >= RESEND_S:
                 a["cfg_sent"] = t
                 resend = (cfg_line(want), ip)
@@ -3346,17 +3361,23 @@ def rimcal_state():
     return {"wheels": out, "window_s": TACH_WINDOW_S, "cal_window_s": CAL_WINDOW_S}
 
 
+def rim_feedback():
+    with lock:
+        return bmi_rpm.rim.read()
+
+
 motors = Motors(motor_agents, lambda line, ip: send_line(line, ip), wheel_rpm, rev_fn=wheel_rev, radius_fn=wheel_radius,
                 rmm_fn=lambda: (control.get("common") or DEFAULT_CFG).get("rmm", 450), swap_fn=lambda: rig.get("swap"), mirror_fn=lambda: rig.get("mirror"),
                 log=lambda text: print(text, flush=True),
                 reboot_fn=None,   # 06.11: автоперезапуск выключен — ложное срабатывание по нулям обода; REBOOT руками: /api/reboot
-                phase_fn=pass_phase)   # фаза колёс по отчёту ведущего «по попаданиям» (vl=2)
+                phase_fn=pass_phase, rim_fn=rim_feedback)   # фаза колёс по отчёту ведущего «по попаданиям» (vl=2)
 
 
 def motors_state():
     st = motors.brief()
     now = time.time()
     with lock:
+        st["rim_steps"] = bmi_rpm.steps.brief(time.monotonic())
         c = compose_state()
         st["agents"] = [{"mac": m, "id": a["id"], "alive": bool(a["last"] and now - a["last"] < 10),
                          "age": round(now - a["last"], 1) if a["last"] else None, "fw": a["fw"],
@@ -3951,6 +3972,7 @@ def station_state():
         boards = {m: dict(a) for m, a in agents.items()}
     out = station.snapshot(DATA, boards, static["sensors"], now)
     safety = safety_guard.brief()
+    out["threshold"]=threshold_status()
     out.update(motors=motors_state(), coils=coils_state(), primes=prime_watch.observer.snapshot(),
                safety={k: safety[k] for k in ("on", "latched", "alarms")},
                calibration=bmi_cal.session.snapshot()["active"],
@@ -3959,7 +3981,50 @@ def station_state():
     return out
 
 
+_threshold_mutex = threading.Lock()
+_threshold_process = None
+_threshold_cancel = None
+_threshold_log = None
+
+def threshold_status():
+    with _threshold_mutex:
+        if _threshold_process is None:
+            return {"active":False,"status":"idle"}
+        code = _threshold_process.poll()
+        return {"active":code is None,"status":"running" if code is None else
+                "stopped" if os.path.exists(_threshold_cancel) else "finished" if code==0 else "error",
+                "log":os.path.basename(_threshold_log)}
+
+def threshold_start(seconds, source="direct"):
+    if source not in ("direct","mixed"):
+        raise ValueError("Invalid prime source")
+    global _threshold_process, _threshold_cancel, _threshold_log
+    if type(seconds)!=int or not 15<=seconds<=300:
+        raise ValueError("Длительность от 15 до 300 секунд")
+    state=station_state()
+    if (state["program"] or state["calibration"] or state["recording"] or
+            not state["safety"]["on"] or state["safety"]["latched"]):
+        raise ValueError("Проверьте готовность установки")
+    with _threshold_mutex:
+        if _threshold_process is not None and _threshold_process.poll() is None:
+            raise ValueError("Эксперимент уже запущен")
+        folder=os.path.join(DATA,"threshold-experiments")
+        os.makedirs(folder,exist_ok=True)
+        prefix=os.path.join(folder,str(time.time_ns()))
+        _threshold_log=prefix+".log"
+        _threshold_cancel=prefix+".cancel"
+        root=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with open(_threshold_log,"xb") as output:
+            _threshold_process=subprocess.Popen([sys.executable,"-X","utf8","-u",
+                "tools/run_threshold_experiment.py",str(seconds),os.path.abspath(_threshold_cancel),source],
+                cwd=root,stdout=output,stderr=subprocess.STDOUT,
+                creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
+    return {"ok":True}
+
 def station_stop():
+    with _threshold_mutex:
+        if _threshold_process is not None and _threshold_process.poll() is None:
+            open(_threshold_cancel,"a").close()
     # Independent attempts. A missing profile, a failed command, or a missing
     # board must not prevent the other stops. This is not a power cut.
     _radio_cancel.set()
@@ -3977,7 +4042,7 @@ def station_stop():
     attempt("Моторы", lambda: motors.set({"stop": True}))
     attempt("Поле", lambda: coils.all_off("Стоп с пульта"))
     with lock:
-        bmi_clock.active.clear()
+        bmi_clock.stop()
         bridge_ip = next((a["ip"] for a in agents.values() if a.get("registered") and a.get("id")==10
                           and a.get("ip") and (a.get("mtel") or {}).get("bwm")==1
                           and time.time()-(a.get("last") or 0)<station.SEEN), None)
@@ -4290,6 +4355,8 @@ class Handler(BaseHTTPRequestHandler):
             if u.path == "/api/station":
                 if body.get("action") == "stop":
                     return self.send_json(station_stop())
+                if body.get("action") == "threshold":
+                    return self.send_json(threshold_start(body.get("seconds"),body.get("source","direct")))
                 if body.get("action") == "positions":
                     return self.send_json({"groups": station.save_groups(DATA, body.get("groups"))})
                 raise ValueError("Неизвестная команда пульта")
@@ -4304,10 +4371,11 @@ class Handler(BaseHTTPRequestHandler):
                     with lock:
                         if action == "clock":
                             result = bmi_clock.start(agents, control, body.get("agents"),
-                                                     body.get("seconds",90), _replay["on"])
+                                                     body.get("seconds",90), _replay["on"],
+                                                     leader=body.get("leader",24), send=send_line)
                             save_control()  # reserve cid, keep idle configs on disk
                         else:
-                            bmi_clock.active.clear()
+                            bmi_clock.stop()
                             result = {"stopped":True}
                     return self.send_json(result)
                 if action in ("apply", "disarm", "dual", "dual-stop"):
@@ -4780,6 +4848,8 @@ def run_ticker():
 
 
 def restart_blocked():
+    if threshold_status()["active"]:
+        return "Threshold experiment active"
     if session_active["s"] is not None or runner.brief() or (watch and watch.rec):
         return "Session, program or recording is active"
     if usb["job"] and usb["job"].brief()["busy"]:

@@ -34,6 +34,11 @@
 namespace p3 { struct Window; }
 
 namespace vl {
+#ifdef BMI_MOTOR_BRIDGE
+bool clockCommand(const char* line);
+void clockTick();
+void clockStatus(Out& o);
+#endif
 #ifdef WHEEL_BATCH_HZ
 struct BatchSlot {
   uint32_t cid, cycle;

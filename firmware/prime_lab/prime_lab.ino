@@ -59,7 +59,7 @@
 
 #ifdef BMI_MOTOR_BRIDGE
 #undef FW_VERSION
-#define FW_VERSION "bmi-bridge2"
+#define FW_VERSION "bmi-bridge3"
 #endif
 #ifdef BMI160_PROBE
 #undef FW_VERSION
@@ -68,6 +68,10 @@
 #define FW_VERSION "mpu-cal1"
 #elif defined(BMI_BUS_DIAG)
 #define FW_VERSION "bmi-bus1"
+#elif defined(BMI_CAL_AIR)
+#define FW_VERSION "bmi-cal-air2"
+#elif defined(BMI_CAL_FAST)
+#define FW_VERSION "bmi-cal3"
 #else
 #define FW_VERSION "bmi-cal2"
 #endif
@@ -1029,9 +1033,6 @@ static void build_tel(Out& o, const GenStats& g, const group::Stats& gs, uint32_
       (unsigned long)csi_received(), (unsigned long)csi_dropped(), (unsigned long)ping_replies(),
       (unsigned long)cd[0], (unsigned long)cd[1], (unsigned long)cd[2], (unsigned long)cd[3]);
   if (lvl >= 2 && g.last_hex[0]) add(o, ",\"lp\":\"%s\"", g.last_hex);
-#ifdef BMI_MOTOR_BRIDGE
-  if (g_boot_role == ROLE_M) wheelBridge::clockTelemetry(o);
-#endif
   add(o, "}");
 }
 
@@ -1218,7 +1219,10 @@ static void build_tel_static(Out& o, uint32_t seq, uint32_t now, float temp, con
   if (g_boot_role == ROLE_M) {
     motor::add_tel(o);
 #ifdef BMI_MOTOR_BRIDGE
-    if (agent::device_id() == 10) wheelBridge::telemetry(o);
+    if (agent::device_id() == 10) {
+      wheelBridge::telemetry(o);
+      vl::clockStatus(o);
+    }
 #endif
   }
   else {
@@ -1239,6 +1243,9 @@ static void build_tel_static(Out& o, uint32_t seq, uint32_t now, float temp, con
         ta ? (esp_timer_get_time() - ta) / 1e6 : 0.0, thermal::work() * 100.0f);
   }
   bat::add_tel(o);                                   // агент катушки: аккумуляторы катушки (INA219)
+#ifdef BMI_MOTOR_BRIDGE
+  if (g_boot_role == ROLE_M) wheelBridge::clockTelemetry(o);
+#endif
   add(o, "}");
 }
 
@@ -1521,10 +1528,17 @@ static void handle_cmd(char* line, IPAddress from, WiFiUDP& udp) {
     Serial.printf("CMD rejected from %s (server %s): %.40s\n", from.toString().c_str(), g_srv_ip.toString().c_str(), line);
     return;
   }
-#ifdef BMI_WINDOWS
+#if defined(BMI_WINDOWS) || defined(BMI_CAL_AIR)
   if(g_srv_port && p3::windowCommand(line,agent::device_id()))return;
 #endif
 #ifdef BMI_MOTOR_BRIDGE
+  if (!strncmp(line, "BCLOCK ", 7)) {
+    if (g_srv_port && g_boot_role == ROLE_M && agent::device_id() == 10) {
+      const bool ok = vl::clockCommand(line);
+      send_ack(udp, s_cur.cid, ok, ok ? "clock" : "clock unavailable");
+    }
+    return;
+  }
   if (!strncmp(line, "BWM1 ", 5)) {
     if (g_srv_port && g_boot_role == ROLE_M && agent::device_id() == 10) {
       bool ok = wheelBridge::command(line, uint32_t(from));
@@ -1723,6 +1737,9 @@ static void comms_task(void*) {
     uint32_t remaining=__atomic_load_n(&p3::quietUntil18,__ATOMIC_ACQUIRE)-micros();
     if(remaining>0 && remaining<330000){vTaskDelay(1);continue;}
 #endif
+#ifdef BMI_MOTOR_BRIDGE
+    if (g_boot_role == ROLE_M && agent::device_id()==10) vl::clockTick();
+#endif
     int n = beacon.parsePacket();
     if (n > 0) {
       char b[32] = {0};
@@ -1842,6 +1859,15 @@ static void comms_task(void*) {
     if (!fixed) entropy_pump();
 
     uint32_t now = millis();
+#ifdef BMI_CAL_AIR
+    static uint32_t captureTick=0;
+    if(now-captureTick>=25 && g_srv_port && WiFi.status()==WL_CONNECTED && tl_now()!=TL_QUIET && vl::air_ok()){
+      captureTick=now;
+      out.n=0;out.over=false;
+      add_head(out,"bxyz",seq,now);
+      if(p3::capturePage(out,now)){add(out,"}");if(!out.over)send_out(udp,out);}
+    }
+#endif
     if (!fixed) seg_tick(now);                 // отрезки шага: снимок счётчиков на границе
     // статический: отсчёты — как только набрался пакет (или не реже 0,3 с), не больше двух пакетов за проход
     if (fixed && WiFi.status() == WL_CONNECTED && g_srv_port && tl_now() != TL_QUIET) {
@@ -2032,6 +2058,18 @@ static void comms_task(void*) {
           p3::add_tel(out);
           add(out, "}");
           if (!out.over) send_out(udp, out);
+#ifdef BMI_CAL_FAST
+#ifdef BMI_CAL_AIR
+          out.n=0;out.over=false;add_head(out,"threshold",seq,now);p3::thresholdReport(out);add(out,"}");if(!out.over)send_out(udp,out);
+#endif
+          for(unsigned page=0;page<5;page++){
+            out.n=0;out.over=false;
+            add_head(out,"bnorm",seq,now);
+            if(!p3::normPage(out,page))break;
+            add(out,"}");
+            if(!out.over)send_out(udp,out);
+          }
+#endif
         }
         if (rim::present() & rim::HAS_MAG) {
           out.n = 0;

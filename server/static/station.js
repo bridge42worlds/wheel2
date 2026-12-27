@@ -267,6 +267,10 @@ function witnesses(s){
   $('points').innerHTML=html;
 }
 function render(s){
+  const experiment=s?.threshold;
+  $('experimentStart').disabled=!s||!!experiment?.active;
+  $('experimentSource').disabled=!!experiment?.active;
+  text('experimentStatus',({running:'Эксперимент идёт',finished:'Серия завершена',stopped:'Остановлен',error:'Сбой серии · '+(experiment?.log||'')})[experiment?.status]||'');
   const as=s?.agents||[],w=s?.motors.wheels||{},coils=s?.coils.wheels||{};
   const second=s?.agents2||[], live2=second.filter(a=>a.live).length;
   wheel('first',as,w.a);wheel('second',second,w.b);
@@ -523,3 +527,12 @@ $('positions').onclick=()=>{
 };
 refresh();
 setInterval(refresh,1800);
+
+$('experimentStart').onclick=async e=>{
+  try{
+    requireIdle();
+    const seconds=Number($('experimentSeconds').value);
+    if(!Number.isInteger(seconds)||seconds<15||seconds>300)throw Error('Длительность от 15 до 300 секунд');
+    await command(e.currentTarget,'station',{action:'threshold',seconds,source:$('experimentSource').value},'Запущен эксперимент на 68 об/мин с записью №8.');
+  }catch(err){error(err);}
+};

@@ -3039,6 +3039,20 @@ void vl_send(uint8_t type, uint8_t* frame, size_t len, bool emission) {
 
 #ifdef BMI_MOTOR_BRIDGE
 static bool passiveReceiver;
+// The fixed motor role has no group queue or TX callback. Only send timed
+// calibration frames from the communications task, never from the motor task.
+bool clockPeer() {
+  if (!passiveReceiver || s_started || agent::device_id()!=10) return false;
+  ensure_peer(BCAST);
+  return esp_now_is_peer_exist(BCAST);
+}
+bool clockSend(uint8_t* frame, size_t len) {
+  if (!passiveReceiver || s_started || agent::device_id()!=10 || len<sizeof(Hdr)) return false;
+  Hdr& h = *(Hdr*)frame;
+  hdr(h,vl::M_SYNC);
+  h.from=10;
+  return esp_now_send(BCAST,frame,len)==ESP_OK;
+}
 bool wheelReceiverBegin() {
   if (!s_started && !passiveReceiver) {
     if (esp_now_init() != ESP_OK) return false;

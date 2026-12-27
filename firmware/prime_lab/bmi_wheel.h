@@ -216,6 +216,11 @@ struct Radio {
     for(int i=0;i<6;i++)received[i]=length[i]=heard[i]=0;
     // Freshness relative to physical spacing, reject previous/next revolution.
     int age=int32_t(t-latest.at);
+    #ifdef BMI_CAL_AIR
+    // These batches close on a common clock; slot 5 announces after a 45 ms margin.
+    if(latest.turn!=seq+1 || age < -10 || age>120){late++;return;}
+    age=int((5-slot)*latest.period/6000);
+#endif
     if(deadline<400||!latest.valid||latest.n>latest.capacity()||abs(age-int((5-slot)*latest.period/6000))>int(latest.period/9000)){
       late++;return;
     }

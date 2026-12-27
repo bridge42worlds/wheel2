@@ -8,7 +8,7 @@ CHANNELS = ("A68", "B68", "A69", "B69")
 DIRECTIONS = ("from_supply", "to_supply")
 WHEEL1 = frozenset((22,23,25,26,27,28))
 BMI, MPU = "BMI160", "MPU6500"
-CAL_MODELS = {"bmi-cal1": BMI, "bmi-cal2": BMI, "mpu-cal1": MPU}
+CAL_MODELS = {"bmi-cal1": BMI, "bmi-cal2": BMI, "bmi-cal3": BMI, "bmi-cal-air1": BMI, "bmi-cal-air2": BMI, "mpu-cal1": MPU}
 CAL_VERSIONS = tuple(CAL_MODELS)
 
 

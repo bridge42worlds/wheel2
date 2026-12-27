@@ -73,7 +73,8 @@ td,th{text-align:left;white-space:nowrap;padding:9px 12px;border-bottom:1px soli
 <a href="/docs/img/wheel1_map.svg" target="_blank" rel="noopener"><img src="/docs/img/wheel1_map.svg" style="width:100%;min-width:740px" alt="Нумерация от питания и каналы 24 датчиков" loading="lazy"></a></details>
 <small>Места пронумерованы от питания. Каналы 1, 2, 3, 4 соответствуют A68, B68, A69, B69. Для каждого направления нужна своя запись калибровки.</small>
 <div class="row">
-<button id="clockOn" disabled>Метки от №24 на 5 мин</button>
+<label>Метки <select id="clockSource"><option value="10">№10</option><option value="24">№24</option></select></label>
+<button id="clockOn" disabled>Включить на 5 мин</button>
 <button id="clockOff" disabled>Отключить метки</button>
 <span id="clockStatus" aria-live="polite"></span>
 <small id="beacons" title="Платы отчитываются в разное время. Разность счётчиков не равна числу потерь."></small>
@@ -335,7 +336,7 @@ async function refresh(action=''){
    clockActive=!!d.clock.length
    el('clockOff').disabled=!d.clock.length
    el('clockStatus').textContent=d.clock.length?
-     (ready?'Общее время':'Ожидание меток')+' · '+d.clock[0].remaining+' с · '+members.map(b=>'№'+b.id+' '+(b.offset_us??'—')+' мкс').join(' · '):'Метки №24 выключены'
+     (ready?'Общее время':'Ожидание меток')+' · '+d.clock[0].remaining+' с · '+members.map(b=>'№'+b.id+' '+(b.offset_us??'—')+' мкс').join(' · '):'Метки выключены'
  }
  if(action)el('msg').textContent=''
  if(d.saved){justSaved=d.saved;el('msg').textContent='Сохранено в bmi-cal/'+d.saved;await windows();return}
@@ -562,7 +563,7 @@ windows();setInterval(()=>windows(),2500)
 async function clockCommand(action){
  try{
   const agents=el('agents').value.trim().split(/[, ]+/).map(Number)
-  const r=await fetch('/api/bmi-cal',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,wheel:wheelId(),direction:direction(),agents,seconds:300})})
+  const r=await fetch('/api/bmi-cal',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,wheel:wheelId(),direction:direction(),agents,seconds:300,leader:Number(el('clockSource').value)})})
   const d=await r.json()
   if(!r.ok||d.error)throw Error(d.error||r.status)
   el('msg').textContent=''

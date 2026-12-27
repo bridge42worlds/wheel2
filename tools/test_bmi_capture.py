@@ -1,0 +1,106 @@
+import csv
+import sys
+import tempfile
+import unittest
+import json
+from unittest.mock import patch
+from pathlib import Path
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'server'))
+from bmi_capture import classify, receive, export_capture, validate, PRIMES
+from bmi_layout import wheel_layout
+
+
+class Capture(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.folder = self.root/'threshold-experiments'/'123'
+        self.layout = wheel_layout('from_supply')
+        self.ids = list(dict.fromkeys(a for a,c,pos in self.layout))
+        self.packet = dict(type='bxyz',fw='bmi-cal-air2',id=22,mac='ab',range_g=2,
+                           lsb=16384,run=123,first=0,last=1,lost=0,bad=0,mixed=0,
+                           sources=[1,1,1],clipped=[0]*4,
+                           rows=[[10,1,1,-487,65,-270,385],[42,1,1,0,-1,1,0]])
+
+    def test_limit(self):
+        self.assertEqual(classify([-2,0,1]),(5,[('X','direct',2),('X','plus',3)]))
+        for n in range(-2457,2458):
+            mask,values=classify([n,0,0])
+            self.assertEqual([v for _,s,v in values if s=='direct'],[abs(n)] if abs(n) in PRIMES else [])
+        for n in [2457,2458]:
+            self.packet['rows']=[[0,1,1,n,0,0,classify([n,0,0])[0]]]
+            if n==2457:validate(self.packet)
+            else:self.assertRaises(ValueError,validate,self.packet)
+
+    def compare(self,mixed,drop=False):
+        for a in self.ids:
+            p=dict(self.packet,id=a,mixed=int(mixed))
+            if drop and a==27:p.update(first=1,lost=1)
+            for _ in range(2):
+                self.assertEqual(receive(self.root,p,{'ab':{'id':a}}),
+                                 f"BCACK {a} 123 {p['first']+3} 1".encode())
+        lists=[[487,269,271] if mixed else [487] for a in self.ids]
+        if drop:lists[0]=None
+        result=export_capture(self.folder,dict(source='mixed' if mixed else 'direct',
+                              layout=self.layout,revision=123),
+                              [dict(type='series',agents=self.ids,turns=1),
+                               dict(type='turn',turn=1,local=lists)])
+        self.assertEqual(result['state'],'partial' if drop else 'complete')
+        self.assertEqual(result['totals'],dict(rows=12,direct=6,minus=6,plus=6))
+        with (self.folder/'signed-xyz.csv').open(encoding='utf-8-sig') as f:
+            rows=list(csv.DictReader(f))
+        self.assertEqual(len(rows),12)
+        self.assertTrue(any(r['place']=='19' and r['X']=='-487' for r in rows))
+        with (self.folder/'prime-sources.csv').open(encoding='utf-8-sig') as f:
+            self.assertEqual(sum(int(r['selected']) for r in csv.DictReader(f)),18 if mixed else 6)
+
+    def test_direct(self):self.compare(False)
+    def test_mixed(self):self.compare(True)
+    def test_loss(self):self.compare(False,True)
+
+    def test_empty_final(self):
+        p=dict(self.packet,rows=[],sources=[0]*3)
+        self.assertEqual(receive(self.root,p,{'ab':{'id':22}}),b'BCACK 22 123 1 1')
+
+    def test_corrupt(self):
+        self.packet['rows'][0][-1]=0
+        self.assertRaises(ValueError,receive,self.root,self.packet,{'ab':{'id':22}})
+        self.assertFalse(self.folder.exists())
+
+    def test_legacy(self):
+        self.assertEqual(export_capture(self.folder,{},[]),{'state':'legacy'})
+
+    def test_monitor_ack(self):
+        import monitor
+        with (patch.object(monitor,'REG',{'ab':{'id':22}}),
+              patch.object(monitor,'DATA',str(self.root)),
+              patch.object(monitor,'cmd_sock') as sock):
+            text=json.dumps(self.packet)
+            monitor.ingest(1,'127.0.0.1',text,live=False)
+            sock.sendto.assert_not_called()
+            monitor.ingest(2,'127.0.0.1',text,live=True)
+            sock.sendto.assert_called_once_with(b'BCACK 22 123 3 1',('127.0.0.1',5007))
+            self.assertEqual(json.loads((self.folder/'capture.jsonl').read_text()),self.packet)
+
+    def test_peak_scale(self):
+        from bmi_top_scan import analyse
+        import struct, math
+        for fw,scale in [('bmi-cal-air1',4096),('bmi-cal-air2',16384)]:
+            path=self.root/fw
+            with path.open('w') as log:
+                for i in range(16):
+                    for page in range(4):
+                        payload=bytearray()
+                        for k in range(32):
+                            t=(page*32+k)/128
+                            n=round(scale*(1-math.cos(2*math.pi*t)))
+                            payload.extend(struct.pack('>8H',*([round(k*1e6/128/8),n]*4)))
+                        p=dict(type='bnorm',id=22,fw=fw,base=i*1000000+page*250000,norm=payload.hex())
+                        log.write(json.dumps(dict(rx=i+1,raw=json.dumps(p)))+'\n')
+            ch=analyse(path,[dict(start=0,end=16,rpm=60)])[0]['channels'][0]
+            self.assertAlmostEqual(ch['measured_rpm'],60)
+            self.assertEqual(ch['hits'],ch['turns'])
+            self.assertGreater(ch['hits'],10)
+
+if __name__=='__main__':unittest.main()

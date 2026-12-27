@@ -101,6 +101,44 @@ struct CTab {                                   // накопление: кус�
   uint8_t  row[C_ROWS * 4];                     // строка: К << 3 | ось, значение 3 байта старшим вперёд
 };
 #pragma pack(pop)
+
+#ifdef BMI_MOTOR_BRIDGE
+// Same wire format as the calibration-only leader, with no volley schedule.
+// State belongs exclusively to the communication loop.
+static uint32_t clockUntil, clockNext, clockGroup, clockCount, clockSent, clockFailed;
+bool clockCommand(const char* line) {
+  if (!strcmp(line,"BCLOCK stop")) { clockGroup=0; return true; }
+  unsigned long id, count, duration;
+  char extra;
+  if (sscanf(line,"BCLOCK %lu %lu %lu %c",&id,&count,&duration,&extra)!=3 ||
+      !id || count<2 || count>6 || duration<15 || duration>540 || !group::clockPeer()) return false;
+  uint32_t now=millis();
+  if (clockGroup && int32_t(clockUntil-now)>0) return false;
+  clockGroup=id; clockCount=count;
+  clockNext=now; clockUntil=now+duration*1000;
+  clockSent=clockFailed=0;
+  return true;
+}
+void clockTick() {
+  if (!clockGroup) return;
+  uint32_t now=millis();
+  if (int32_t(now-clockUntil)>=0) { clockGroup=0; return; }
+  if (int32_t(now-clockNext)<0) return;
+  clockNext=now+271;
+  Sync frame{};
+  frame.vid=clockGroup;
+  frame.cyc=clockSent+clockFailed+1;
+  frame.nslots=clockCount;
+  frame.slot_us=SLOT_US;
+  frame.t_tx=esp_timer_get_time();
+  if (group::clockSend((uint8_t*)&frame,sizeof frame)) ++clockSent;
+  else ++clockFailed;
+}
+void clockStatus(Out& o) {
+  add(o,",\"bclk\":[%lu,%lu,%lu]",(unsigned long)clockGroup,
+      (unsigned long)clockSent,(unsigned long)clockFailed);
+}
+#endif
 static const size_t PASS_HDR = sizeof(Pass) - sizeof(((Pass*)nullptr)->body);
 static const size_t CTAB_HDR = sizeof(CTab) - sizeof(((CTab*)nullptr)->row);
 static const size_t TAB_HDR = sizeof(Tab) - sizeof(((Tab*)nullptr)->row);
