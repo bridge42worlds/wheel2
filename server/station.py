@@ -5,17 +5,19 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 import bmi_cal
-from bmi_layout import CHANNELS, WHEEL1, wheel_layout
+from bmi_layout import CHANNELS, WHEEL1, available_layouts
 
 PRIMARY = 8
 SEEN = 5
 DEFAULT = [{"kind": "bmi", "agent": None, "names": ["Сверху", "Справа", "Снизу", "Слева"]}]
 
 
-def validate(groups):
+def validate(groups, *, reading=False):
     if not isinstance(groups, list) or len(groups) > 28:
         raise ValueError("Проверьте список ячеек")
     used = {PRIMARY, *WHEEL1}
+    if not reading:
+        used.update(a for a, _, _ in available_layouts()["2"].get("from_supply", ()))
     result = []
     for item in groups:
         if not isinstance(item, dict) or item.get("kind") not in ("bmi", "single"):
@@ -34,7 +36,8 @@ def validate(groups):
 
 def read_groups(directory):
     try:
-        return validate(json.loads((Path(directory)/"static-positions.json").read_text(encoding="utf8")))
+        return validate(json.loads((Path(directory)/"static-positions.json").read_text(encoding="utf8")),
+                        reading=True)
     except FileNotFoundError:
         return validate(DEFAULT)
 
@@ -98,7 +101,10 @@ def exchange(agents):
     out = dict(turns=end, sample=max(0, end-start), sent=None, heard=None, total=None)
     if (end and len(set(ends)) == 1 and
             len({(a.get("rounds"), a.get("hash"), a.get("total")) for a in air}) == 1):
-        out["total"] = air[0].get("total") or None
+        # Older firmware also reports 0 while waiting for missing DATA.
+        total = air[0].get("total")
+        if total or (total == 0 and all(a.get("assembled") for a in air)):
+            out["total"] = total
     if end <= start:
         return out
     for key in ("sent", "heard"):
@@ -115,10 +121,14 @@ def exchange(agents):
 
 
 def snapshot(directory, boards, sensors, now):
-    rows = wheel_layout("from_supply")
+    layouts = available_layouts()
+    rows = [m.get("from_supply", []) for m in layouts.values()]
+    moving = {a for row in rows for a, _, _ in row}
     sources = {a["id"]: a for a in boards.values() if a.get("registered") and a.get("id")}
     fixed = {s["id"]: witness(s, now) for s in sensors if s.get("id")}
-    groups = read_groups(directory)
+    groups = [g for g in read_groups(directory) if g["agent"] not in moving]
+    for agent in moving:
+        fixed.pop(agent, None)
     # Never treat BMI calibration traffic from a moving wheel as static.
     cells = []
     for group in groups:
@@ -132,8 +142,30 @@ def snapshot(directory, boards, sensors, now):
             data = four(p)
         cells.append(dict(**group, data=data))
     primary = fixed.pop(PRIMARY, dict(agent=PRIMARY, live=False))
+    agents, agents2 = [_wheel_agents(row, sources, now) for row in rows]
+    windows = bmi_cal.windows(directory, boards, layouts=layouts)
+    profiles, recommendations = {}, {}
+    for name, number in windows["profile_wheels"].items():
+        report = windows["advice"].get(name)
+        if not number or not report:
+            continue
+        if number == 1 and report.get("ready"):
+            profiles[name] = windows["directions"][name]
+        # Show the latest saved calibration even if it is diagnostic only.
+        # Never substitute the speed of an older, better-looking profile.
+        if str(number) not in recommendations:
+            brief = {k:report[k] for k in ("rpm","ready","within_speed","error","reason") if k in report}
+            gaps = sum(e["overlap_deg"] < 0 for e in report.get("edges", []))
+            recommendations[str(number)] = dict(brief, profile=name, gaps=gaps,
+                direction=windows["directions"][name], moves=len(report.get("moves", [])))
+    return dict(agents=agents, agents2=agents2, primary=primary, cells=cells, exchange=exchange(agents),
+                others=list(fixed.values()), recommendations=recommendations,
+                profiles=profiles, timestamp=now)
+
+
+def _wheel_agents(rows, sources, now):
     agents = []
-    for i in range(0, 24, 4):
+    for i in range(0, len(rows), 4):
         agent = rows[i][0]
         a = sources.get(agent, {})
         p = a.get("p3") or {}
@@ -147,7 +179,4 @@ def snapshot(directory, boards, sensors, now):
                            bw=bw if isinstance(bw, dict) else None,
                            places=[dict(place=place, channel=ch, name=CHANNELS[ch-1])
                                    for _, ch, place in rows[i:i+4]]))
-    profiles = bmi_cal.windows(directory, boards)["directions"]
-    return dict(agents=agents, primary=primary, cells=cells, exchange=exchange(agents),
-                others=list(fixed.values()),
-                profiles=profiles, timestamp=now)
+    return agents

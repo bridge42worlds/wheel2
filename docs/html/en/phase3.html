@@ -94,6 +94,7 @@ svg .m { fill:var(--mut); } svg .ta { fill:var(--on); } svg .sa { stroke:var(--o
 
 <h1>Phase 3: a sensor at every agent, weightlessness windows, a common volley</h1>
 <p><a href="phase3_cycles.html">Current Phase 3 settings, test scope and restart procedure</a> take precedence over the earlier plan below.</p>
+<p><a href="principles.html">Principles and tests</a> describe the current design. Synchronized deferred computation on both wheels remains a goal.</p>
 <p><i>Status on 2026-11-23: a design. Not all parts are ordered, the firmware is in progress. All times and counts below are calculations, not measurements; what to check on the bench is listed in the last section.</i></p>
 <p>Phase three joins the first two: a sensor at every computing board, as on the first wheel, and two wheels, as in the second rig. Three things are new:</p>
 <ul><li>the number tested for primality is made from a sensor reading taken while the sensor passes through weightlessness;</li><li>finds are not sent out at once: they accumulate, and all agents release them together, on common time;</li><li>the server reads the result only after the tables of finds on all agents agree.</li></ul>
@@ -189,8 +190,8 @@ svg .m { fill:var(--mut); } svg .ta { fill:var(--on); } svg .sa { stroke:var(--o
 <p>Inside a takt the agents of both wheels speak in turn, 3 ms each: two transmitters on one channel at the same moment jam each other. From outside a takt is one 36 ms pulse. During the volley the sensor windows are skipped, so that nobody measures under a working radio.</p>
 <p><b>Balance.</b> After takt 3 the checksums of all agents agree. If not, takts 2 and 3 repeat.</p>
 <p><b>Server.</b> Reads the final tables only after balance.</p>
-<p>The volley is not tied to the wheel angle. Wheel vibration runs at the rotation frequency; tied to the angle, it would enter every volley at the same phase and add up to a false response. With a free volley everything linked to rotation averages out. The cycle period also varies slightly from one cycle to the next.</p>
-<p>The coil field is on all the time to begin with: a current without edges is not felt by the witness, and there is nothing to subtract. The effect of the field itself is checked by a separate series with the coil off.</p>
+<p>In the early plan, the volley was independent of the wheel angle. This may reduce the contribution of synchronous vibration to the average. Check the actual distribution of phases in the log.</p>
+<p>The first series uses fixed coil settings. Check the effects of the field, PWM and heating on the witness separately.</p>
 <h2 id="8-common-time">8. Common time<a class="anc" href="#8-common-time">#</a></h2>
 <p>Every board has its own clock running from power-up. Common time is given by the leader — the motor agent on the frame: it does not measure in weightlessness, and its radio disturbs nobody.</p>
 <ol><li>At the end of every volley the leader sends a mark: its time and the moment of the next volley.</li><li>Every agent remembers the difference between the leader's time and its own and computes the volley moment on its own clock.</li><li>Nobody transmits anything during pumping.</li></ol>

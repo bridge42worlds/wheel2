@@ -2,6 +2,8 @@
 
 [Current Phase 3 settings, test scope and restart procedure](phase3_cycles.md) take precedence over the earlier plan below.
 
+[Principles and tests](principles.md) describe the current design. Synchronized deferred computation on both wheels remains a goal.
+
 
 *Status on 2026-11-23: a design. Not all parts are ordered, the firmware is in progress. All times and counts below
 are calculations, not measurements; what to check on the bench is listed in the last section.*
@@ -190,12 +192,10 @@ that nobody measures under a working radio.
 
 **Server.** Reads the final tables only after balance.
 
-The volley is not tied to the wheel angle. Wheel vibration runs at the rotation frequency; tied to the angle, it
-would enter every volley at the same phase and add up to a false response. With a free volley everything linked to
-rotation averages out. The cycle period also varies slightly from one cycle to the next.
+In the early plan, the volley was independent of the wheel angle. This may reduce the contribution of synchronous
+vibration to the average. Check the actual distribution of phases in the log.
 
-The coil field is on all the time to begin with: a current without edges is not felt by the witness, and there is
-nothing to subtract. The effect of the field itself is checked by a separate series with the coil off.
+The first series uses fixed coil settings. Check the effects of the field, PWM and heating on the witness separately.
 
 ## 8. Common time
 

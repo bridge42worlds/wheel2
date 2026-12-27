@@ -1,3 +1,6 @@
+#ifdef NDEBUG
+#undef NDEBUG // Host checks and input parsing must run even with Zig -O2.
+#endif
 #include "bmi_mock.h"
 #include "../firmware/prime_lab/bmi_wheel.h"
 #include <queue>
@@ -7,6 +10,7 @@ struct Event {unsigned at,src; Packet p;};
 static void testStarts(){
   Radio master{},peer{};
   Batch b{42,1000,810811,2,5,0};
+  b.valid=true;
   b.push(7);
   master.feed(b);
   b.slot=0;b.at=324;b.v[0]=13;
@@ -37,10 +41,10 @@ static void testStarts(){
   start.turn=258;peer.input(start,start.size(),210000);
   assert(!(peer.sentBits[0]&1) && !(peer.heardBits[0]&1));
 }
-static void test(unsigned rate,unsigned loss,unsigned hits,unsigned rpm){
+static void test(unsigned rate,unsigned loss,unsigned hits,unsigned rpm,Mode mode=Mode::U1,unsigned seed=544){
   static Radio r[6];
   for(auto& a:r)a=Radio{};
-  std::mt19937 rand(544);
+  std::mt19937 rand(seed);
   unsigned period=60000000/rpm,wire=0,peak=0,peakTx=0,ok=0,heard=0;
   std::queue<Event> q;
   unsigned start=1000;
@@ -48,6 +52,7 @@ static void test(unsigned rate,unsigned loss,unsigned hits,unsigned rpm){
     unsigned end=1000+n*period/1000;
     for(unsigned i=0;i<6;i++){
       Batch b{42,start-(5-i)*period/6000,period,n+1,i,0};
+      b.valid=true;b.mode=mode;
       unsigned count=hits+rand()%31;
       for(unsigned j=0;j<count;j++){
         unsigned v=rand()%8192;
@@ -68,18 +73,20 @@ static void test(unsigned rate,unsigned loss,unsigned hits,unsigned rpm){
         r[i].timing(t);
         Packet p{};
         if(!r[i].poll(t,p))continue;
+        if(individual(mode))assert(p.kind==DATA || p.kind==START);
         if(p.kind==AIR){
           for(unsigned j=0;j<p.n;j++){
-            unsigned k=j+chunk*p.part,s=0;
+            unsigned k=j+r[i].width()*p.part,s=0;
             while(k>=r[s].latest.n){k-=r[s].latest.n;s++;assert(s<6);}
             assert(p.v[j]==r[s].latest.v[k]);
           }
-          peakTx=std::max(peakTx,t-start);
         }
-        // Shared channel: uplink to AP and broadcast downlink, 0.5 ms overhead.
-        wire=std::max(wire,t*1000)+500+16*(p.size()+76)/rate;
+        // UDP uses two hops, ESP-NOW one. Both model a fixed 0.5 ms overhead.
+        unsigned payload=individual(mode)?DATA:AIR;
+        if(p.kind==payload)peakTx=std::max(peakTx,t-start);
+        wire=std::max(wire,t*1000)+500+(usesNow(mode)?8:16)*(p.size()+76)/rate;
         unsigned delivery=(wire+999)/1000;
-        if(p.kind==AIR)peak=std::max(peak,delivery-start);
+        if(p.kind==payload)peak=std::max(peak,delivery-start);
         q.push({delivery,i,p});
         r[i].result(p,true);
       }
@@ -92,8 +99,9 @@ static void test(unsigned rate,unsigned loss,unsigned hits,unsigned rpm){
     ok+=complete;heard+=allHeard;
     start=end;
   }
-  fprintf(stderr,"%u rpm %u Mbps %u/1000 loss %u..%u primes: sent %u heard %u peak %u/%u ms\n",rpm,rate,loss,hits,hits+30,ok,heard,peakTx,peak);
-  if(rate>=6&&!loss&&hits<=600)assert(ok==240&&heard==240&&peak<period/1000);
+  fprintf(stderr,"%s seed %u %u rpm %u Mbps %u/1000 loss %u..%u primes: sent %u heard %u peak %u/%u ms\n",name(mode),seed,rpm,rate,loss,hits,hits+30,ok,heard,peakTx,peak);
+  if(rate>=6&&!loss&&(mode!=Mode::U1||hits<=600))
+    assert(ok==240&&heard==(individual(mode)?0:240)&&peak<period/1000);
 }
 static void replay(){
   const char *trace=getenv("BMI_AIR_TRACE");
@@ -106,6 +114,7 @@ static void replay(){
     if(!next&&events<1446)assert(scanf("%u",&next)==1);
     if(next==t&&next){
       Batch b{}; b.rev=45;b.at=t;b.period=810811;
+      b.valid=true;
       assert(scanf("%u%u%u",&b.slot,&b.turn,&b.n)==3&&b.n<=limit);
       for(unsigned j=0;j<b.n;j++)assert(scanf("%hu",&b.v[j])==1);
       r[b.slot].feed(b);next=0;events++;
@@ -137,8 +146,24 @@ static void replay(){
     assert(a.sent==240&&a.confirmed==240&&peak<810);
   }
 }
-int main(){
+int main(int argc,char** argv){
   testStarts();
+  if(argc==2&&!strcmp(argv[1],"--now-stress")){
+    for(unsigned loss:{30u,50u})
+      for(unsigned seed:{544u,17u,83u,602u,1219u})
+        test(24,loss,420,74,Mode::N1,seed);
+    return 0;
+  }
+  if(argc==2&&!strcmp(argv[1],"--now")){
+    test(24,0,420,74,Mode::N1);
+    test(24,0,2133,74,Mode::N1);
+    test(24,0,2133,74,Mode::N2);
+    test(6,0,1650,74,Mode::U2);
+    for(unsigned seed:{544u,17u,83u,602u,1219u})
+      test(24,10,420,74,Mode::N1,seed);
+    test(24,10,2133,74,Mode::N1);
+    return 0;
+  }
   replay();
   test(6,0,320,74);test(6,10,320,74);test(6,50,320,74);
   test(1,0,320,74);test(6,0,600,74);test(6,0,320,88);

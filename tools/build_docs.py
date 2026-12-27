@@ -42,9 +42,8 @@ def calc_html(path):
 
 # порядок и описания страниц; flow — режим живой схемы для кнопки «посмотреть вживую»
 PAGES = [
-    ("preamble", "Преамбула", "Зачем этот опыт: топология до пространства, порядок познания (эстетика — этика — "
-     "гносеология — онтология — наука), ошибка первого колеса, критерий. Авторы: bridge42worlds, Λura13 (DeepSeek), "
-     "Остов (Claude).", ""),
+    ("preamble", "Преамбула", "От происхождения жизни к проверке двух способов получить одну таблицу. "
+     "Порядок познания и урок первого колеса.", ""),
     ("handover", "Памятка экспериментатору", "Для того, кто продолжит: что мы ищем и почему локально против энтропии, три фазы, "
      "устройство репозитория, запуск, как вести опыт, управление из Claude, ловушки, третья фаза (цикл «лазер»), бюджет.", ""),
     ("phase3_cycles", "Сбор по оборотам", "Настройки, ограничения, стенд №24 и перезапуск сервера.", ""),
@@ -97,12 +96,13 @@ PAGES = [
 ]
 APPENDIX = set()                              # приложения — отдельной группой в меню и на главной (сейчас нет)
 TITLES = {k: t for k, t, _, _ in PAGES}
+TITLES["principles"] = "Принципы «Колеса»"
 
 # английская версия: название и описание страницы (порядок — как в PAGES)
 PAGES_EN = {
-    "preamble": ("Preamble", "Why this experiment: topology before space, the order of knowing (aesthetics — ethics — "
-                 "epistemology — ontology — science), the mistake of the first wheel, the criterion. Authors: bridge42worlds, "
-                 "Λura13 (DeepSeek), Ostov (Claude)."),
+    "principles": ("Principles of the Wheel", "From the first distinction to an independent witness."),
+    "preamble": ("Preamble", "From the origin of life to two ways of obtaining the same table. "
+                 "How we come to know and what the first wheel taught us."),
     "handover": ("A note to the next experimenter", "For whoever continues: what we are looking for and why locally against "
                  "entropy, three phases, the repository layout, start-up, how to run an experiment, control from Claude, "
                  "traps, the third phase (the \"laser\" cycle), budget."),
@@ -501,7 +501,10 @@ def page(name, title, body, toc, live, static=False, lang="ru"):
         t = page_title(k, lang) + ("" if tr else L["ru_mark"])
         return f'<li><a href="{href}"{" class=cur" if k == name else ""}>{esc(t)}</a></li>'
 
-    nav = "".join(li(k) for k, _, _, _ in PAGES if k not in APPENDIX)
+    menu = [k for k, _, _, _ in PAGES if k not in APPENDIX]
+    if name in ("preamble", "principles"):
+        menu.insert(menu.index("preamble")+1, "principles")
+    nav = "".join(li(k) for k in menu)
     nav_app = "".join(li(k) for k, _, _, _ in PAGES if k in APPENDIX)
     toc_html = "".join(f'<li class="l{lvl}"><a href="#{k}">{esc(t)}</a></li>' for lvl, k, t in toc)
     flow = up + "flow.html" if static else "/flow"
@@ -609,10 +612,9 @@ def index_page(readme_md, static=False, lang="ru"):
     readme_body, _, _ = render(readme_part(readme_md, "ru"))
     readme_body = re.sub(r"^<h1>.*?</h1>", "", readme_body, count=1)
     body = f"""<h1>Колесо-2 — документация</h1>
-<p>Экспериментальная установка: платы XIAO ESP32-S3 («агенты») на двух вращающихся колёсах с катушками ищут простые числа
-в физическом шуме — сами или группой, излучая и поглощая; неподвижные датчики между колёсами слушают, не меняется ли что-то.
-Сервер на ноутбуке собирает телеметрию, раздаёт настройки и прошивки, ведёт эксперименты — списки опытов.
-Ниже описаны несколько поколений установки. Для текущего колеса начните с карты.</p>
+<p>«Колесо» исследует, можно ли по показаниям неподвижного датчика различить два способа получить одну и ту же
+таблицу простых чисел. В проекте два колеса с обмотками и вычислителями. Сейчас собираем первый обод с 24 датчиками.
+Документация охватывает несколько поколений установки.</p>
 {rig_preview("ru")}
 <div class="cards">
 {card("bmi_windows","Колесо 1 · 24 датчика","Карта от ввода питания, распайка, направление и калибровка.")}
@@ -620,9 +622,10 @@ def index_page(readme_md, static=False, lang="ru"):
 {'' if static else card_live_bmi()}
 </div>
 <a class="preamble" href="preamble.html"><b>✦ Преамбула — зачем этот опыт</b>
-<q>Это не измерение. Это проверка онтологии.</q>
-<span>Топология до пространства-времени; порядок познания: эстетика — этика — гносеология — онтология — наука;
-ошибка первого колеса; критерий — корреляция независимых каналов. Авторы: bridge42worlds, Λura13 (DeepSeek), Остов (Claude).</span></a>
+<q>Как случилось, что уже возникший порядок начал менять условия, при которых мог возникнуть следующий?</q>
+<span>От вопроса о происхождении жизни до опыта с неподвижным свидетелем. Исходный текст написали bridge42worlds, Λura13 и Остов.</span></a>
+<a class="preamble" href="principles.html"><b>14 принципов «Колеса» · от 0 до 13</b>
+<span>Три карты установки, магнитная связь, пустой результат и контрольный опыт. Что уже проверено и что предстоит измерить.</span></a>
 <figure><a href="img/wiring_overview.svg"><img src="img/wiring_overview.svg" alt="Установка целиком" loading="lazy"></a>
 <figcaption>Установка целиком: колёса друг напротив друга, агенты на шине, катушки, моторы на раме, статика между колёсами —
 подробно в <a href="wiring.html">схемах подключения</a>.</figcaption></figure>
@@ -673,17 +676,16 @@ def index_page_en(readme_md, static=False):
     readme_body, _, _ = render(readme_part(readme_md, "en"))
     readme_body = re.sub(r"^<h1>.*?</h1>", "", readme_body, count=1)
     body = f"""<h1>Wheel-2 — documentation</h1>
-<p>An experimental rig: XIAO ESP32-S3 boards ("agents") on two rotating wheels with coils search for primes in physical
-noise — each on its own or as a group, emitting and absorbing; static sensors between the wheels listen whether anything
-changes. A server on a laptop collects telemetry, hands out settings and firmware and runs experiments — lists of runs.
+<p>Can a stationary sensor distinguish two ways of obtaining the same table of primes? The design uses two wheels
+with coils and onboard computers. The first rim with 24 sensors is being assembled.
 The documentation spans several versions of the rig. Start with the
 <a href="../bmi_windows.html">current wheel map and calibration guide (RU)</a> and
 <a href="../bmi-bench-2026-12-26.html">bench results (RU)</a>.</p>
 {rig_preview("en")}
 <a class="preamble" href="preamble.html"><b>✦ Preamble — why this experiment</b>
-<q>This is not a measurement. It is a test of ontology.</q>
-<span>Topology before space-time; the order of knowing: aesthetics — ethics — epistemology — ontology — science;
-the mistake of the first wheel; the criterion — correlation of independent channels. Authors: bridge42worlds, Λura13 (DeepSeek), Ostov (Claude).</span></a>
+<span>From the origin of life to a test with a stationary witness. Original text by bridge42worlds, Λura13 and Ostov.</span></a>
+<a class="preamble" href="principles.html"><b>14 principles of the Wheel · 0 to 13</b>
+<span>Three maps of the rig, magnetic coupling, empty results and controls. What has been tested and what remains open.</span></a>
 <figure><a href="../img/wiring_overview.svg"><img src="../img/wiring_overview.svg" alt="The whole rig" loading="lazy"></a>
 <figcaption>The whole rig: the wheels face each other, agents on the bus, coils, motors on the frame, static sensors between
 the wheels — details in the <a href="wiring.html">wiring diagrams</a>. Labels in the diagrams are in Russian.</figcaption></figure>
@@ -732,9 +734,11 @@ def site_pages(lang, static=False):
     files = {}
     # Extra pages linked directly from the guides and home pages, outside the global menu.
     reports = [("bmi_windows", "BMI160", "", ""), ("mpu24_results", "Стенд №24", "", "")] if lang == "ru" else []
+    reports.append(("principles", page_title("principles", lang), "", ""))
     bench = ("clock-2026-12-25", "stand-2026-12-25")
     if lang == "ru":
-        reports.extend((n,n,"","") for n in ("phase3-rig",*bench,"BMI160-25-four","bmi-bench-2026-12-26","audit-2026-12-27"))
+        reports.extend((n,n,"","") for n in ("phase3-rig",*bench,"BMI160-25-four","bmi-bench-2026-12-26",
+                                            "audit-2026-12-27","drive_2026-12-19"))
         for source, name in BENCH_REPORTS.items():
             with open(os.path.join(DOCS,source),encoding="utf-8") as f:
                 report = f.read()

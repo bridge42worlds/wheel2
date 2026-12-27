@@ -210,6 +210,14 @@ static const int HDR_LEN = 13;
 void vl_send(uint8_t type, uint8_t* frame, size_t len, bool emission=false);
 uint32_t rate_errors();
 bool started();                                // group::begin уже звали
+#ifdef BMI_RADIO
+bool wheelReady();
+bool wheelSend(const uint8_t* data, int len);  // accepted into the shared radio scheduler
+uint32_t wheelTxFailures();                    // asynchronous failures after acceptance
+#endif
+#ifdef BMI_MOTOR_BRIDGE
+bool wheelReceiverBegin();                     // passive only, no W5 task or heartbeats
+#endif
 bool vl_tx_idle();                             // очередь отправки пуста и радио отчиталось (зовёт задача протокола)
 void vl_tx_counts(uint32_t& cb, uint32_t& fail);
 int  vl_tx_queued();                            // кадров в очереди отправки (накопление: держать немного)  // отчётов радио всего и из них «не ушёл» (по попаданиям: излучил ли)

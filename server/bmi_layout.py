@@ -1,30 +1,43 @@
-"""Physical order of wheel 1, shared by the monitor and stationary bench."""
+"""Physical wheel order, shared by the monitor and stationary bench."""
 import json
 from pathlib import Path
 
 MAP_FILE = Path(__file__).resolve().parents[1]/"docs"/"marking-wheel1-20261226.json"
+MAP_FILE_2 = Path(__file__).resolve().parents[1]/"data"/"marking-wheel2.json"
 CHANNELS = ("A68", "B68", "A69", "B69")
 DIRECTIONS = ("from_supply", "to_supply")
 WHEEL1 = frozenset((22,23,25,26,27,28))
 
 
-def wheel_layout(direction):
+def wheel_layout(direction, wheel=1):
     """One source of truth for passage order. Channel IDs stay hardware based."""
     if direction not in DIRECTIONS:
         raise ValueError("Укажите направление прохождения датчиков")
+    if type(wheel) is not int or wheel not in (1, 2):
+        raise ValueError("Укажите номер колеса 1 или 2")
+    path = MAP_FILE if wheel == 1 else MAP_FILE_2
     try:
-        src = json.loads(MAP_FILE.read_text(encoding="utf8"))
+        src = json.loads(path.read_text(encoding="utf-8-sig"))
         cells = src["cells"]
         if (src["direction"] != "from supply" or src["SA0"] != {"-":"0x68", "+":"0x69"}
-                or len(cells) != 6 or {c["confirmed_agent"] for c in cells} != WHEEL1):
+                or not isinstance(cells, list) or len(cells) != 6):
+            raise ValueError
+        ids = {c["confirmed_agent"] for c in cells}
+        if (len(ids) != 6 or (wheel == 1 and ids != WHEEL1)
+                or (wheel == 2 and not ids.isdisjoint(WHEEL1))):
             raise ValueError
         layout = []
         for pos, c in enumerate(cells, 1):
             agent = c["confirmed_agent"]
             channels = c["physical_channels"]
-            if (type(agent) is not int or c["position_from_supply"] != pos
-                    or c["bus_A"] != ("D4/D1" if agent in (22,23) else "D4/D5")
-                    or c["bus_B"] != "D8/D9" or sorted(channels) != sorted(CHANNELS)
+            if (type(agent) is not int or not 1 <= agent <= 255
+                    or type(c["position_from_supply"]) is not int or c["position_from_supply"] != pos
+                    or not isinstance(channels, list) or sorted(channels) != sorted(CHANNELS)):
+                raise ValueError
+            # Wheel 1 has known wiring. Wheel 2 can be measured even when its
+            # physical order cannot yet be armed by an alternating-bus firmware.
+            if wheel == 1 and (c["bus_A"] != ("D4/D1" if agent in (22,23) else "D4/D5")
+                    or c["bus_B"] != "D8/D9"
                     or any(a[0] == b[0] for a,b in zip(channels, channels[1:]))):
                 raise ValueError
             for j, ch in enumerate(channels):
@@ -32,14 +45,48 @@ def wheel_layout(direction):
         if direction == "to_supply":
             layout.reverse()
         return layout
-    except (OSError, KeyError, TypeError, ValueError) as exc:
-        raise ValueError("Проверьте физическую карту первого колеса") from exc
+    except (OSError, KeyError, TypeError, ValueError, RecursionError) as exc:
+        name = "первого" if wheel == 1 else "второго"
+        raise ValueError(f"Проверьте физическую карту {name} колеса") from exc
+
+
+def available_layouts():
+    """Both directions come from a single read per wheel. Missing maps stay empty."""
+    out = {"1": {}, "2": {}}
+    for wheel in (1, 2):
+        try:
+            rows = wheel_layout("from_supply", wheel)
+        except ValueError:
+            continue
+        out[str(wheel)] = {"from_supply": rows, "to_supply": rows[::-1]}
+    return out
+
+
+def _resolve(ids, direction):
+    if len(ids) != 6 or any(type(i) is not int for i in ids):
+        return None, None
+    members = set(ids)
+    if len(members) != 6 or (members != WHEEL1 and members & WHEEL1):
+        return None, None
+    wheel = 1 if members == WHEEL1 else 2
+    rows = wheel_layout(direction, wheel)
+    if members != {a for a, _, _ in rows}:
+        return None, None
+    return wheel, rows
+
+
+def wheel_id(ids):
+    """Identify a complete set of agents. Passage order is checked separately."""
+    try:
+        return _resolve(ids, "from_supply")[0]
+    except (TypeError, ValueError):
+        return None
 
 
 def passage(ids, direction=None):
     if direction in (None, "manual"):
         return [[a, i, None] for a in ids for i in range(1,5)]
-    rows = wheel_layout(direction)
-    if ids != [a for a, _, _ in rows[::4]]:
+    _, rows = _resolve(ids, direction)
+    if not rows or list(ids) != [a for a, _, _ in rows[::4]]:
         raise ValueError("Порядок агентов не совпадает с направлением обхода")
     return rows

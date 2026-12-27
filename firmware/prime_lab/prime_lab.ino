@@ -38,6 +38,9 @@
 #include "axis_candidates.h"
 #include "thermal.h"
 #include "group.h"
+#ifdef BMI_MOTOR_BRIDGE
+#include "wheel_bridge.h"
+#endif
 #include "jsonout.h"
 #include "rim_sensors.h"
 #include "p3_windows.h"
@@ -54,6 +57,10 @@
 #define FW_SKETCH  "prime_lab"
 #endif
 
+#ifdef BMI_MOTOR_BRIDGE
+#undef FW_VERSION
+#define FW_VERSION "bmi-bridge1"
+#endif
 #ifdef BMI160_PROBE
 #undef FW_VERSION
 #ifdef BMI_CAL
@@ -66,9 +73,9 @@
 #ifdef BMI_WINDOWS
 #ifdef BMI_RADIO
 #ifdef BMI_SIM
-#define FW_VERSION "bmi-sim11"
+#define FW_VERSION "bmi-sim12"
 #else
-#define FW_VERSION "bmi-air3"
+#define FW_VERSION "bmi-air4"
 #endif
 #else
 #define FW_VERSION "bmi-win2"
@@ -1197,7 +1204,12 @@ static void build_tel_static(Out& o, uint32_t seq, uint32_t now, float temp, con
          "\"tq\":%u,\"tls\":%u,\"afs\":%u,\"avg\":%u",
       g_boot_role, (unsigned long)c.cid, c.run, c.cpu, c.txp, txq / 4.0f, c.led, c.tp, c.tl, c.tq, tl_now(), c.afs, c.avg);
   add(o, ",\"ota\":[%d,%d,\"%s\"]", ota::state(), ota::pending_verify() ? 1 : 0, ota::slot());
-  if (g_boot_role == ROLE_M) motor::add_tel(o);
+  if (g_boot_role == ROLE_M) {
+    motor::add_tel(o);
+#ifdef BMI_MOTOR_BRIDGE
+    if (agent::device_id() == 10) wheelBridge::telemetry(o);
+#endif
+  }
   else {
     sacc::add_tel(o);
     uint8_t run, sgc;                        // датчик-участник: [считает, номер настройки, простых, кандидатов, с с настройки, работа %]
@@ -1500,6 +1512,15 @@ static void handle_cmd(char* line, IPAddress from, WiFiUDP& udp) {
   }
 #ifdef BMI_WINDOWS
   if(g_srv_port && p3::windowCommand(line,agent::device_id()))return;
+#endif
+#ifdef BMI_MOTOR_BRIDGE
+  if (!strncmp(line, "BWM1 ", 5)) {
+    if (g_srv_port && g_boot_role == ROLE_M && agent::device_id() == 10) {
+      bool ok = wheelBridge::command(line, uint32_t(from));
+      send_ack(udp, s_cur.cid, ok, ok ? "bwm" : "bwm unavailable or invalid");
+    }
+    return;
+  }
 #endif
   if (strncmp(line, "REBOOT", 6) == 0 && fixed_role(g_boot_role) && g_boot_role == ROLE_M) {   // плата моторов/катушки
     Serial.println("CMD REBOOT");                   // зависла (06.11: мост «ведёт», колесо стоит) — перезапуск по команде
@@ -2133,6 +2154,9 @@ void setup() {
       xTaskCreatePinnedToCore(gen_task, "gen", 8192, nullptr, 1, nullptr, 1);
     } else {
       motor::begin();
+#ifdef BMI_MOTOR_BRIDGE
+      if (agent::device_id() == 10) wheelBridge::begin();
+#endif
       bat::begin(true);              // INA219 на D4/D5 — катушка, на D8/D9 — шина колеса (шины I2C запускает сам)
     }
     apply_config(def);

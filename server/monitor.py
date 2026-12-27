@@ -48,6 +48,7 @@ import bmi_layout
 import station
 import radio_map
 import prime_profile
+import prime_watch
 from analysis import G as G_STD, gyro_eps, rim_fit
 from primecheck import BASES, is_probable_prime, Pool as PrimePool
 import nullmodel
@@ -567,7 +568,8 @@ def ingest(t, ip, text, live=False):
         if motor:                                     # агент моторов: что велено и что на мостах
             a["kind"], a["gen"], a["gstat"] = "M", None, None
             a.pop("stel", None)
-            a["mtel"] = {k: p.get(k) for k in ("cid", "role", "run", "mot", "temp", "rssi", "heap", "net", "tl")}
+            a["mtel"] = {k: p.get(k) for k in ("cid", "role", "run", "mot", "temp", "rssi", "heap", "net", "tl",
+                                               "bwm", "bwr", "bwf", "bwd")}
             want = control["desired"].get(mac)
             if live and want and want["cid"] != p.get("cid") and t - a["cfg_sent"] >= RESEND_S:
                 a["cfg_sent"] = t
@@ -3339,7 +3341,8 @@ def motors_state():
         c = compose_state()
         st["agents"] = [{"mac": m, "id": a["id"], "alive": bool(a["last"] and now - a["last"] < 10),
                          "age": round(now - a["last"], 1) if a["last"] else None, "fw": a["fw"],
-                         "mot": (a.get("mtel") or {}).get("mot"), "temp": (a.get("mtel") or {}).get("temp")}
+                         "mot": (a.get("mtel") or {}).get("mot"), "temp": (a.get("mtel") or {}).get("temp"),
+                         "bridge": {k:(a.get("mtel") or {}).get(k) for k in ("bwm","bwr","bwf","bwd")}}
                         for m, a in agents.items() if is_m_agent(m, a, c) and c["slot"].get(m) != "coil"]
     return st
 
@@ -3878,6 +3881,44 @@ def session_get(sid):
     return json.load(open(path, encoding="utf-8"))
 
 
+_radio_launch = threading.Lock()
+_radio_cancel = threading.Event()
+
+
+def bridge_ack(ip, revision):
+    until = time.monotonic()+4
+    while time.monotonic() < until and not _radio_cancel.wait(.05):
+        with lock:
+            if any(a.get("registered") and a.get("id")==10 and a.get("ip")==ip
+                   and (a.get("mtel") or {}).get("bwr")==revision for a in agents.values()):
+                return True
+    return False
+
+
+def window_dispatch(body, stop):
+    if stop:
+        _radio_cancel.set()
+    elif not _radio_launch.acquire(blocking=False):
+        raise ValueError("Уже отправляются команды серии")
+    try:
+        if not stop:
+            _radio_cancel.clear()
+        with lock:
+            boards = {k:dict(v) for k,v in agents.items()}
+        def send(cmd, ip):
+            if not stop and _radio_cancel.is_set() and cmd!="BWM1 0":
+                raise ValueError("Запуск отменён")
+            send_line(cmd, ip)
+        return bmi_cal.dispatch(DATA, body.get("profile"), boards, send, stop=stop,
+                                turns=body.get("turns",240), direction=body.get("direction","manual"),
+                                wheel=body.get("wheel"),
+                                mode=body.get("mode"), observe=body.get("observe"),
+                                observer=prime_watch.observer, bridge_ack=bridge_ack)
+    finally:
+        if not stop:
+            _radio_launch.release()
+
+
 def station_state():
     now = time.time()
     static = static_summary(now, verdict=False)
@@ -3885,7 +3926,7 @@ def station_state():
         boards = {m: dict(a) for m, a in agents.items()}
     out = station.snapshot(DATA, boards, static["sensors"], now)
     safety = safety_guard.brief()
-    out.update(motors=motors_state(), coils=coils_state(),
+    out.update(motors=motors_state(), coils=coils_state(), primes=prime_watch.observer.snapshot(),
                safety={k: safety[k] for k in ("on", "latched", "alarms")},
                calibration=bmi_cal.session.snapshot()["active"],
                recording=bool(static.get("rec")), static_error=static.get("error"),
@@ -3896,6 +3937,7 @@ def station_state():
 def station_stop():
     # Independent attempts. A missing profile, a failed command, or a missing
     # board must not prevent the other stops. This is not a power cut.
+    _radio_cancel.set()
     failed, sent, offline = [], [], []
 
     def attempt(name, fn):
@@ -3911,8 +3953,13 @@ def station_stop():
     attempt("Поле", lambda: coils.all_off("Стоп с пульта"))
     with lock:
         bmi_clock.active.clear()
+        bridge_ip = next((a["ip"] for a in agents.values() if a.get("registered") and a.get("id")==10
+                          and a.get("ip") and (a.get("mtel") or {}).get("bwm")==1
+                          and time.time()-(a.get("last") or 0)<station.SEEN), None)
         boards = [dict(a) for a in agents.values() if a.get("registered") and
                   (a.get("fw") in bmi_cal.WINDOW_VERSIONS or (a.get("fw") or "").startswith("bmi-sim"))]
+    if bridge_ip:
+        attempt("Мост №10", lambda: send_line("BWM1 0", bridge_ip))
     for board in boards:
         agent = board["id"]
         if not board.get("ip") or time.time()-(board.get("last") or 0) >= station.SEEN:
@@ -3924,6 +3971,7 @@ def station_stop():
         except Exception as exc:
             failed.append(f"№{agent} — {exc}")
     attempt("Калибровка", lambda: bmi_cal.session.snapshot(stop=True))
+    attempt("Наблюдение за простыми", prime_watch.observer.stop)
     with lock:
         has_generators = bool(compose_all_gen())
     if has_generators:
@@ -3981,6 +4029,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_file(os.path.join(STATIC, u.path[1:]), mime+"; charset=utf-8")
         if u.path == "/api/station":
             return self.send_json(station_state())
+        if u.path == "/api/bmi-primes":
+            return self.send_json(prime_watch.observer.snapshot(history=True) or {})
         if u.path in ("/archive", "/archive.html"):
             return self.send_file(os.path.join(STATIC, "plan.html"), "text/html; charset=utf-8")
         if u.path in ("/old", "/old.html"):              # прежняя панель со всеми счётчиками — окно «⋯ ещё» установки
@@ -4062,7 +4112,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(bmi_cal.windows(DATA, boards))
         if u.path == "/api/bmi-cal":
             snapshot = bmi_cal.session.snapshot(fit=q.get("fit") == "1")
-            snapshot["wheel1"] = {key:bmi_layout.wheel_layout(key) for key in bmi_layout.DIRECTIONS}
+            snapshot["wheels"] = bmi_layout.available_layouts()
+            snapshot["wheel1"] = snapshot["wheels"]["1"]
             snapshot["channels"] = bmi_cal.CHANNELS
             with lock:
                 snapshot["clock"] = bmi_clock.status(agents, control)
@@ -4199,6 +4250,9 @@ class Handler(BaseHTTPRequestHandler):
                 if action in ("clock", "clock-stop"):
                     if self.client_address[0] not in ("127.0.0.1","::1"):
                         return self.send_error(403)
+                    if action == "clock" and body.get("wheel") is not None:
+                        bmi_cal.check_wheel(body.get("agents"), body.get("direction"), body["wheel"])
+                        bmi_layout.passage(body.get("agents"), body.get("direction"))
                     with lock:
                         if action == "clock":
                             result = bmi_clock.start(agents, control, body.get("agents"),
@@ -4209,15 +4263,10 @@ class Handler(BaseHTTPRequestHandler):
                             result = {"stopped":True}
                     return self.send_json(result)
                 if action in ("apply", "disarm"):
-                    with lock:
-                        boards = {k: dict(v) for k, v in agents.items()}
-                    return self.send_json(bmi_cal.dispatch(DATA, body.get("profile"), boards,
-                                                          send_line, stop=action == "disarm",
-                                                          turns=body.get("turns", 240),
-                                                          direction=body.get("direction", "manual")))
+                    return self.send_json(window_dispatch(body, action=="disarm"))
                 session = bmi_cal.session
                 if action == "start":
-                    session.start(body.get("agents"), body.get("direction", "manual"))
+                    session.start(body.get("agents"), body.get("direction", "manual"), body.get("wheel"))
                 elif action == "stop":
                     return self.send_json(session.snapshot(fit=True, stop=True))
                 elif action == "save":

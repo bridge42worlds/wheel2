@@ -12,7 +12,7 @@ coils](sensors.md), [modes](modes.md), [experiment and program](program.md), [st
 sensors](static_watch.md), [group mode](group_protocol.md), [absorption](scatter.md),
 [noise](randomness.md), [temperature](thermal.md), [bill of materials](spec.md), [coil endurance
 test](coil_test.md), the [toroid field calculator](../calc/toroid_field.html) (Russian). Why the rig exists — the
-[preamble](preamble.md).
+[preamble](preamble.md). [Principles of the Wheel](principles.md) connect the design to its implementation and controls.
 
 ---
 
@@ -25,7 +25,7 @@ test](coil_test.md), the [toroid field calculator](../calc/toroid_field.html) (R
   #20 (magnetometer MLX90393); wheel 2: #14 (rim sensor ICM-42688), #15, #16, #17, #18 (magnetometer
   MLX90393), #19.
 * **Coil** of a wheel — its own batteries, a DRV8871 bridge and a **coil agent**: field "+", "−" or off.
-  Wheel 1 has #13; wheel 2 has no coil agent yet. The coil agent is not part of the wheel's groups.
+  Wheel 1 uses #13 and wheel 2 uses #21. The coil agents are outside the computing groups.
 * **Frame**: 36GP-555 motors on the wheel axles, two DRV8871 bridges, a 12 V supply and the **motor
   agent** #10.
 * **Static sensors** between the wheels: #8 (precision accelerometer ADXL355) at the centre of the axis and
@@ -428,5 +428,4 @@ Without boards: `python server/monitor.py --http 8092 --udp 5016 --data data/tes
 * A base test through mbedtls (~1 ms at 256 bits) is the bottleneck of the two-core pipeline; the ceiling
   is set by the RNG: 45,000 words/s — 5600 candidates of 256 bits per second, 4100 reached.
 * Temperature sensors of different boards differ by a few degrees.
-* Ahead: a coil agent for wheel 2, "identical numbers for all" and one-to-one absorption in the firmware,
-  CSI from the whole air; a Geiger counter, camera and microphone as external sources.
+* Phase 3 still needs measurements of the new winding at both rims and in the gap. [Current tests and open questions](principles.md).

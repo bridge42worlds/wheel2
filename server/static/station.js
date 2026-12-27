@@ -58,9 +58,9 @@ function direction(agents){
   }
   return '';
 }
-function wheel(id,agents,m,first){
-  let html=`<svg viewBox="0 0 360 360" role="group" aria-label="${first?'Места от ввода питания':'Резерв второго колеса'}">`;
-  if(first && agents.length){
+function wheel(id,agents,m){
+  let html=`<svg viewBox="0 0 360 360" role="group" aria-label="${agents.length?'Места от ввода питания':'Без карты'}">`;
+  if(agents.length){
     agents.forEach((a,i)=>{
       const start=i*60, fault=a.bw?.fault||a.bc&&a.bc.mask!==15;
       const bg=fault?'#ae4334':a.live?'#0d524d':'#203b50';
@@ -82,32 +82,52 @@ function wheel(id,agents,m,first){
     for(let i=0;i<6;i++)html+=arc(i*60+1,i*60+59,93,133,'#d1dce2');
     html+='<circle cx="180" cy="180" r="83" fill="none" stroke="#cad8de" stroke-dasharray="3 5"/>';
   }
-  const dir=first?direction(agents):'';
+  const dir=direction(agents);
   const periods=agents.filter(a=>!a.fw.startsWith('bmi-sim')&&a.bw?.rev&&a.bw.armed>0&&a.bw.armed<(a.bw.target??240)&&a.bw.period>0&&!a.bw.fault)
       .map(a=>a.bw.period).sort((a,b)=>a-b);
   const usePeriod=!Number.isFinite(m?.meas)&&dir&&periods.length>=3;
   const speed=usePeriod?60e6/periods[Math.floor(periods.length/2)]:m?.meas;
   html+=`<text x="180" y="163" class="speed">${fmt(speed,1)}</text>
     <text x="180" y="197" class="hint">об/мин${usePeriod?' · по окнам':''}</text>
-    <text x="180" y="228" class="hint">${dir||(!first?'Без карты':agents.some(a=>a.live)?'Ждём профиль':'Нет связи')}</text></svg>`;
+    <text x="180" y="228" class="hint">${dir||(!agents.length?'Без карты':agents.some(a=>a.live)?'Ждём профиль':'Нет связи')}</text></svg>`;
   const active=$(id).contains(document.activeElement)?document.activeElement.dataset.id:null;
   if($(id)._svg===html)return;
   $(id)._svg=html; $(id).innerHTML=html;
   if(active)$(id).querySelector('[data-id="'+active+'"]')?.focus({preventScroll:true});
 }
-function inspect(id){
-  const a=state?.agents.find(a=>a.agent===id);
+function inspect(id,num){
+  const a=(num===1?state?.agents:state?.agents2)?.find(a=>a.agent===id);
   if(!a)return;
   const pin=[22,23].includes(id)?'D4 / D1':'D4 / D5';
-  const info=a.places.map(p=>`<tr><td>${p.place}</td><td>${p.name}</td><td>${quality(a,p)}</td><td>${fmt(a.bw?.counts?.[p.channel-1])}</td></tr>`).join('');
-  modal('Агент №'+id,`<p class="note">Шина A · ${pin} &nbsp; Шина B · D8 / D9</p><table><thead><tr><th>Место</th><th>Канал</th><th>Состояние</th><th>Простых</th></tr></thead><tbody>${info}</tbody></table>
+  const empty=(a.bw?.capture||a.bw?.sim)?.empty_windows;
+  const info=a.places.map(p=>`<tr><td>${p.place}</td><td>${p.name}</td><td>${quality(a,p)}</td><td>${fmt(a.bw?.counts?.[p.channel-1])}</td>${empty?'<td>'+fmt(empty[p.channel-1])+'</td>':''}</tr>`).join('');
+  modal('Агент №'+id,`<p class="note">${num===1?'Шина A · '+pin+' &nbsp; Шина B · D8 / D9':'Колесо 2 · порядок от питания'}</p><table><thead><tr><th>Место</th><th>Канал</th><th>Состояние</th><th>Простых</th>${empty?'<th>Нулей</th>':''}</tr></thead><tbody>${info}</tbody></table>
+    ${empty?'<p class="note">Нули — полные окна без находок. Счётчики датчиков включают подготовительный проход.</p>':''}
     <p class="note">${a.live?esc(a.fw)+' · '+fmt(a.temp,1)+' °C':'Последних данных нет'} · Снимок на момент открытия</p>
-    <a href="/bmi-cal" target="_blank">Открыть диагностику ↗</a>`);
+    <a href="${tuningUrl(num)}" target="_blank">Открыть диагностику ↗</a>`);
 }
-$('first').onclick=e=>{const g=e.target.closest('.cell');if(g)inspect(+g.dataset.id);};
-$('first').onkeydown=e=>{if(e.target.dataset.id && ['Enter',' '].includes(e.key)){e.preventDefault();inspect(+e.target.dataset.id);}};
+for(const [i,ring] of ['first','second'].entries()){
+  $(ring).onclick=e=>{const g=e.target.closest('.cell');if(g)inspect(+g.dataset.id,i+1);};
+  $(ring).onkeydown=e=>{if(e.target.dataset.id && ['Enter',' '].includes(e.key)){e.preventDefault();inspect(+e.target.dataset.id,i+1);}};
+}
+function tuningUrl(i){
+  const file=state?.recommendations?.[i]?.profile;
+  return '/bmi-cal?wheel='+i+(file?'&profile='+encodeURIComponent(file):'')+'#geometry';
+}
+function tuning(i,mapped){
+  const a=state?.recommendations?.[i], link=$('tuning'+i);
+  link.hidden=!mapped;
+  if(!mapped)return;
+  link.href=tuningUrl(i);
+  link.title=a?'Последний сохранённый профиль · '+a.profile:'Сначала сохраните калибровку';
+  link.classList.toggle('issue',!!a&&(!a.ready||!a.within_speed||a.moves>0));
+  const warning=a?.gaps?'Разрывы · '+a.gaps:!a?.ready?'Проверить стыки':!a.within_speed?'Вне диапазона':
+    a.moves?'Сдвиги · '+a.moves:'Стыки в норме';
+  link.textContent=(!a?'Расчёт по 24 датчикам':a.error?'Проверить калибровку':
+    'Расчёт '+fmt(a.rpm,2)+' об/мин · '+warning)+' ↗';
+}
 $('diagram').onclick=()=>modal('Первое колесо · от ввода питания',
-  '<a href="/docs/img/wheel1_map.svg" target="_blank"><img alt="Распайка и направления прохода" src="/docs/img/wheel1_map.svg"></a><p class="note">Знак + означает SA0 на 3,3 В, − означает SA0 на земле. Шаг 15° показан условно. Карта второго колеса пока не снята.</p><a href="/docs/bmi_windows.html" target="docs">Инструкция по монтажу ↗</a>','map');
+  '<a href="/docs/img/wheel1_map.svg" target="_blank"><img alt="Распайка и направления прохода" src="/docs/img/wheel1_map.svg"></a><p class="note">Знак + означает SA0 на 3,3 В, − означает SA0 на земле. Шаг 15° показан условно.</p><a href="/docs/bmi_windows.html" target="docs">Инструкция по монтажу ↗</a>','map');
 function drive(i,m,c){
   const mode=m?.eff||m?.mode;
   const word=!state?.motors.agents.some(a=>a.alive)?'—':{off:'выкл',pwm:'ШИМ '+fmt(m?.duty)+' ‰',rpm:fmt(m?.rpm,1)+' об/мин',zerog:'по радиусу'}[mode]||'—';
@@ -128,13 +148,58 @@ function run(s){
   tag('phase',shown,fault?'bad':movement||s?.calibration?'good':'');
   tag('online',live+' / 6 на связи',live===6?'good':live?'warn':'');
   const ready=as.reduce((n,a)=>n+a.places.filter(p=>['Данные XYZ','Окно принято'].includes(quality(a,p))).length,0);
-  const values=[['Датчики',ready+' / 24'],['Обороты',fmt(ex?.turns)],['Простых в таблице',fmt(ex?.total)],['Обмен 6 из 6',ex?.heard==null?'—':fmt(ex.heard)+' / '+fmt(ex.sample)]];
+  const radio=same&&packets.every(p=>p.radio===packets[0].radio)?packets[0].radio:null;
+  const single=radio==='N2'||radio==='U2',done=single?ex?.sent:ex?.heard;
+  const values=[['Датчики',ready+' / 24'],['Обороты',fmt(ex?.turns)],
+    single?['Передача','Свои']:['Простых в таблице',fmt(ex?.total)],
+    [single?'В очереди 6 из 6':'Обмен 6 из 6',done==null?'—':fmt(done)+' / '+fmt(ex.sample)]];
   $('metrics').innerHTML=values.map(([k,v])=>`<div><small>${k}</small><strong>${v}</strong></div>`).join('');
   let note=direction(as)||'18° · ±8 g · модуль и соседи';
+  if(radio)note+=' · '+(radio[0]==='N'?'ESP-NOW':'UDP')+(single?' · без повторного залпа':' · общая таблица');
+  if(same&&s.primes?.revision===packets[0].rev&&s.primes.via===10){
+    const bridge=s.motors.agents.find(a=>a.id===10&&a.alive)?.bridge;
+    note+=bridge?.bwr===s.primes.revision?' · Мост №10 · потери '+fmt(bridge.bwd):' · Мост №10 неактивен';
+  }
   if(ex?.turns>256)note+=' · последние '+ex.sample+' оборотов';
   if(!same&&packets.length)note='Нет единой ревизии шести плат';
   if(mode==='Стенд')note='Эмуляция · '+note;
   text('runInfo',note);
+  renderPrimes(s?.primes,packets);
+}
+function renderPrimes(p,packets){
+  const box=$('primeWatch');
+  box.hidden=!p||packets.some(b=>b.rev!==p.revision);
+  if(box.hidden)return;
+  const r=p.last, ev=p.last_event, show=v=>Number.isFinite(v)?fmt(v,2)+' %':'—';
+  const phase={waiting:'Ждём пакеты',receiving:'Идёт сбор',finished:'Итог',timeout:'Нет новых пакетов',stopped:'Остановлено',error:'Ошибка записи'};
+  const zeros=p.zeros?.reduce((a,b)=>a+b,0)??0;
+  box.dataset.warn=p.error||p.state==='timeout'||zeros||p.partial||p.missed?'yes':'no';
+  text('primeSummary','Простые · '+(phase[p.state]||'')+(r?
+    ' · полных оборотов '+fmt(p.complete)+' / '+fmt(p.closed)+' · нулей у агентов '+fmt(zeros):''));
+  if(p.error||!r){
+    text('primeDetails',p.error||'Ожидаем исходные таблицы шести агентов. Отсутствие пакета не считается нулём.');
+    return;
+  }
+  const ids=slots=>slots.map(i=>'№'+fmt(p.agents[i])).join(', ');
+  const changes=ev?[['Ноль',ev.zero],['Ниже обычного',ev.low],['Выше обычного',ev.high]]
+    .filter(([,v])=>v?.length).map(([k,v])=>k+' у '+ids(v)).join(' · '):'';
+  const cells=p.agents.map((id,i)=>'<span>№'+fmt(id)+'<b>'+fmt(r.counts[i])+'</b></span>').join('');
+  const lines=[
+    '<b>Оборот '+fmt(r.turn)+'</b> · Находки до обмена с повторами',
+    '<div class="cells">'+cells+'</div>',
+    r.complete?'Разных простых '+fmt(r.unique)+' · У двух и более агентов '+fmt(r.shared2)+
+      ' · У трёх и более '+fmt(r.shared3)+' · У всех шести '+fmt(r.shared6):
+      r.conflict?'Данные противоречат друг другу. Оборот исключён.':'Часть данных отсутствует. Оборот исключён из сравнения.',
+    r.examples?.length?'Примеры общих чисел · '+r.examples.map(v=>fmt(v)).join(', '):'',
+    p.paired?'Среднее совпадение за '+fmt(p.paired)+' пар соседних оборотов · В одном обороте <b>'+show(p.same_pct)+
+      '</b> · Со сдвигом на оборот <b>'+show(p.lag_pct)+'</b>':'Для сравнения нужны соседние полные обороты с находками.',
+    p.six?.turns?'Хотя бы одно общее число у всех шести · В одном обороте <b>'+fmt(p.six.aligned)+' / '+fmt(p.six.turns)+
+      '</b> · В разных оборотах <b>'+fmt(p.six.shifted)+' / '+fmt(p.six.turns)+'</b>':'',
+    changes?'Последняя отметка · Оборот '+fmt(ev.turn)+' · '+changes:'',
+    'Пустых таблиц всего колеса '+fmt(p.empty)+' · Неполных оборотов '+fmt(p.partial)+' · Без пакетов '+fmt(p.missed),
+    '<span class="note">Для совпадений каждое число учитывается один раз на агента. Сдвиг даёт ориентир для сравнения. Окна ячеек проходят по очереди. <a href="/docs/bmi_windows.html#совпадения-простых" target="docs">Методика ↗</a></span>'
+  ];
+  $('primeDetails').innerHTML=lines.filter(Boolean).map(t=>t.startsWith('<div')?t:'<p>'+t+'</p>').join('');
 }
 function trend(primary,now){
   if(!primary.live)historyG=[];
@@ -175,17 +240,22 @@ function witnesses(s){
 }
 function render(s){
   const as=s?.agents||[],w=s?.motors.wheels||{},coils=s?.coils.wheels||{};
-  wheel('first',as,w.a,true);wheel('second',[],w.b,false);
+  const second=s?.agents2||[], live2=second.filter(a=>a.live).length;
+  wheel('first',as,w.a);wheel('second',second,w.b);
+  $('card2').classList.toggle('pending',!second.length);
+  tag('online2',second.length?live2+' / 6 на связи':'В сборке',live2===6?'good':live2?'warn':'');
+  $('legend2').innerHTML=second.length?'<i class="a"></i>Шина A<i class="b"></i>Шина B<span>·</span>24 места':'Карта после маркировки';
+  tuning(1,!!as.length);tuning(2,!!second.length);
   drive(1,w.a,coils[1]);drive(2,w.b,coils[2]);
   run(s);witnesses(s);
   text('safety',!s?'Защита · нет данных':s.safety.on?'Защита включена':'Защита выключена');
-  const temps=as.map(a=>a.temp).filter(Number.isFinite);
+  const temps=as.concat(second).map(a=>a.temp).filter(Number.isFinite);
   text('heat',temps.length?'Макс. температура плат '+fmt(Math.max(...temps),1)+' °C':'');
   if(s){
     const alarm=s.safety.latched?.length?s.safety.alarms.at(-1)?.text||'Сработала защита':'';
     warn(alarm,!s.safety.on&&'Защита выключена',s.static_error,s.program&&'Активна программа или сессия',
       ['dev','maybe','dist','inst'].includes(s.primary.status)&&'Проверьте статику №8',
-      as.some(a=>a.bw?.fault)&&'Ошибка сбора на колесе 1');
+      as.some(a=>a.bw?.fault)&&'Ошибка сбора на колесе 1',second.some(a=>a.bw?.fault)&&'Ошибка сбора на колесе 2');
   }
 }
 async function refresh(){
@@ -242,11 +312,13 @@ function coilReady(i){return state?.coils?.agents?.[i]?.alive;}
 $('manual').onclick=()=>{
   if(!available())return;
   modal('Ручное управление',`<form id="motorForm">
-    <label>Колесо<select id="which"><option value="1">1 · BMI160</option><option value="2">2 · в сборке</option></select></label>
+    <label>Колесо<select id="which"><option value="1">1 · BMI160</option><option value="2">2 · ${state.agents2?.length?'24 места':'в сборке'}</option></select></label>
     <h3>Вращение</h3>
     <div class="line"><label>Режим<select id="mode"><option value="pwm">ШИМ, ‰</option><option value="rpm">Об/мин</option><option value="zerog">По радиусу</option></select></label>
     <label id="setBox">Задание<input type="number" id="setpoint" required></label>
     <label>Направление<select id="rotation"><option value="1">Прямое</option><option value="-1">Обратное</option></select></label></div>
+    <div class="line"><button type="button" id="fillRpm" hidden></button><a id="motorProfile" target="_blank">Профиль ↗</a></div>
+    <small id="rpmNote"></small>
     <div class="line"><button class="primary" id="applyMotor">Применить</button><button type="button" id="offMotor">Стоп моторов</button></div>
     <small id="motorNote"></small></form><hr>
     <form id="coilForm"><h3>Постоянное поле</h3><div class="line">
@@ -256,16 +328,34 @@ $('manual').onclick=()=>{
     <small id="coilNote"></small></form><hr>
     <div class="line"><a href="/bmi-cal" target="_blank">Калибровка ↗</a><a href="/acc" target="_blank">Эталон статики ↗</a><a href="/archive" target="_blank">Сервисный пульт ↗</a></div>`,'manual');
   const wheel=()=>$('which').value==='1'?'a':'b';
+  let filled=null;
   function setMode(){
+    filled=null;
     const mode=$('mode').value;
     const rpm=mode==='rpm';
     $('setBox').hidden=mode==='zerog';
     $('setBox').style.display=mode==='zerog'?'none':'flex';
     const field=$('setpoint');
     field.disabled=mode==='zerog';
-    field.min=rpm?'0.1':'1';field.max=rpm?state.motors.rpm_full:1000;field.step=rpm?'0.1':'1';
+    field.min=rpm?'0.1':'1';field.max=rpm?state.motors.rpm_full:1000;field.step=rpm?'0.01':'1';
     field.value='';field.placeholder=rpm?'об/мин':'1–1000';
+    const i=$('which').value,a=state.recommendations?.[i];
+    const ok=a?.ready&&a.within_speed&&Number.isFinite(a.rpm)&&a.rpm<=state.motors.rpm_full;
+    $('fillRpm').hidden=!ok;
+    $('motorProfile').href=tuningUrl(i);
+    text('fillRpm',ok?'Подставить '+fmt(a.rpm,2)+' об/мин':'');
+    text('rpmNote',mode==='zerog'?'«По радиусу» использует обод или резервную настройку. Для расчёта по 24 датчикам выберите подстановку.':
+      ok?'По 24 датчикам · '+a.profile+' · подстановка без запуска':a?'Проверьте калибровку и рабочий диапазон скорости.':'Нет сохранённой калибровки этого колеса.');
   }
+  $('fillRpm').onclick=()=>{
+    if(!available())return;
+    const i=$('which').value,a=state.recommendations?.[i];
+    if(!a?.ready||!a.within_speed||!Number.isFinite(a.rpm)||a.rpm>state.motors.rpm_full){setMode();return;}
+    $('mode').value='rpm';setMode();
+    $('setpoint').value=a.rpm.toFixed(2);
+    filled=a.profile;
+  };
+  $('setpoint').oninput=()=>{filled=null;};
   function select(){
     if(!state)return;
     const i=$('which').value;
@@ -287,6 +377,11 @@ $('manual').onclick=()=>{
     try{
       requireIdle();
       const i=$('which').value, mode=$('mode').value,dir=+$('rotation').value;
+      if(filled){
+        const a=state.recommendations?.[i];
+        if(!a?.ready||!a.within_speed||a.profile!==filled||a.rpm.toFixed(2)!==$('setpoint').value)
+          throw Error('Калибровка изменилась. Повторите подстановку.');
+      }
       if(!motorReady())throw Error('Контроллер недоступен или колёса связаны');
       const m=state.motors.wheels[wheel()];
       if((m.duty||m.mode!=='off')&&m.dir!==dir)throw Error('Сначала остановите мотор и дождитесь полной остановки');
@@ -312,39 +407,60 @@ const directions={from_supply:'От питания · 1 → 24',to_supply:'К п
 function checkSeries(){
   requireIdle();
   if(state.calibration)throw Error('Идёт калибровка');
-  if(state.agents.some(a=>!a.live||a.fw!=='bmi-air3'||!a.bw))throw Error('Для старта нужны свежие отчёты шести плат bmi-air3');
+  if(state.agents.length!==6)throw Error('Нет полной карты первого колеса');
+  if(state.agents.some(a=>!a.live||!['bmi-air3','bmi-air4'].includes(a.fw)||a.fw!==state.agents[0].fw||!a.bw))throw Error('Для старта нужны свежие отчёты шести плат одной версии bmi-air3 или bmi-air4');
   if(state.agents.some(a=>a.bw.fault))throw Error('Ошибка на плате. Откройте диагностику.');
   if(state.agents.some(a=>a.bw.rev&&a.bw.armed<(a.bw.target??241)))throw Error('Уже идёт сбор');
 }
 $('series').onclick=()=>{
   if(!available())return;
+  const modern=state.agents.every(a=>a.fw==='bmi-air4');
   modal('Серия · Колесо 1',`<p class="desc">6 агентов · 24 BMI160 · окно 18° · ±8 g · модуль с соседями</p>
   <form id="seriesForm"><label>Порядок прохода верхней точки<select id="dir" required><option value="">Выберите направление</option>
   <option value="from_supply">От питания · 1 → 24</option><option value="to_supply">К питанию · 24 → 1</option></select></label>
   <label>Профиль калибровки<select id="profile" required></select></label>
   <label>Рабочих оборотов<input id="turns" type="number" value="240" min="1" max="3000" required></label>
+  <div class="cols"><label>Канал<select id="transport">
+  ${modern?'<option value="N">ESP-NOW 2.0</option>':''}<option value="U">Wi-Fi · UDP</option></select></label>
+  <label>Излучение<select id="radiate"><option value="1">Общая таблица</option>
+  ${modern?'<option value="2">Только свои числа</option>':''}</select></label></div>
+  <label>Наблюдение<select id="observe"><option value="off">Без записи таблиц</option>
+  <option value="on">Запись и сравнение</option></select></label>
+  <small id="radioHint"></small>
   <small>Плюс один подготовительный оборот. Эта команда запускает только сбор и обмен. Вращение и поле управляются отдельно.</small>
   <div class="line"><button class="primary" id="startRun">Начать сбор</button><a href="/bmi-cal" target="_blank">Калибровка и диагностика ↗</a></div>
   <p class="note" id="preflight"></p></form>`,'series');
   function validate(){
     let hint='';
     try{checkSeries();}catch(e){hint=e.message;}
+    const now=$('transport').value==='N',observe=$('observe').value==='on';
+    if(!hint&&now&&state.agents.some(a=>a.bw?.now_v!==2))hint='Не все платы подтвердили ESP-NOW 2.0';
+    if(!hint&&now&&observe&&!state.motors.agents.some(a=>a.alive&&a.id===10&&a.bridge?.bwm===1))
+      hint='Для записи нужен мост №10. Доступен запуск без записи.';
+    text('radioHint',($('radiate').value==='2'?'Один проход каждой локальной таблицы без обмена подтверждениями. ':'Каждый агент переизлучает общую таблицу. ')+
+        (observe?(now?'Списки передаст мост №10.':'Сервер слушает UDP напрямую.'):'Сохраняется служебная телеметрия.'));
     const files=Object.keys(state?.profiles||{}).filter(n=>directions[state.profiles[n]]);
     if(!files.length)hint='Нет профиля первого колеса. Сначала проведите калибровку.';
     const options=files.filter(n=>state.profiles[n]===$('dir').value);
+    const prev=$('profile').value;
     $('profile').replaceChildren(...(options.length?options.map(n=>new Option(n,n)):[new Option('Нет подходящего профиля','')]));
+    if(options.includes(prev))$('profile').value=prev;
     $('startRun').disabled=!options.length||!!hint;
     text('preflight',hint);
   }
-  $('dir').onchange=validate;validate();
+  if(!modern)$('observe').value='on';
+  for(const id of ['dir','transport','radiate','observe'])$(id).onchange=validate;
+  validate();
   $('seriesForm').onsubmit=e=>{
     e.preventDefault();
     try{
       checkSeries();
       const direction=$('dir').value,profile=$('profile').value,turns=+$('turns').value;
       if(!direction||state.profiles[profile]!==direction)throw Error('Проверьте направление и профиль');
-      if(confirm('Колесо 1 · '+directions[direction]+' · '+turns+' оборотов. Начать сбор?'))
-        command($('startRun'),'bmi-cal',{action:'apply',direction,profile,turns},r=>'Команда отправлена на '+r.sent.length+' плат. Проверьте приём на экране калибровки.');
+      const mode=$('transport').value+$('radiate').value,observe=$('observe').value==='on';
+      const labels=['transport','radiate','observe'].map(id=>$(id).selectedOptions[0].text).join(' · ');
+      if(confirm('Колесо 1 · '+directions[direction]+' · '+turns+' оборотов. '+labels+'. Начать сбор?'))
+        command($('startRun'),'bmi-cal',{action:'apply',wheel:1,direction,profile,turns,mode,observe},r=>'Команда отправлена на '+r.sent.length+' плат. '+(r.observer_warning||'Проверьте приём на экране калибровки.'));
     }catch(e){error(e);}
   };
 };

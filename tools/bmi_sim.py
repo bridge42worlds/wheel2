@@ -24,6 +24,10 @@ from bmi_layout import DIRECTIONS, wheel_layout
 # Legacy captures have no slot metadata and always used this order.
 IDS = [25, 22, 23, 26, 27, 28]
 PERIOD = .810811
+# BWS2 carries a physical slot map. Both mapped firmwares default to UDP.
+MAPPED_FW = ('bmi-sim11', 'bmi-sim12')
+NUMBER_FW = ('bmi-sim10', *MAPPED_FW)
+SIM_FW = ('bmi-sim8', 'bmi-sim9', *NUMBER_FW)
 
 
 @lru_cache(None)
@@ -43,7 +47,7 @@ def check_targets():
     for i in IDS:
         a = agents.get(i, {})
         if not (a.get('status')=='online' and a['age']<4 and a['mac']==macs[i]
-                and a['fw'] in ('bmi-sim8','bmi-sim9','bmi-sim10','bmi-sim11') and not a['ota'][1] and not a['values']['run'] and a['values']['role']==0
+                and a['fw'] in SIM_FW and not a['ota'][1] and not a['values']['run'] and a['values']['role']==0
                 and 'bw' in a['p3']):
             raise RuntimeError(f'Agent {i} is not ready')
     if len({a['fw'] for a in agents.values()})!=1:
@@ -87,7 +91,7 @@ def listen(s, deadline, rev, turns, times, epoch, arrivals, n):
             continue
         _,_,_,_,_,_,part,_,stamp,_=HEADER.unpack_from(msg)
         arrivals.append((k,kind,src,part,stamp,round(1000*(t-epoch-k*PERIOD),2)))
-        if kind==AIR and k not in times and all(tr.table(AIR,i) for i in range(6)):
+        if kind==AIR and k not in times and all(tr.table(AIR,i) is not None for i in range(6)):
             times[k]=t
 
 
@@ -99,8 +103,8 @@ def slot_maps(direction):
 
 def run(n,schedule,direction=None):
     agents=check_targets()
-    if (agents[IDS[0]]['fw']=='bmi-sim11') != (direction is not None):
-        raise ValueError('Physical order requires bmi-sim11 and --direction from_supply or to_supply')
+    if (agents[IDS[0]]['fw'] in MAPPED_FW) != (direction is not None):
+        raise ValueError('Physical order requires bmi-sim11/12 and --direction from_supply or to_supply')
     slots=slot_maps(direction) if direction else [(i,None) for i in IDS]
     if not 1<=n<=3000 or schedule not in range(32):
         raise ValueError("invalid simulation parameters")
@@ -158,7 +162,7 @@ def run(n,schedule,direction=None):
         for k,tr in sorted(turns.items()):
             for slot in range(6):
                 block=tr.table(DATA,slot)
-                if block:
+                if block is not None:
                     f.write(struct.pack('<HHH',k,slot,len(block)//2))
                     f.write(block)
     agents=state()

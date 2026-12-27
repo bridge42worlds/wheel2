@@ -12,28 +12,64 @@ button{cursor:pointer;font-weight:600}button:disabled{opacity:.4;cursor:default}
 .row{display:flex;gap:10px;flex-wrap:wrap;margin:10px 0}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
 td,th{text-align:left;white-space:nowrap;padding:9px 12px;border-bottom:1px solid #ebeff3}th,small{color:#536d80;font-size:14px}
 .ok{color:#00685e}.bad{color:#9d4100}#msg{font-weight:600}p{max-width:90ch}
+.controls{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end}
+.controls label{display:grid;gap:4px;min-width:0;max-width:100%;font-size:14px;color:#536d80}
+.controls select{width:100%;font-size:15px;color:#173349;min-width:0}
+.controls label:last-child{flex:1 1 255px}
+#advice{margin-top:16px;font-variant-numeric:tabular-nums}
+#advice p{margin:6px 0}
+.diagnosis{display:grid;grid-template-columns:minmax(245px,37%) minmax(0,1fr);gap:24px;align-items:start;margin-top:12px}
+.diagnosis figure{margin:0;text-align:center}
+.diagnosis svg{display:block;width:100%;max-width:355px;margin:auto}
+.diagnosis figcaption{font-size:13px;color:#536d80}
+.facts{display:flex;flex-wrap:wrap;gap:10px 24px;border-bottom:1px solid #d6e0e6;padding-bottom:12px}
+.facts strong{display:block;font-size:17px}
+.diagnosis h3{font-size:16px;margin:14px 0 6px}
+.findings{list-style:none;padding:0;margin:0 0 6px;font-size:15px}
+.findings li{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 10px;padding:7px 0;border-bottom:1px solid #ebeff3}
+.move{color:#00685e}
+.gap{color:#ae2c32}
+.tight{color:#945a06}
+.blocked{color:#8c3b69}
+#profileHint{display:block;overflow-wrap:anywhere}
+@media(max-width:735px){
+ main{padding:12px 9px}section{padding:14px}
+ .controls label{flex:1 1 240px}
+ .diagnosis{grid-template-columns:minmax(0,1fr);gap:12px}
+}
 </style>
 <main>
 <a href="/" target="_top">← Установка</a> · <a href="/docs/bmi_windows.html" target="_blank" rel="noopener">Руководство BMI160</a>
 <h1>Калибровка колеса · BMI160</h1>
 <small>±8 g · 4 датчика на агенте · 18° · прошивка bmi-cal2</small>
+<section id="geometry">
+<h2>Обороты и стыки окон</h2>
+<div class="controls">
+<label>Установка<select id="wheel">
+<option value="1">Колесо 1</option>
+<option value="2">Колесо 2</option>
+<option value="">Другой стенд</option>
+</select></label>
+<label>Порядок прохода верхней точки<select id="direction">
+<option value="">Выберите направление</option>
+<option value="from_supply">От питания · 1 → 24</option>
+<option value="to_supply">К питанию · 24 → 1</option>
+<option value="manual" hidden>Порядок каналов 1234</option>
+</select></label>
+<label>Источник расчёта<select id="profile" aria-label="Профиль"><option value="">Текущая запись</option></select></label>
+</div>
+<div id="advice" role="status"></div>
+</section>
 <section>
 <h2>Температура микросхем, °C</h2>
 <div id="temperatures" style="overflow:auto"></div>
 <small>ESP32 и датчики нагреваются сами. Это температура кристаллов, а не воздуха. Прочерк означает отсутствие свежего измерения. Ошибки XYZ и температуры суммируются с момента загрузки. Номер IMU соответствует порядку каналов прошивки. Для №24 порядок A68, A69, B68, B69.</small>
 <h2>Запись с одного колеса</h2>
-<label for="direction">В каком порядке датчики проходят верхнюю точку?</label>
 <div class="row">
-<select id="direction">
-<option value="">Выберите направление</option>
-<option value="from_supply">Колесо 1 · от питания, 1 → 24</option>
-<option value="to_supply">Колесо 1 · к питанию, 24 → 1</option>
-<option value="manual">Другой стенд · порядок каналов 1234</option>
-</select>
 <label for="agents">Агенты</label><input id="agents" value="" readonly size="20">
 </div>
 <div id="layout"></div>
-<details><summary style="cursor:pointer;color:#02675f;padding:8px 0">Схема обода и распайка всех шести ячеек</summary>
+<details id="wiring"><summary style="cursor:pointer;color:#02675f;padding:8px 0">Схема обода и распайка всех шести ячеек</summary>
 <a href="/docs/img/wheel1_map.svg" target="_blank" rel="noopener"><img src="/docs/img/wheel1_map.svg" style="width:100%;min-width:740px" alt="Нумерация от питания и каналы 24 датчиков" loading="lazy"></a></details>
 <small>Места пронумерованы от питания. Каналы 1, 2, 3, 4 соответствуют A68, B68, A69, B69. Для каждого направления нужна своя запись калибровки.</small>
 <div class="row">
@@ -42,22 +78,24 @@ td,th{text-align:left;white-space:nowrap;padding:9px 12px;border-bottom:1px soli
 <span id="clockStatus" aria-live="polite"></span>
 <small id="beacons" title="Платы отчитываются в разное время. Разность счётчиков не равна числу потерь."></small>
 <button id="start" disabled>Начать запись</button><button id="stop">Завершить</button>
-<button id="fit">Рассчитать</button><button id="save">Сохранить профиль</button>
+<button id="fit" disabled>Рассчитать</button><button id="save" disabled>Сохранить профиль</button>
 </div>
 <p>Моторы управляются отдельно. Сначала запишите покой. Затем нужны две устойчивые скорости с разницей не менее 25%. Запишите по 30 секунд на каждой и ещё 12 секунд для проверки. Направление вращения должно оставаться одним и тем же.</p>
 <small>В памяти остаются последние 10 минут. Новая запись заменит предыдущую. Сохранение создаёт файл без изменения настроек агентов.</small>
 <p id="status"></p><div id="live"></div><div id="msg" role="status"></div>
 </section>
-<section><h2>Поправки датчиков</h2><div id="models">После записи нажмите «Рассчитать».</div></section>
-<section><h2>Перекрытие соседних окон</h2><div id="edges">Полный круг требует шести агентов с общей меткой времени.</div>
+<section id="fitDetails"><h2>Поправки датчиков текущей записи</h2><div id="models">После записи нажмите «Рассчитать».</div>
+<h2>Перекрытие соседних окон</h2><div id="edges">Полный круг требует шести агентов с общей меткой времени.</div>
 <small>Положительное перекрытие — расчётная оценка. Разброс показывает отклонение от медианы. Систематическую ошибку синхронизации проверяем отдельно.</small></section>
 <section>
 <h2>Окна по профилю · 18° · ±8 g</h2>
-<p>Сверьте направление с профилем. Для карты первого колеса нужны шесть плат bmi-air3 с обменом или bmi-win2 только для окон. В bmi-air3 можно задать 1–3000 рабочих оборотов, в bmi-win2 оставьте 240. Первый проход служит для выравнивания. Моторы управляются отдельно.</p>
-<div class="row"><select id="profile" aria-label="Профиль"></select>
+<p>Сверьте направление с профилем. Для карты нужны шесть одинаковых прошивок. В bmi-air4 основной режим — ESP-NOW 2.0, в bmi-air3 доступна общая таблица по UDP. Для bmi-win2 оставьте 240 оборотов и автоматический режим. Первый проход служит для выравнивания. Моторы управляются отдельно.</p>
+<div class="row"><label>Излучение <select id="airMode"><option value="">Авто по версии</option><option value="N1">ESP-NOW · общая таблица</option><option value="N2">ESP-NOW · только свои</option><option value="U1">UDP · общая таблица</option><option value="U2">UDP · только свои</option></select></label>
+<label><input type="checkbox" id="airObserve"> Сравнить списки на сервере (ESP-NOW через №10)</label></div>
+<small id="profileHint"></small><a href="#geometry">Выбор профиля и геометрия ↑</a>
+<div class="row">
 <label>Оборотов <input type="number" min="1" max="3000" step="1" value="240" id="airTurns"></label>
 <button id="apply" disabled>Применить и начать</button><button id="disarm">Остановить сбор</button></div>
-<small id="profileHint"></small>
 <div id="notice" role="status"></div><div id="boards"></div>
 <div id="radioStats"></div>
 <small>Подтверждение — совпадение номера запуска в свежих отчётах всех выбранных агентов. Потери привязки до первого окна в число пропусков не входят.</small>
@@ -81,23 +119,145 @@ function table(id,heads,rows){
  }
  el(id).replaceChildren(t)
 }
-let busy=false, layouts={}, channels=[], recording=false, clockActive=false, profileDirs={}
-let justSaved=''
+let busy=false, maps={}, channels=[], recording=false, clockActive=false, profileDirs={}
+let profiles=[], profileWheels={}, adviceByFile={}, liveFit=null, generation=null, sessionInfo=null
+let justSaved='', lastAdvice='', optionsKey='', firstList=true
+const link=new URLSearchParams(location.search)
+if(['1','2'].includes(link.get('wheel')))el('wheel').value=link.get('wheel')
 const dirNames={from_supply:'1 → 24',to_supply:'24 → 1',manual:'Без карты'}
 const direction=()=>el('direction').value
+const wheelId=()=>Number(el('wheel').value)||null
+const mapped=(id=wheelId())=>maps[id]?.from_supply?.length===24&&maps[id]?.to_supply?.length===24
+const fileWheel=file=>Object.hasOwn(profileWheels,file)?profileWheels[file]:
+  (['from_supply','to_supply'].includes(profileDirs[file])?1:null)
+const sourceWheel=d=>d.wheel??(d.layout?.length===24&&d.direction!=='manual'?1:null)
+const titleOf=(wheel,dir)=>wheel?'Колесо '+wheel+' · '+(dirNames[dir]||'—'):'Другой стенд'
+const fmt=(v,n=2)=>Number.isFinite(v)?v.toFixed(n).replace('.',','):'—'
+function add(parent,tag,txt,cls){
+ const node=document.createElement(tag)
+ if(txt!=null)node.textContent=txt
+ if(cls)node.className=cls
+ parent.append(node)
+ return node
+}
+const seamColors={ok:'#6ba9a2',gap:'#c33137',blocked:'#983767',tight:'#bc7408'}
+function drawRing(parent,d){
+ const figure=add(parent,'figure')
+ // Place numbering stays fixed even when passage is reversed.
+ const xy=(i,r)=>[180+r*Math.sin(Math.PI*i/12),190-r*Math.cos(Math.PI*i/12)].map(x=>x.toFixed(2)).join(' ')
+ const edgeAt=new Map(d.edges.map(e=>[e.a,e]))
+ const moves=new Set(d.moves.map(m=>m.place))
+ const parts=['<svg viewBox="0 0 360 362" role="img" aria-label="Карта стыков. Места от 1 до 24 по часовой стрелке от питания"><text x="180" y="16" text-anchor="middle" font-size="12" fill="#536d80">ПИТАНИЕ</text><path d="M180 21v17" stroke="#536d80"/>']
+ for(let p=1;p<=24;p++){
+  const status=edgeAt.get(p)?.status, color=seamColors[status]||'#d6e0e6'
+  parts.push('<path d="M'+xy(p-.49,131)+' A131 131 0 0 1 '+xy(p+.49,131)+'" fill="none" stroke="'+color+'" stroke-width="'+(status==='ok'?4:11)+'" stroke-linecap="round"/>')
+ }
+ for(let p=1;p<=24;p++){
+  const [x,y]=xy(p-.5,154).split(' '),move=moves.has(p)
+  parts.push('<circle cx="'+x+'" cy="'+y+'" r="15" fill="'+(move?'#00685e':'#ecf3f6')+'"/><text x="'+x+'" y="'+y+'" dy="5" text-anchor="middle" font-weight="600" font-size="15" fill="'+(move?'white':'#173349')+'">'+p+'</text>')
+ }
+ const reserve=Math.min(...d.edges.map(e=>e.reserve_deg))
+ parts.push('<g text-anchor="middle" fill="#173349"><text x="180" y="135" font-size="14">Расчёт по 24 датчикам</text><text x="180" y="181" font-weight="700" font-size="42">'+fmt(d.rpm)+'</text><text x="180" y="202" font-size="15">об/мин</text><text x="180" y="241" font-size="14">Мин. запас с разбросом</text><text x="180" y="264" font-size="19" font-weight="600">'+fmt(reserve,3)+'°</text></g></svg>')
+ figure.innerHTML=parts.join('')
+ add(figure,'figcaption','Шаг на схеме условный. Толстые дуги отмечают проблемные стыки.'+(moves.size?' Тёмные номера — места для сдвига.':''))
+}
+function showAdvice(){
+ const file=el('profile').value, w=wheelId(), dir=file?profileDirs[file]:liveFit?.direction
+ const advice=file?adviceByFile[file]:liveFit?.advice
+ const key=JSON.stringify([w,mapped(),direction(),file,dir,sourceWheel(liveFit||{}),advice,recording])
+ el('fitDetails').hidden=!!file||!liveFit||sourceWheel(liveFit)!==w||(!!direction()&&dir!==direction())
+ if(key===lastAdvice)return
+ lastAdvice=key
+ const root=el('advice')
+ root.replaceChildren()
+ if(!w)return add(root,'small','Для расчёта оборотов и сдвигов нужна физическая карта колеса.')
+ if(!mapped())return add(root,'small','Для колеса '+w+' пока нет разметки 24 датчиков.','bad')
+ if(!file&&(!liveFit||sourceWheel(liveFit)!==w||(direction()&&dir!==direction()))){
+  return add(root,'small',recording?'Идёт запись. После завершения появятся расчёт и схема стыков.':'Завершите запись или выберите сохранённый профиль.')
+ }
+ add(root,'small',titleOf(w,dir)+' · '+(file||'текущая запись')+(direction()&&dir!==direction()?' · направление отличается от выбора':''),
+      direction()&&dir!==direction()?'bad':'')
+ if(!advice||advice.error||advice.edges?.length!==24||!Number.isFinite(advice.rpm)){
+  return add(root,'p',advice?.error||'Пока не хватает данных для расчёта по 24 местам. Проверьте модели, порядок и общие метки времени.','bad')
+ }
+ const grid=add(root,'div',null,'diagnosis')
+ drawRing(grid,advice)
+ const details=add(grid,'div'), facts=add(details,'div',null,'facts')
+ for(const [label,value] of [
+  ['Радиусы, мм',fmt(advice.r_min_mm,1)+' – '+fmt(advice.r_max_mm,1)],
+  ['Остаток вверху, RMS',fmt(advice.rms_g,4)+' g'],
+  ['Худший вверху'+(advice.worst_place?' · место '+advice.worst_place:''),fmt(advice.worst_g,4)+' g']]){
+  const item=add(facts,'div')
+  add(item,'small',label)
+  add(item,'strong',value)
+ }
+ add(details,'small','Скорость минимизирует среднеквадратичное ускорение в верхней точке. Настройки мотора не меняются.')
+ if(!advice.within_speed)add(details,'p','Расчётная скорость вне рабочего диапазона трекера.','bad')
+ if(advice.ready===false)add(details,'p','Профиль доступен только для диагностики. '+(advice.reason||''),'bad')
+ const problems=advice.edges.filter(e=>e.status!=='ok')
+ if(!problems.length)add(details,'p','Все 24 стыка имеют расчётный запас не меньше 1° с учётом разброса.','ok')
+ else{
+  add(details,'h3','Стыки для проверки · '+problems.length)
+  const list=add(details,'ul',null,'findings')
+  for(const e of problems){
+   const row=add(list,'li')
+   const desc=e.status==='gap'?(e.overlap_deg<0?'Разрыв '+fmt(-e.overlap_deg,3)+'° · '+fmt(-e.overlap_deg*1000/(advice.rpm*6))+' мс':'Касание окон'):
+     e.status==='blocked'?'Шаг или разброс вне допуска':'Малый запас'
+   add(row,'b',e.a+' → '+e.b+' · '+desc,e.status)
+   add(row,'span','Шаг '+fmt(e.step_deg,3)+'° · запас '+fmt(e.reserve_deg,3)+'°')
+  }
+  add(details,'small','Запас равен 18° минус шаг и разброс. Для проверки непрерывности нужны времена окон на стенде.')
+ }
+ if(!advice.feasible)add(details,'p','Надёжный план сдвигов не найден. Проверьте порядок, синхронизацию и повторите калибровку.','bad')
+ else if(advice.moves.length){
+  add(details,'h3','Сдвинуть вдоль обода')
+  const list=add(details,'ul',null,'findings')
+  for(const m of advice.moves){
+   const row=add(list,'li')
+   add(row,'span','Место '+m.place+' · №'+m.agent+' '+m.channel)
+   const toward=m.mm>0?m.place%24+1:(m.place+22)%24+1
+   add(row,'b',fmt(Math.abs(m.mm),1)+' мм к месту '+toward,'move')
+  }
+  const after=Math.min(...advice.edges.map(e=>18-e.after_deg-e.spread_deg))
+  add(details,'p','Расчётный минимальный запас после сдвигов с тем же разбросом '+fmt(after,3)+'°.','ok')
+  add(details,'small','Сдвигайте от исходных меток в сторону указанного соседа. Номера идут от ввода питания и при реверсе сохраняются. После перестановки повторите калибровку.')
+ }
+}
+function listProfiles(prefer){
+ const w=wheelId(),sel=el('profile')
+ const files=profiles.filter(p=>fileWheel(p)===w)
+ const key=JSON.stringify([w,files.map(p=>[p,profileDirs[p]])])
+ if(key!==optionsKey){
+  optionsKey=key
+  const prev=sel.value
+  sel.replaceChildren(new Option('Текущая запись',''),...files.map(p=>new Option((dirNames[profileDirs[p]]||'Повреждён')+' · '+p,p)))
+  if(files.includes(prev))sel.value=prev
+ }
+ if(prefer!==undefined)sel.value=files.includes(prefer)?prefer:''
+ checkProfile()
+}
 function checkProfile(){
  const file=el('profile').value
- const match=!!file&&!!direction()&&profileDirs[file]===direction()
- el('apply').disabled=!match
+ const match=!!file&&!!direction()&&profileDirs[file]===direction()&&fileWheel(file)===wheelId()
+ const advice=adviceByFile[file]
+ const blocked=!!wheelId()&&(!mapped()||!advice||advice.ready===false||!!advice.error)
+ el('apply').disabled=!match||blocked||recording
  el('disarm').disabled=!file
- el('profileHint').textContent=!file?'Нет сохранённых профилей':match?'Направление совпадает':'Выберите профиль для указанного направления'
+ el('profileHint').textContent=!file?'Выберите сохранённый профиль в разделе «Обороты и стыки окон».':
+    titleOf(fileWheel(file),profileDirs[file])+' · '+file+' · '+(blocked?'Только диагностика':recording?'Идёт запись':match?'Направление совпадает':'Подтвердите соответствующее направление')
+ showAdvice()
 }
 el('profile').onchange=checkProfile
 function showLayout(){
- const mode=direction(), rows=layouts[mode]
+ const mode=direction(), rows=maps[wheelId()]?.[mode]
+ const sameSession=sessionInfo&&sessionInfo.wheel===wheelId()&&(!mode||sessionInfo.direction===mode)
+ el('fit').disabled=!sameSession
+ el('save').disabled=recording||!sameSession
  el('agents').readOnly=mode!=='manual'
  el('agents').disabled=recording
- el('direction').disabled=recording
+ el('wheel').disabled=recording
+ el('direction').disabled=recording||!mapped()
+ el('wiring').hidden=wheelId()!==1
  el('start').disabled=recording||(!rows&&mode!=='manual')
  el('clockOn').disabled=clockActive||(!rows&&mode!=='manual')
  if(!rows){el('layout').replaceChildren();return}
@@ -107,6 +267,12 @@ function showLayout(){
    const group=rows.slice(i*4,i*4+4)
    return [a,group.map(r=>r[1]).join(''),...group.map(([,ch,pos])=>pos+' · '+channels[ch-1])]
  }))
+}
+el('wheel').onchange=()=>{
+ el('direction').value=wheelId()?'':'manual'
+ el('agents').value=''
+ showLayout()
+ listProfiles()
 }
 el('direction').onchange=()=>{
  el('agents').value=''
@@ -118,7 +284,7 @@ async function refresh(action=''){
  busy=true
  try{
  const post=action && action!=='fit'
- const r=await fetch('/api/bmi-cal'+(action==='fit'?'?fit=1':''),post?{method:'POST',body:JSON.stringify({action,direction:direction(),agents:el('agents').value.trim().split(/[, ]+/).map(Number)})}:{cache:'no-store'})
+ const r=await fetch('/api/bmi-cal'+(action==='fit'?'?fit=1':''),post?{method:'POST',body:JSON.stringify({action,wheel:wheelId(),direction:direction(),agents:el('agents').value.trim().split(/[, ]+/).map(Number)})}:{cache:'no-store'})
  const d=await r.json()
  if(!r.ok||d.error)throw Error(d.error||r.status)
  if(d.temperatures)table('temperatures',['№','Прошивка','Состояние','ESP32','IMU 1','IMU 2','IMU 3','IMU 4','Ошибки XYZ','Ошибки °C'],d.temperatures.map(t=>{
@@ -141,65 +307,92 @@ async function refresh(action=''){
  if(action)el('msg').textContent=''
  if(d.saved){justSaved=d.saved;el('msg').textContent='Сохранено в bmi-cal/'+d.saved;await windows();return}
  el('status').textContent=d.active?'Идёт запись':d.agents.length?'Запись остановлена':'Ожидание записи'
- if(d.agents.length)el('status').textContent+=' · '+dirNames[d.direction||'manual']+' · '+d.agents.join(' → ')
- if(d.wheel1){layouts=d.wheel1;channels=d.channels}
+ if(d.agents.length)el('status').textContent+=' · '+titleOf(sourceWheel(d),d.direction)+' · '+d.agents.join(' → ')
+ if(d.wheels||d.wheel1){maps=d.wheels||{1:d.wheel1};channels=d.channels}
+ const newSession=generation!==d.generation
+ if(newSession){
+   generation=d.generation
+   liveFit=null
+   el('models').replaceChildren()
+   el('edges').replaceChildren()
+ }
  recording=d.active
- if(d.active){el('direction').value=d.direction||'manual';el('agents').value=d.agents.join(' ')}
+ sessionInfo=d.agents.length?{wheel:sourceWheel(d),direction:d.direction||'manual'}:null
+ if(d.active||d.sensors){
+   el('wheel').value=String(sourceWheel(d)??'')
+   el('direction').value=d.direction||'manual'
+   el('agents').value=d.agents.join(' ')
+ }
  showLayout()
  el('stop').disabled=!d.active
- el('fit').disabled=!d.agents.length
- el('save').disabled=d.active||!d.agents.length
- if(action==='start'){el('models').replaceChildren();el('edges').replaceChildren()}
  table('live',['Агент','Датчики','Отсчётов на датчик','Ошибки чтения','Возраст пакета, с'],d.agents.map(a=>{
  const p=d.info[a]
  return [a,[1,2,3,4].filter(i=>p.mask&(1<<(i-1))).join(' · ')||'—',p.samples,p.errors,p.rx?Math.max(0,Date.now()/1000-p.rx).toFixed(1):'—']
  }))
  if(d.sensors){
+ liveFit=d
  const names=new Map(d.sensors.map(s=>[s.agent+'/'+s.sensor,s.place?s.place+' · №'+s.agent+' '+s.channel:s.agent+'/'+s.sensor]))
  table('models',['Место · плата и канал','Отрезки','Смещение XYZ, mg','Радиус, мм','Ошибка проверки, mg','Статус'],d.sensors.map(s=>[names.get(s.agent+'/'+s.sensor),s.segments,s.model?.bias_mg.join(' / '),s.model?.r_mm,s.holdout_mg,s.state]))
  table('edges',['Пара','Шаг, °','Перекрытие, °','Разброс, °','Статус'],d.edges.map(e=>[names.get(e.from.join('/'))+' → '+names.get(e.to.join('/')),e.step_deg,e.overlap_deg,e.spread_deg,e.state]))
  }
+ listProfiles(d.sensors||action==='start'||(newSession&&d.active)?'':undefined)
+ if(d.advice&&(action==='stop'||action==='fit'))el('geometry').scrollIntoView({block:'start'})
  }catch(e){el('msg').textContent=e.message}finally{busy=false}
 }
 for(const id of ['start','stop','fit','save'])el(id).onclick=()=>refresh(id)
 refresh();setInterval(()=>refresh(),2500)
-let revision=null, targets=[], stale=false, expectedMaps={}
+let revision=null, targets=[], stale=false, expectedMaps={}, windowsSeq=0
 async function windows(action){
  try{
   if(action){
-   const r=await fetch('/api/bmi-cal',{method:'POST',body:JSON.stringify({action,profile:el('profile').value,direction:direction(),turns:Number(el('airTurns').value)})})
+   const r=await fetch('/api/bmi-cal',{method:'POST',body:JSON.stringify({action,wheel:wheelId(),profile:el('profile').value,direction:direction(),turns:Number(el('airTurns').value),mode:el('airMode').value||null,observe:el('airObserve').checked})})
    const res=await r.json()
    if(!r.ok||res.error)throw Error(res.error||r.status)
    revision=res.revision
    targets=res.sent
    expectedMaps=res.maps||{}
    stale=res.offline.length>0
-   el('notice').textContent='Команда '+revision+' отправлена платам '+targets.join(', ')+(stale?' · недоступны '+res.offline.join(', '):'')
+   el('notice').textContent='Команда '+revision+' отправлена платам '+targets.join(', ')+(stale?' · недоступны '+res.offline.join(', '):'')+(res.observer_warning?' · '+res.observer_warning:'')
   }
+  const request=++windowsSeq
   const r=await fetch('/api/bmi-windows',{cache:'no-store'})
   const d=await r.json()
-  const sel=el('profile')
-  if(JSON.stringify(d.directions)!==JSON.stringify(profileDirs)){
-    profileDirs=d.directions
-    const prev=sel.value
-    sel.replaceChildren(...d.profiles.map(p=>new Option((dirNames[profileDirs[p]]||'Повреждён')+' · '+p,p)))
-    if(d.profiles.includes(prev))sel.value=prev
+  if(request!==windowsSeq)return
+  if(!r.ok||d.error)throw Error(d.error||r.status)
+  profiles=d.profiles
+  profileDirs=d.directions
+  profileWheels=d.profile_wheels||{}
+  adviceByFile=d.advice||{}
+  let prefer
+  if(firstList){
+    firstList=false
+    const file=link.get('profile')
+    if(!recording&&!liveFit&&file){
+     if(!link.has('wheel')&&profiles.includes(file)){
+      el('wheel').value=String(fileWheel(file)??'')
+      el('direction').value=wheelId()?'':'manual'
+      showLayout()
+     }
+     if(profiles.includes(file)&&fileWheel(file)===wheelId())prefer=file
+     else el('msg').textContent='Запрошенный профиль для выбранного колеса не найден.'
+    }
   }
-  if(justSaved&&d.profiles.includes(justSaved)){sel.value=justSaved;justSaved=''}
-  checkProfile()
+  if(justSaved&&profiles.includes(justSaved)){prefer=justSaved;justSaved=''}
+  listProfiles(prefer)
   table('boards',['Агент','Каналы','Запуск','Об/мин','Окно, мс','Полных / начато','Пропуски','ABS с ±1','Таблиц собрано','Отправлено / циклов','Услышаны все 6','Последний пакет, пик мс','Состояние'],d.boards.map(b=>{
     const p=b.report||{}
     const target=p.target??(p.air?241:240)
     const end=p.armed===target
-    const done=p.air&&p.air.heard_all<target-1?'Сбор окон окончен, обмен неполный':p.good!==target||p.miss?'Есть пропуски':'Завершено'
+    const solo=p.radio==='U2'||p.radio==='N2'
+    const done=p.air&&(solo?p.air.sent:p.air.heard_all)<target-1?(solo?'Передача неполная':'Сбор окон окончен, обмен неполный'):p.good!==target||p.miss?'Есть пропуски':solo?'Свои переданы в очередь':'Завершено'
     const status=b.age>5?'Нет связи':p.fault?'Ошибка '+p.fault:targets.includes(b.agent)&&revision!==p.rev?'Ждём ответа':!p.rev?'Ожидание':end?done:p.armed?'Сбор':'Поиск фазы'
     const mismatch=expectedMaps[b.agent]&&p.rev===revision&&String(p.map)!==expectedMaps[b.agent]
-    return [b.agent,p.map||null,p.rev,p.period?(60e6/p.period).toFixed(2):null,p.width?(p.width/1000).toFixed(2):null,(p.good??0)+' / '+(p.armed??0),p.miss,p.abs,p.air?.formed,p.air?(p.air.sent+" / "+p.air.rounds):null,p.air?.heard_all,p.air?.peak_ms,mismatch?'Нет совпадения карты':status]
+    return [b.agent,p.map||null,p.rev,p.period?(60e6/p.period).toFixed(2):null,p.width?(p.width/1000).toFixed(2):null,(p.good??0)+' / '+(p.armed??0),p.miss,p.abs,solo?null:p.air?.formed,p.air?(p.air.sent+" / "+p.air.rounds):null,solo?null:p.air?.heard_all,p.air?.peak_ms,mismatch?'Нет совпадения карты':status]
   }))
   const live=d.boards.filter(b=>b.report?.capture)
-  if(live.length)table('radioStats',['Агент','Цель, об.','FIFO, байт','Ошибки I²C','Ошибки границ','Разногласия расчётов','Запросы / повторы DATA','Запросы / повторы AIR','Приём, пик мс','Пропущено START'],live.map(b=>{
+  if(live.length)table('radioStats',['Агент','Режим','ESP-NOW RX / TX, ошибки с загрузки','Цель, об.','FIFO, байт','Ошибки I²C','Ошибки границ','Разногласия расчётов','Запросы / повторы DATA','Запросы / повторы AIR','Приём, пик мс','Пропущено START'],live.map(b=>{
    const p=b.report,c=p.capture
-   return [b.agent,p.rev?p.target-1:null,c.peak,c.io,c.off+c.late+c.full,p.edges[0]+p.edges[1]-p.edges[2],p.local_fix.slice(0,2).join(' / '),p.repairs.join(' / '),p.rt[2],p.start_gaps]
+   return [b.agent,p.radio,p.radio_v?p.now_drop+' / '+p.now_fail:null,p.rev?p.target-1:null,c.peak,c.io,c.off+c.late+c.full,p.edges[0]+p.edges[1]-p.edges[2],p.local_fix.slice(0,2).join(' / '),p.repairs.join(' / '),p.rt[2],p.start_gaps]
   }))
   else el('radioStats').replaceChildren()
  }catch(e){el('notice').textContent=e.message}
@@ -209,7 +402,7 @@ windows();setInterval(()=>windows(),2500)
 async function clockCommand(action){
  try{
   const agents=el('agents').value.trim().split(/[, ]+/).map(Number)
-  const r=await fetch('/api/bmi-cal',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,agents,seconds:300})})
+  const r=await fetch('/api/bmi-cal',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,wheel:wheelId(),direction:direction(),agents,seconds:300})})
   const d=await r.json()
   if(!r.ok||d.error)throw Error(d.error||r.status)
   el('msg').textContent=''

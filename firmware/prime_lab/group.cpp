@@ -13,6 +13,15 @@
 #include "prime_log.h"
 #include "psram.h"
 #include "rim_sensors.h"
+#if defined(BMI_RADIO) || defined(BMI_MOTOR_BRIDGE)
+#include "wheel_bridge_wire.h"
+#endif
+#ifdef BMI_RADIO
+namespace p3 { namespace bmi25 { bool onWheelFrame(const uint8_t* data, int len); } }
+#endif
+#ifdef BMI_MOTOR_BRIDGE
+#include "wheel_bridge.h"
+#endif
 
 namespace group {
 
@@ -326,6 +335,65 @@ static volatile bool  s_tx_done = false;   // отчёт радио пришёл
 
 static volatile bool  s_radio_off = false;   // Wi-Fi выключен на шаге (radio_pause): кадры не отправлять
 
+#if defined(BMI_RADIO) || defined(BMI_MOTOR_BRIDGE)
+static bool hasWheelV2() {
+#if defined(ESP_NOW_MAX_DATA_LEN_V2)
+  uint32_t v = 0;
+  return ESP_NOW_MAX_DATA_LEN_V2 >= bwt::frameLimit && esp_now_get_version(&v) == ESP_OK
+      && (v == 2 || v == 0x200 || v == 0x20000 || v == 0x02000000);
+#else
+  return false;
+#endif
+}
+#endif
+
+#ifdef BMI_RADIO
+// W5 frames keep the original 600-byte limit. Only BWT1 uses this short lane.
+// Both lanes are drained solely by the group task, with one send outstanding.
+struct WheelFrame { uint32_t at; uint16_t len; uint8_t data[bwt::frameLimit]; };
+static QueueHandle_t wheelQ;
+static volatile bool wheelEnabled;
+static uint32_t wheelPending, wheelFailures;
+
+bool wheelReady() { return wheelEnabled && !s_radio_off; }
+uint32_t wheelTxFailures() { return __atomic_load_n(&wheelFailures, __ATOMIC_RELAXED); }
+bool wheelSend(const uint8_t* data, int len) {
+  if (!wheelReady() || !bwt::isFrame(data,len)) return false;
+  static WheelFrame tx; // sole producer is the BMI radio task
+  tx.at = micros();
+  tx.len = uint16_t(len);
+  memcpy(tx.data, data, len);
+  return xQueueSend(wheelQ, &tx, 0) == pdTRUE;
+}
+
+static void finishWheelSend(bool success) {
+  if (__atomic_exchange_n(&wheelPending, 0u, __ATOMIC_RELAXED) && !success)
+    __atomic_fetch_add(&wheelFailures, 1u, __ATOMIC_RELAXED);
+}
+
+static void kickWheel() {
+  static WheelFrame f;
+  if (!wheelReady() || xQueueReceive(wheelQ, &f, 0) != pdTRUE) return;
+  ++s_stats.tx;
+  if (uint32_t(micros()-f.at) > 8000 || !set_rate(BCAST, 24)) {
+    ++s_stats.tx_drop;
+    __atomic_fetch_add(&wheelFailures, 1u, __ATOMIC_RELAXED);
+    return;
+  }
+  restore_rate = true;
+  s_tx_done = false;
+  __atomic_store_n(&wheelPending, 1u, __ATOMIC_RELAXED);
+  if (esp_now_send(BCAST, f.data, f.len) == ESP_OK) {
+    s_tx_busy = true;
+    s_tx_t0 = now_us();
+  } else {
+    finishWheelSend(false);
+    ++s_tx_fail;
+    ++s_stats.tx_err;
+  }
+}
+#endif
+
 static void tx_kick() {
   if (s_radio_off) {                         // радио выключено: очередь — в корзину, радио не трогать
     s_txq_n = 0;
@@ -333,6 +401,9 @@ static void tx_kick() {
     return;
   }
   if (s_tx_busy && (s_tx_done || now_us() - s_tx_t0 > 50000)) {
+#ifdef BMI_RADIO
+    if (!s_tx_done) finishWheelSend(false);
+#endif
     if (!s_tx_done) ++s_stats.tx_stuck;      // отчёта нет 50 мс — считаем кадр ушедшим
     s_tx_busy = false;
   }
@@ -341,6 +412,9 @@ static void tx_kick() {
     if(!set_rate(BCAST)) {++s_stats.tx_err;}
     restore_rate=false;
   }
+#ifdef BMI_RADIO
+  if (!s_tx_busy) kickWheel();
+#endif
   while (!s_tx_busy && s_txq_n > 0) {
     TxFrame& f = s_txq[s_txq_head];
     if (f.t_ok && now_us() < f.t_ok) break;        // кадр рассеяния ждёт своего окна
@@ -2472,7 +2546,9 @@ static void apply_cfg(const GenConfig& c) {
     portEXIT_CRITICAL(&s_mux);
     s_ph = PH_OFF;
     s_txq_n = 0;
+#ifndef BMI_RADIO
     s_tx_busy = false;
+#endif
     memset(s_pend_ok, 0, sizeof s_pend_ok);
     if (was_on) Serial.printf("GRP stop cid=%lu cycles=%lu\n", (unsigned long)c.cid, (unsigned long)s_stats.cycles);
     return;
@@ -2543,8 +2619,13 @@ static void apply_cfg(const GenConfig& c) {
   s_tx_fail = 0;
   for (int i = 0; i < MAX_GROUP; ++i) s_ok_to[i] = s_fail_to[i] = 0;
   s_txq_n = 0;                                       // кадры прошлой настройки не нужны
+#ifdef BMI_RADIO
+  // A control update must not release the shared lane before its callback.
+  restore_rate = true;
+#else
   s_tx_busy = false;
   set_rate(BCAST);
+#endif
   s_nbytes = c.bits / 8;
   s_bn_unit = max(32, (int)s_nbytes);                // блок шума: на всё число (XOR, умножение) и не меньше 32
   s_bn_max = min(8, (int)(sizeof s_bn / s_bn_unit));
@@ -2733,6 +2814,18 @@ static void task(void*) {
 
 static void on_recv(const esp_now_recv_info_t* info, const uint8_t* data, int len) {   // задача Wi-Fi
   static Event ev;
+#if defined(BMI_RADIO) || defined(BMI_MOTOR_BRIDGE)
+  if (bwt::isFrame(data,len)) {
+#ifdef BMI_MOTOR_BRIDGE
+    if (info) wheelBridge::receive(info->src_addr, data, len);
+#endif
+#ifdef BMI_RADIO
+    p3::bmi25::onWheelFrame(data,len);
+#endif
+    return;
+  }
+  if (!s_evq) return;
+#endif
   if (len < (int)sizeof(Hdr) || len > (int)MSG_MAX || data[0] != 'W' || data[1] != VER) return;
   ev.kind = EV_RX;
   ev.t = esp_timer_get_time();
@@ -2744,6 +2837,9 @@ static void on_recv(const esp_now_recv_info_t* info, const uint8_t* data, int le
 }
 
 static void on_sent(const esp_now_send_info_t* info, esp_now_send_status_t st) {
+#ifdef BMI_RADIO
+  finishWheelSend(st == ESP_NOW_SEND_SUCCESS);
+#endif
   ++s_tx_cb;
   int p = -1;                                       // кому был кадр
   if (info && info->des_addr)
@@ -2844,21 +2940,42 @@ void set_alive_rate(uint8_t hz) { s_alive_hz = hz < 1 ? 1 : hz > 20 ? 20 : hz; }
 // Шаг без радио (prime_lab.ino, настройка ro): пока Wi-Fi выключен, ни пульса, ни кадров. После включения
 // Wi-Fi драйвер поднят заново, и ESP-NOW с ним сброшен — поднять и вернуть адресатов текущей настройки.
 void radio_pause(bool off) {
+#ifdef BMI_RADIO
+  wheelEnabled = false;
+#endif
   s_radio_off = off;
   if (off) {
+#ifdef BMI_RADIO
+    finishWheelSend(false);
+    if (wheelQ) {
+      __atomic_fetch_add(&wheelFailures, uxQueueMessagesWaiting(wheelQ), __ATOMIC_RELAXED);
+      xQueueReset(wheelQ);
+    }
+#endif
     s_txq_n = 0;
     s_tx_busy = false;
     return;
   }
   const esp_err_t e = esp_now_init();
+#ifdef BMI_RADIO
+  if (e == ESP_ERR_ESPNOW_EXIST)
+    wheelEnabled = wheelQ && hasWheelV2() && esp_now_is_peer_exist(BCAST);
+#endif
   if (e == ESP_ERR_ESPNOW_EXIST) return;             // Wi-Fi только останавливали: ESP-NOW и адресаты на месте
   if (e != ESP_OK) {
     Serial.printf("ESPNOW re-init FAIL %d\n", (int)e);
     return;
   }
-  esp_now_register_recv_cb(on_recv);
-  esp_now_register_send_cb(on_sent);
+  const esp_err_t rx = esp_now_register_recv_cb(on_recv);
+  const esp_err_t tx = esp_now_register_send_cb(on_sent);
   ensure_peer(BCAST);
+#ifdef BMI_RADIO
+  wheelEnabled = wheelQ && rx == ESP_OK && tx == ESP_OK && hasWheelV2()
+              && esp_now_is_peer_exist(BCAST);
+#else
+  (void)rx;
+  (void)tx;
+#endif
   for (int i = 0; i < s_ng && i < MAX_GROUP; ++i)
     if (s_mac_ok[i]) { ensure_peer(s_mac[i]); set_rate(s_mac[i]); }
   for (int i = 0; i < s_nbs && i < MAX_GROUP; ++i)
@@ -2902,15 +3019,37 @@ void vl_send(uint8_t type, uint8_t* frame, size_t len, bool emission) {
   send_to(BCAST,frame,len,0,emission?s_cfg.emitMbps:0);
 }
 
+#ifdef BMI_MOTOR_BRIDGE
+static bool passiveReceiver;
+bool wheelReceiverBegin() {
+  if (!s_started && !passiveReceiver) {
+    if (esp_now_init() != ESP_OK) return false;
+    passiveReceiver = true;
+  }
+  return hasWheelV2() && esp_now_register_recv_cb(on_recv) == ESP_OK;
+}
+#endif
+
 void begin() {
   s_started = true;
   s_evq = xQueueCreate(20, sizeof(Event));   // каскад: кусочки приходят пачкой от всех сразу
   s_jobq = xQueueCreate(1, sizeof(Job));
   s_prodq = xQueueCreate(2, sizeof(ProdSet));
-  if (esp_now_init() == ESP_OK) {
-    esp_now_register_recv_cb(on_recv);
-    esp_now_register_send_cb(on_sent);
+  if (
+#ifdef BMI_MOTOR_BRIDGE
+      passiveReceiver ||
+#endif
+      esp_now_init() == ESP_OK) {
+    const esp_err_t rx = esp_now_register_recv_cb(on_recv);
+    const esp_err_t tx = esp_now_register_send_cb(on_sent);
     ensure_peer(BCAST);
+#ifdef BMI_RADIO
+    if (rx == ESP_OK && tx == ESP_OK && hasWheelV2() && esp_now_is_peer_exist(BCAST))
+      wheelQ = xQueueCreate(3, sizeof(WheelFrame));
+#else
+    (void)rx;
+    (void)tx;
+#endif
     uint32_t v = 0;
     esp_now_get_version(&v);
     s_pub.espnow_ver = s_stats.espnow_ver = v;
@@ -2918,7 +3057,12 @@ void begin() {
   } else {
     Serial.println("ESPNOW init FAIL");
   }
-  xTaskCreatePinnedToCore(task, "group", 6144, nullptr, 3, nullptr, 0);   // ядро связи
+  const auto startedTask = xTaskCreatePinnedToCore(task, "group", 6144, nullptr, 3, nullptr, 0);
+#ifdef BMI_RADIO
+  wheelEnabled = wheelQ && startedTask == pdPASS;
+#else
+  (void)startedTask;
+#endif
 }
 
 }  // namespace group

@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Principles of the Wheel experiment · Wheel-2</title>
+<style>
+:root { --bg:#f6f5f2; --card:#ffffff; --ink:#1d2228; --mut:#6b7380; --line:#ddd9d0; --soft:#efece6; --on:#0072B2;
+        --warn:#E69F00; --ok:#009E73; --code:#f1eee8; --sb:#D55E00; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --bg:#15181c; --card:#1e2228; --ink:#e8eaed; --mut:#9aa1ab; --line:#353b44; --soft:#262b33;
+          --on:#56B4E9; --code:#262b33; --sb:#ff8a4c; color-scheme:dark; }
+}
+:root[data-theme="dark"] { --bg:#15181c; --card:#1e2228; --ink:#e8eaed; --mut:#9aa1ab; --line:#353b44; --soft:#262b33;
+          --on:#56B4E9; --code:#262b33; --sb:#ff8a4c; color-scheme:dark; }
+* { box-sizing:border-box; }
+body { margin:0; font:15px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--ink); }
+a { color:var(--on); }
+header { padding:10px 18px; display:flex; gap:16px; align-items:baseline; flex-wrap:wrap; border-bottom:1px solid var(--line);
+         background:var(--card); position:sticky; top:env(safe-area-inset-top, 0px); z-index:2; }
+header .brand { font-weight:700; font-size:16px; text-decoration:none; color:var(--ink); }
+header nav { display:flex; gap:14px; flex-wrap:wrap; font-size:13px; }
+.layout { display:grid; grid-template-columns:250px minmax(0, 1fr); gap:24px; max-width:1240px; margin:0 auto; padding:18px; }
+aside { position:sticky; top:62px; align-self:start; max-height:calc(100vh - 80px); overflow:auto; font-size:13px; }
+aside h4 { margin:0 0 6px; font-size:12px; text-transform:uppercase; letter-spacing:.04em; color:var(--mut); }
+aside ul { list-style:none; margin:0 0 16px; padding:0; }
+aside li { margin:2px 0; }
+aside a { text-decoration:none; display:block; padding:3px 8px; border-radius:6px; }
+aside a.cur { background:var(--soft); color:var(--ink); font-weight:650; }
+aside .toc a { padding:2px 8px; color:var(--mut); }
+aside .toc .l3 a { padding-left:20px; }
+main.doc { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:22px 30px 30px; min-width:0; }
+main.doc h1 { font-size:26px; line-height:1.25; margin:0 0 14px; }
+main.doc h2 { font-size:20px; margin:30px 0 10px; padding-top:10px; border-top:1px solid var(--soft); }
+main.doc h3 { font-size:16.5px; margin:22px 0 8px; }
+main.doc h4 { font-size:15px; margin:18px 0 6px; }
+main.doc h2 a.anc, main.doc h3 a.anc { opacity:0; margin-left:6px; text-decoration:none; color:var(--mut); }
+main.doc h2:hover a.anc, main.doc h3:hover a.anc { opacity:1; }
+code { font:13px/1.4 ui-monospace, Consolas, monospace; background:var(--code); padding:1px 5px; border-radius:4px; }
+pre { background:var(--code); padding:12px 14px; border-radius:8px; overflow:auto; }
+pre code { padding:0; background:none; font-size:12.5px; }
+.tw { overflow-x:auto; margin:10px 0 14px; }
+table { border-collapse:collapse; font-size:13.5px; min-width:60%; }
+th, td { border:1px solid var(--line); padding:5px 9px; vertical-align:top; text-align:left; }
+th { background:var(--soft); font-weight:650; }
+td.r, th.r { text-align:right; } td.c, th.c { text-align:center; }
+hr { border:0; border-top:1px solid var(--line); margin:24px 0; }
+figure { margin:16px 0 22px; }
+figure img { display:block; max-width:100%; height:auto; background:#fff; border:1px solid var(--line); border-radius:8px; }
+figcaption { color:var(--mut); font-size:13px; margin-top:6px; }
+.flowbox { margin:12px 0 18px; }
+.flowbox iframe { width:100%; height:min(82vh, 860px); border:1px solid var(--line); border-radius:8px; background:var(--bg); display:block; }
+.flowbox .small { font-size:13px; color:var(--mut); margin-top:4px; }
+li { margin:3px 0; }
+.live { display:inline-flex; gap:6px; align-items:center; padding:6px 12px; border:1px solid var(--on); border-radius:8px;
+        text-decoration:none; font-size:14px; margin:0 0 12px; }
+.preamble { display:flex; flex-direction:column; gap:4px; margin:14px 0 18px; padding:12px 16px; border:1px solid var(--line);
+             border-left:4px solid var(--on); border-radius:8px; background:var(--soft); color:var(--ink); text-decoration:none; }
+.preamble b { color:var(--on); }
+.preamble q { font-style:italic; quotes:"«" "»"; }
+.preamble span { font-size:13px; color:var(--mut); }
+.cards { display:grid; grid-template-columns:repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap:12px; margin:14px 0; }
+.card { border:1px solid var(--line); border-radius:10px; padding:12px 14px; background:var(--card); }
+.card h3 { margin:0 0 6px; font-size:16px; }
+.card p { margin:0; color:var(--mut); font-size:13.5px; }
+.mut { color:var(--mut); }
+footer { max-width:1240px; margin:0 auto; padding:0 18px 24px; font-size:12px; color:var(--mut); }
+svg text { font-family:system-ui, -apple-system, "Segoe UI", sans-serif; fill:var(--ink); }
+svg .m { fill:var(--mut); } svg .ta { fill:var(--on); } svg .sa { stroke:var(--on); } svg .tb { fill:var(--sb); } svg .sb { stroke:var(--sb); }
+@media (max-width:880px) {
+  .layout { grid-template-columns:1fr; padding:10px; gap:10px; }
+  aside { position:static; max-height:none; }
+  aside ul { display:flex; flex-wrap:wrap; gap:4px; margin-bottom:4px; }
+  aside a { border:1px solid var(--line); }
+  aside .toc, aside h4 + ul.toc, aside h4:nth-of-type(2) { display:none; }
+  main.doc { padding:16px; }
+}
+@media print { header, aside { display:none; } .layout { display:block; } main.doc { border:0; } }
+</style>
+</head>
+<body>
+<header>
+  <a class="brand" href="index.html">Wheel-2 · documentation</a>
+  <nav><a href="/" target="plan">▦ Installation</a><a href="/flow" target="flow">↻ How it works</a><a href="preamble.html">✦ Preamble</a><a href="../principles.html" hreflang="ru" title="Русская версия"><b>RU</b></a></nav>
+</header>
+<div class="layout">
+  <aside>
+    <h4>Documents</h4>
+    <ul><li><a href="index.html">Overview</a></li><li><a href="preamble.html">Preamble</a></li><li><a href="principles.html" class=cur>Principles of the Wheel</a></li><li><a href="handover.html">A note to the next experimenter</a></li><li><a href="phase3_cycles.html">Turn settings</a></li><li><a href="phase3.html">Phase 3</a></li><li><a href="safety.html">Safety</a></li><li><a href="pair.html">A pair of wheels on the old rig</a></li><li><a href="p3cal.html">Calibrating the window sensors</a></li><li><a href="how_it_works.html">How everything works</a></li><li><a href="modes.html">Modes</a></li><li><a href="wiring.html">Wiring diagrams</a></li><li><a href="coil_test.html">Coil endurance test</a></li><li><a href="check_2026-11-03.html">First full check</a></li><li><a href="../toroid_field.html">Toroid field — calculator · RU</a></li><li><a href="spec.html">Bill of materials</a></li><li><a href="sensors.html">Sensors, phone, motors and coils</a></li><li><a href="static_watch.html">Static sensors: baseline and watching</a></li><li><a href="program.html">Experiment and program</a></li><li><a href="group_protocol.html">Group mode</a></li><li><a href="scatter.html">Absorption</a></li><li><a href="randomness.html">Where the randomness comes from</a></li><li><a href="thermal.html">Agent temperature</a></li></ul>
+
+    <h4>On this page</h4><ul class="toc"><li class="l2"><a href="#0-the-possibility-of-a-difference">0. The possibility of a difference</a></li><li class="l2"><a href="#1-the-primacy-of-relations">1. The primacy of relations</a></li><li class="l2"><a href="#2-connectivity">2. Connectivity</a></li><li class="l2"><a href="#3-returning-with-a-memory">3. Returning with a memory</a></li><li class="l2"><a href="#4-the-space-between">4. The space between</a></li><li class="l2"><a href="#5-magnetic-coupling">5. Magnetic coupling</a></li><li class="l2"><a href="#6-a-preferred-direction">6. A preferred direction</a></li><li class="l2"><a href="#7-local-compensation">7. Local compensation</a></li><li class="l2"><a href="#8-distinguishability">8. Distinguishability</a></li><li class="l2"><a href="#9-irreducibility-and-the-selection-rule">9. Irreducibility and the selection rule</a></li><li class="l2"><a href="#10-fixation">10. Fixation</a></li><li class="l2"><a href="#11-coordination-and-transmission">11. Coordination and transmission</a></li><li class="l2"><a href="#12-selective-response">12. Selective response</a></li><li class="l2"><a href="#13-independent-evidence">13. Independent evidence</a></li><li class="l2"><a href="#a-requirement-across-all-principles-robustness-to-small-changes">A requirement across all principles. Robustness to small changes</a></li><li class="l2"><a href="#what-remains-to-be-tested">What remains to be tested</a></li></ul>
+  </aside>
+  <main class="doc">
+
+<h1>Principles of the Wheel experiment</h1>
+<p><a href="preamble.html">Philosophical preamble</a> · <a href="../bmi_windows.html">First wheel layout (in Russian)</a> · <a href="../bmi-bench-2026-12-26.html">Bench tests (in Russian)</a></p>
+<p><i>Phase 3 working edition · 27 December 2026. Numbering starts at zero. Magnetic coupling has its own section, 5.</i></p>
+<p><b>Can a stationary instrument tell us which of two routes we took to obtain the same table of numbers?</b> That is the immediate experimental question. Behind it lies another. How does a difference, once it arises, persist and change what can happen next?</p>
+<h2 id="0-the-possibility-of-a-difference">0. The possibility of a difference<a class="anc" href="#0-the-possibility-of-a-difference">#</a></h2>
+<p><i>Nothingness, possibility, distinction. Foundations and logic.</i></p>
+<p>Imagine removing every point of reference. There is no “here” or “there” yet, no “before” or “after”. What would we have to assume first for a difference to arise? What else would it take for that difference to leave a trace?</p>
+<p><a href="https://plato.stanford.edu/entries/nothingness/">Philosophical nothingness</a>, the empty set, a physical vacuum and the number zero answer different questions. The empty set is already a mathematical object. A vacuum is already a state of a physical system. To know that a buffer contains zero primes, an agent must acquire and check the entire buffer.</p>
+<p><b>Status.</b> The primacy of information is a working hypothesis. The possibility that <a href="https://science.nasa.gov/universe/overview/">cosmic inflation</a> amplified tiny differences helped us frame the question. A wheel experiment cannot establish what preceded matter.</p>
+<h2 id="1-the-primacy-of-relations">1. The primacy of relations<a class="anc" href="#1-the-primacy-of-relations">#</a></h2>
+<p><i>Duality, identity and difference. The logic of relations.</i></p>
+<p>Two entities can follow the same rule and have different histories. Our model allows the relation between them to be fundamental.</p>
+<p><b>On the rig.</b> Each wheel has its own readings, period and table. The wheels remain distinguishable even at the same speed. We can coordinate computation while keeping the tables separate. The initial design requires neither counterrotation nor exact antiphase.</p>
+<h2 id="2-connectivity">2. Connectivity<a class="anc" href="#2-connectivity">#</a></h2>
+<p><i>Adjacency, graphs, topology.</i></p>
+<p>Two sensors can move farther apart and remain neighbours. Swap one with a third sensor and the order itself changes. Sometimes millimetres matter. Sometimes knowing the order is enough.</p>
+<p><b>Three maps of one rig</b></p>
+<div class="tw"><table><thead><tr><th>Map</th><th>What a link means</th><th>What we know</th></tr></thead><tbody>
+<tr><td>Physical layout</td><td>Which position comes next, including 24 → 1</td><td>We verified the <a href="../bmi_windows.html">first wheel’s order</a> during labelling. Rotation will reveal the actual angles</td></tr>
+<tr><td>Radio</td><td>Which board received another’s data within the allotted time</td><td>We have <a href="../bmi-bench-2026-12-26.html">bench records</a>. Compare reception before and after winding</td></tr>
+<tr><td>Magnetic field</td><td>How the field vector changes at each point when the source current changes</td><td>We have measurements from the old assembly. The new one still needs mapping</td></tr>
+</tbody></table></div>
+<p>These relations need only partly coincide. Adjacent sensors can belong to different agents. Radio neighbours can sit on opposite sides of the rim.</p>
+<h2 id="3-returning-with-a-memory">3. Returning with a memory<a class="anc" href="#3-returning-with-a-memory">#</a></h2>
+<p><i>Cycle, phase, time, path.</i></p>
+<p>A turn brings us back to a familiar position on a new pass. Phase tells us where we are in the cycle. Memory tells us what remains of the previous pass. Our hypothesis allows us to think of time as a path between realisations.</p>
+<p><b>In the log.</b> To tell a repeated measurement from a retransmission, record the series, agent, turn number, position and event type. When periods differ, matching turn numbers do not imply simultaneity. Packet arrival at the laptop and completion of the calculation also occur at different times.</p>
+<h2 id="4-the-space-between">4. The space between<a class="anc" href="#4-the-space-between">#</a></h2>
+<p><i>Boundary, volume, symmetry, relative phase.</i></p>
+<p>One rim defines a centre, a plane and an axis. Two coaxial rims also define a gap. Imagining them briefly as discs gives us a useful cylinder for marking positions. The shape of any region of response remains unknown.</p>
+<p><b>Test.</b> Witness No. 8 between the wheels answers “what happened here?” Additional stationary sensors will let us compare the centre, the edge and a point outside the rig. Record each sensor’s position, orientation, mounting and background noise beforehand. Keep the same primary channel throughout.</p>
+<h2 id="5-magnetic-coupling">5. Magnetic coupling<a class="anc" href="#5-magnetic-coupling">#</a></h2>
+<p><i>Closed paths, orientation, superposition of fields. Electrodynamics.</i></p>
+<p>A recipient must decode a transmitted table. A magnetic field can act on objects regardless of whether they understand our protocol. That gives it a distinct role. We can ask a very concrete question about connectivity. What trace does the first wheel leave at the second?</p>
+<p>For an <a href="https://openstax.org/books/university-physics-volume-2/pages/12-6-solenoids-and-toroids">ideal uniformly wound toroid</a>, the model gives zero external field. Our wire advances along the rim as it wraps around the tube. Pitch, the return wire, supply leads and the joint all matter. A strong field inside the tube can coexist with a weak field between the wheels. <a href="../toroid_field.html">Winding calculation (in Russian)</a>.</p>
+<p><b>Earlier measurements.</b> At a 30% setting on the old rig, magnetometers No. 20 and No. 18 near the rims read 416.35 and 400.26 µT. Those are field magnitudes at two points, including background. The readings of 157.7 and 161.4 mA on No. 13 and No. 21 include the electronics’ supply current. Neither winding current nor the field at the centre follows directly from those readings. <a href="../drive_2026-12-19.html">19 December log (in Russian)</a> · <a href="coil_test.html">Single-coil test</a>.</p>
+<p><b>First series.</b> Keep both winding settings and polarities fixed throughout acquisition, computation and transmission. Matching bridge polarity signs alone cannot tell us how the fields align. Partial power uses pulse-width modulation. Check heat and supply conditions. Switching by phase is a later experiment.</p>
+<p><b>Separate check before the series.</b> With the wheels stationary, use one coordinate frame to measure all three field components at the centre, near each rim and outside the gap. At each point record the background, each coil alone and both together. Subtract the background from each reading and compare the combined field with the vector sum of the individual contributions. Repeat the background reading at the end. Keep this switching sequence separate from the main comparison.</p>
+<p>At each point let B₀, B₁, B₂ and B₁₂ denote the four measured vectors. The contribution of the first rim at the second is B₁ − B₀. To check superposition, evaluate B₁₂ − B₁ − B₂ + B₀ on each axis. This residual can vanish even when the first rim produces a measurable field at the second.</p>
+<h2 id="6-a-preferred-direction">6. A preferred direction<a class="anc" href="#6-a-preferred-direction">#</a></h2>
+<p><i>Symmetry, vertical, reference frame.</i></p>
+<p>A circle has no inherent top. Gravity defines the vertical. Calibration gives differently mounted sensors a common angular reference.</p>
+<p><b>In firmware.</b> Recent readings refine speed and position for each four-sensor cell. Its profile supplies individual radii and offsets. The estimated angle sets both window boundaries. A random dip in acceleration magnitude elsewhere cannot open a window on its own. Recalibrate after moving a board. Automatic correction for a mount that slips during a run is still pending.</p>
+<h2 id="7-local-compensation">7. Local compensation<a class="anc" href="#7-local-compensation">#</a></h2>
+<p><i>Unloading, free fall, the equivalence principle.</i></p>
+<p>At the top of a wheel rotating at constant speed, the acceleration towards the centre points down. When ω²r = g, an ideal accelerometer momentarily reads zero. At that instant the sensor needs no support force. Earth’s gravity remains. <a href="https://www.einstein-online.info/en/spotlight/equivalence_principle/">The lift thought experiment</a> · <a href="https://openstax.org/books/university-physics-volume-1/pages/4-4-uniform-and-nonuniform-circular-motion">Circular motion</a>.</p>
+<p><b>Limits of the analogy.</b> At 15° spacing, 18° windows overlap. The reading already reaches about 0.157 g at a window edge. In the ideal model, at least one of the 24 sensors reads at most 0.05 g for 38.2% of a turn. Recording can span the entire turn. The 0.05 g threshold is for comparison only. Every reading in a valid window counts.</p>
+<h2 id="8-distinguishability">8. Distinguishability<a class="anc" href="#8-distinguishability">#</a></h2>
+<p><i>Fluctuation, resolution, code, information.</i></p>
+<p>Which differences survive measurement? The XYZ triples <code>(9, 15, 21)</code> and <code>(7, 13, 23)</code> have the same sum of squares, 747. Testing the coordinates yields zero primes in the first and three in the second. All are odd, so the neighbour rule changes nothing here. Rotating the axes can change the table while preserving vector length.</p>
+<p><b>Our convention.</b> BMI160 accelerometer, ±8 g, 1600 Hz, separate integer X, Y and Z codes. We use calibration to estimate angle. The arithmetic takes the original 16 bits of each coordinate without hashing. “Raw” refers to the chip’s output codes. Its internal analogue signal path is part of the measuring instrument.</p>
+<h2 id="9-irreducibility-and-the-selection-rule">9. Irreducibility and the selection rule<a class="anc" href="#9-irreducibility-and-the-selection-rule">#</a></h2>
+<p><i>Primality, divisibility, predicates. Arithmetic.</i></p>
+<p>We can write 17 as 8 + 9. No two natural numbers greater than one multiply to 17. What counts as elementary depends on the operation. <a href="https://mathworld.wolfram.com/FundamentalTheoremofArithmetic.html">Fundamental theorem of arithmetic</a>.</p>
+<div class="tw"><table><thead><tr><th>Input coordinate</th><th>What the agent tests</th></tr></thead><tbody>
+<tr><td>−3</td><td>ABS tests 3. RAW reads the same bits as 65533 = 13 × 71²</td></tr>
+<tr><td>0</td><td>Neither zero nor one is prime. No hits</td></tr>
+<tr><td>2</td><td>Two itself is prime. Its upper neighbour 3 is another hit</td></tr>
+<tr><td>18</td><td>The coordinate is composite. Both neighbours, 17 and 19, are prime</td></tr>
+</tbody></table></div>
+<p><b>Current mode.</b> For transmission we take the absolute value of each signed coordinate. For even numbers we also test the integers one below and one above, within range. We retain duplicates and send the numbers themselves. RAW keeps a separate comparison count. A reported 17 might come directly from 17 or from expanding the candidates for 16 or 18. The final table cannot recover the sign, axis or route to a hit. Hits per input coordinate and the share of primes among tested candidates have different denominators. <a href="https://github.com/bridge42worlds/wheel2/blob/main/firmware/prime_lab/bmi25_four.h">Counting code</a>.</p>
+<p>The selection rule resembles a mode selector in just one respect. It retains values with a specified property. Finding two neighbouring primes from one even code increases the count and the volume of data sent. Both have the same source. The fraction selected tells us nothing by itself about physical coherence.</p>
+<h2 id="10-fixation">10. Fixation<a class="anc" href="#10-fixation">#</a></h2>
+<p><i>Completion of computation, a definite answer, memory.</i></p>
+<p>The primality of 17 has no starting date. Finishing a particular buffer has a time and a place. We call obtaining a complete answer one act of fixation. The prime count describes the content of that answer. Independence between acts requires a separate test.</p>
+<div class="tw"><table><thead><tr><th>Event</th><th>What we can conclude</th></tr></thead><tbody>
+<tr><td>An XYZ code is 0</td><td>One coordinate reads zero in this representation</td></tr>
+<tr><td>A valid window is fully processed with no hits</td><td>We have an answer for one sensor</td></tr>
+<tr><td>All four windows of an agent are processed and the list is empty</td><td>The complete cell buffer yielded one answer with zero hits</td></tr>
+<tr><td>All six agents confirm empty lists</td><td>The wheel table is genuinely empty</td></tr>
+<tr><td>A window is corrupt or computation incomplete</td><td>The answer for the full buffer is unknown</td></tr>
+<tr><td>No packet reaches the server</td><td>Receipt is unconfirmed. When logging is off, the server expects no detailed results</td></tr>
+<tr><td>No discernible change at the witness</td><td>A separate result, to be reported with the sensitivity of the experiment</td></tr>
+</tbody></table></div>
+<p>For the collective test we propose counting one complete buffer per agent per chosen interval. Its four window results remain diagnostic. Counting those four plus the aggregate as five independent events would double-count the evidence. The <a href="https://research.ibm.com/publications/computation-a-fundamental-physical-view">physics of computation</a> and <a href="https://openstax.org/books/university-physics-volume-2/pages/4-6-entropy">thermodynamic entropy</a> require us to specify the physical medium and exchanges with its surroundings.</p>
+<h2 id="11-coordination-and-transmission">11. Coordination and transmission<a class="anc" href="#11-coordination-and-transmission">#</a></h2>
+<p><i>Synchronisation, a shared result, propagation.</i></p>
+<p>Acquiring samples, completing the calculation, reaching agreement on the table and retransmitting it are distinct events. Identical lists tell us little about when each became available.</p>
+<p><b>In bmi-air4.</b> Each cell calculates after its fourth sensor leaves the window. In N1 the six agents on one wheel exchange local lists over ESP-NOW 2.0, confirm the shared table and transmit it in turn. N2 sends local results only. U1 and U2 provide the corresponding UDP modes. Retransmission makes another copy of a known result.</p>
+<p><b>Goal.</b> Collect continuously, accumulating first one turn and later ten. Give all 12 agents a common start time for deferred computation even when wheel periods differ. Each wheel keeps its own table. Testing simultaneity requires start and finish timestamps on a common clock. <a href="../bmi_windows.html">Exchange sequence and limitations (in Russian)</a>.</p>
+<p><b>Capacity.</b> The current format allows up to 721 numbers per ESP-NOW packet or 560 per UDP packet, with up to three fragments per cell. A run of 1–3000 working turns and the number of turns accumulated before a single computation are separate settings. Ten-turn tables will need their own capacity and timing tests. Overflow must never silently discard repeated values.</p>
+<h2 id="12-selective-response">12. Selective response<a class="anc" href="#12-selective-response">#</a></h2>
+<p><i>Resonance, threshold, amplification, correlation.</i></p>
+<p>Treating the two wheels as a resonator is a hypothesis. A resonance test must specify what we vary, what response we measure and how we return to baseline. A rise in empty results or matching primes near a threshold merits investigation. First check missing data, sample counts, orientation, vibration and speed.</p>
+<p><b>Separating coincidence from copying.</b> Use the six local lists before merging. Compare matches within a turn with matches after shifting the lists in time. In a bench recording with the harness curved into a ring before insertion into the conduit, all six agents shared at least one number in 310 of 366 cycles. After the shift, the same complete blocks yielded 322 of 366. Matches remained common after we broke the original timing relationship. This test used no rotation or applied field. <a href="../bmi_windows.html">Data and comparison method (in Russian)</a> · <a href="https://github.com/bridge42worlds/wheel2/blob/main/server/prime_overlap.py">Overlap calculation</a>.</p>
+<h2 id="13-independent-evidence">13. Independent evidence<a class="anc" href="#13-independent-evidence">#</a></h2>
+<p><i>Emergence, causality, reproducibility.</i></p>
+<p>After exchange, six identical tables reflect order imposed by the program. Can a difference between fresh computation and replay appear somewhere the program never writes those results?</p>
+<p><b>Primary criterion.</b> Compare the mean vertical reading at stationary witness No. 8 during fresh computation and replay of the same lists. Choose the sign so that the background gravity reading is positive. The predicted difference, fresh minus replay, is negative. Analyse variance, matches and readings at other locations separately. <a href="https://www.itl.nist.gov/div898/handbook/eda/section3/eda33q.htm">Why correlation calls for a causal check</a>.</p>
+<p><b>Three senses of observation.</b> An agent can receive a neighbour’s result. The server can record lists. The witness can measure acceleration. We can separate these actions. By default in N1 the server collects no lists. Service traffic, protection and stationary sensing remain active. With observation enabled, bridge No. 10 forwards the start message and local lists. Checking retransmitted content at the server currently requires U1. Comparisons with logging on and off must account for extra traffic.</p>
+<p><b>Earlier test.</b> In the <a href="https://github.com/bridge42worlds/wheel2/blob/main/docs/protocol19e.md">19 December experiment</a>, two agents either calculated primes or took prepared numbers from memory. The average traffic was comparable, but lists differed within pairs. We measured the magnitude of the mean vector from No. 8 over 0.8 s following the exchange completion message. Of 468 intervals, 464 were usable. The difference was −5.13 millionths of g, p = 0.620. We found no convincing decrease. Our new comparison calls for preserving the actual lists and the transmission schedule, and separating computation from the subsequent exchange.</p>
+<h2 id="a-requirement-across-all-principles-robustness-to-small-changes">A requirement across all principles. Robustness to small changes<a class="anc" href="#a-requirement-across-all-principles-robustness-to-small-changes">#</a></h2>
+<p><b>What should survive a small disturbance?</b> Neighbour order, window overlap, a prime table and any witness response may have very different tolerances. Even a change of one least significant bit can alter the arithmetic result. Decide beforehand which observable to compare and within what limits.</p>
+<p>A mounting error recurs at a particular position. Vibration may recur at the same motor phase. Random contributions vary between passes. The accelerations add as vectors before we compute the magnitude. At the speed matched to the nominal radius, a 1–2% radius error leaves 0.01–0.02 g at the top. A shift along the rim changes the spacing between sensors.</p>
+<p>The server minimises the mean squared residual at all 24 top passages separately for each wheel. It proposes a coordinated set of movements in millimetres, targeting a 1° margin beyond measured spread. In one <a href="../bmi_windows.html">simulation</a>, every window passed its own checks while gaps of up to 0.349 ms appeared between windows. Coverage still needs verification on a rotating wheel.</p>
+<h2 id="what-remains-to-be-tested">What remains to be tested<a class="anc" href="#what-remains-to-be-tested">#</a></h2>
+<p><b>Control order matters.</b> A list must exist before it can be replayed. If every pair always runs in the same order, warming could mimic a difference between conditions. Before testing, schedule replays of several previously acquired lists interleaved with fresh computations and check the dependence on time and load separately.</p>
+<div class="tw"><table><thead><tr><th>Stage</th><th>Status and next step</th></tr></thead><tbody>
+<tr><td>Geometry</td><td>The first harness of 24 BMI160s passed bench checks. Corrections were tested in simulation. Calibrate on the rim and verify the top and all 24 transitions against a common timing mark</td></tr>
+<tr><td>Field</td><td>Map the new assembly’s field. Repeat radio checks after winding</td></tr>
+<tr><td>Computation and radio</td><td>Test bmi-air4 on six physical boards with bridge No. 10. Verify empty and populated lists. Compare N1 and U1 and measure the overhead of observation</td></tr>
+<tr><td>Reproducing the calculation</td><td>Provide selective recording of original XYZ values, processing rules and calculation timestamps. The server’s list log currently lacks some of this information</td></tr>
+<tr><td>Two wheels</td><td>Two separate maps are supported. Label the second wheel and verify its measurement format. A joint computation trigger and parallel observation of both wheels remain to be implemented</td></tr>
+<tr><td>Witness experiment</td><td>Implement replay of recorded lists in the new mode. Before the series, specify duration, number of pairs, alternation order, precision and exclusions. Check the radio schedule, current, temperature, speed and vibration</td></tr>
+</tbody></table></div>
+<p>This is the research programme so far. A reproducible difference at the witness would call for an investigation of its cause. If we detect no difference, we will report what size of effect remains compatible with the precision of the series.</p>
+  </main>
+</div>
+<footer>This page is built from docs/en/principles.md by tools/build_docs.py — edit the markdown. English translation; the Russian original is the source of truth. Links to the installation and the live diagram work when the documentation is opened from the server (http://&lt;server&gt;:8090/docs/en/).</footer>
+</body>
+</html>

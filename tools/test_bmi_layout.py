@@ -36,7 +36,8 @@ class Layout(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         sent, boards = [], {}
         session = bc.Session()
-        with patch.object(bc, "session", session), patch.multiple(
+        with patch.object(monitor.prime_watch.observer, "start", return_value=None) as listener, \
+                patch.object(bc, "session", session), patch.multiple(
                 monitor, agents=boards, DATA=tmp.name,
                 send_line=lambda line, ip:sent.append((line,ip))), \
                 http.server.HTTPServer(("127.0.0.1",0),monitor.Handler) as server:
@@ -82,6 +83,7 @@ class Layout(unittest.TestCase):
                 check_doc("/docs/img/mpu24_20min.png", "image/png")
                 maps = api()["wheel1"]
                 self.assertEqual(maps["to_supply"], maps["from_supply"][::-1])
+                self.assertEqual(api()["wheels"]["1"], maps)
                 ids = [22,25,23,26,27,28]
                 api(action="start",agents=ids,status=400)
                 api(action="start",agents=ids,direction="to_supply",status=400)
@@ -94,17 +96,48 @@ class Layout(unittest.TestCase):
                 for i, stream in wheel(ids,offsets=offsets).items():
                     session.data[i].extend(stream)
                     session.info[i] = {"mac":str(i)}
-                self.assertEqual(api(action="stop")["fitted"],24)
+                fitted = api(action="stop")
+                self.assertEqual(fitted["fitted"],24)
+                self.assertEqual(fitted["wheel"],1)
+                self.assertEqual(len(fitted["advice"]["edges"]),24)
+                self.assertTrue(fitted["advice"]["ready"])
+                self.assertAlmostEqual(fitted["advice"]["rpm"],74.07,delta=.4)
                 name = api(action="save")["saved"]
-                self.assertEqual(api("/api/bmi-windows")["directions"][name],"from_supply")
+                catalog = api("/api/bmi-windows")
+                self.assertEqual(catalog["directions"][name],"from_supply")
+                self.assertEqual(catalog["profile_wheels"][name],1)
+                self.assertEqual(catalog["advice"][name],fitted["advice"])
+                self.assertEqual(api("/api/station")["recommendations"]["1"]["profile"],name)
+                api(action="apply",profile=name,wheel=2,direction="from_supply",status=400)
                 for i in ids:
                     boards[str(i)] = dict(registered=True,id=i,fw="bmi-air3",ip=str(i),last=bc.time.time())
                 api(action="apply",profile=name,direction="to_supply",status=400)
                 self.assertFalse(sent)
                 reply = api(action="apply",profile=name,direction="from_supply",turns=1)
+                listener.assert_called_once()
+                self.assertEqual([n for n,_,_ in listener.call_args.args[2]], ids)
+                self.assertEqual(api("/api/bmi-primes"), {})
                 self.assertEqual(reply["maps"]["25"],"4321")
                 self.assertEqual([ip for line,ip in sent],list(map(str,ids)))
                 self.assertTrue(all(len(line)<1280 for line,ip in sent))
+                # Only the new version accepts the mode suffix. No observer is
+                # attached unless the operator asks for tables.
+                for i in ids:
+                    boards[str(i)].update(fw="bmi-air4",last=bc.time.time(),
+                        p3=dict(t=bc.time.time(),bw=dict(radio_v=1,now_v=2)))
+                for mode in ("N1","N2","U1","U2"):
+                    sent.clear()
+                    response=api(action="apply",profile=name,direction="from_supply",
+                                 turns=3000,mode=mode,observe=False)
+                    self.assertEqual(response["observation"],"off")
+                    self.assertEqual(len(sent),6)
+                    self.assertTrue(all(cmd.endswith(f" {slot} 3000 {mode}") and len(cmd)<1280
+                                        for slot,(cmd,_) in enumerate(sent)))
+                listener.assert_called_once()
+                sent.clear()
+                api(action="apply",profile=name,direction="from_supply",
+                    mode="N1",observe=True,status=400)
+                self.assertFalse(sent)
                 for i in ids:
                     boards[str(i)]["fw"]="bmi-win2"
                 sent.clear()

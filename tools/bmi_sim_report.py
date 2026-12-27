@@ -6,7 +6,7 @@ import statistics as st
 import struct
 import sys
 from pathlib import Path
-from bmi_sim import IDS, prime, PERIOD
+from bmi_sim import IDS, MAPPED_FW, prime, PERIOD
 
 
 def read_blocks(path):
@@ -59,7 +59,7 @@ def summary(folder):
     rows=radio['turns']
     agents=json.loads((folder/'agents.json').read_text())
     ids=IDS
-    if 'slots' in meta or meta.get('firmware')=='bmi-sim11':
+    if 'slots' in meta or meta.get('firmware') in MAPPED_FW:
         slots=meta.get('slots',[])
         ids=[i for i,_ in slots]
         if (sorted(ids)!=sorted(IDS) or meta.get('direction') not in ('from_supply','to_supply')

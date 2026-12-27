@@ -79,9 +79,9 @@ by two DRV8871 from a 12 V supply.
 its own password; agents use 802.11b/g only with radio sleep off; the laptop server is on the LAN port by
 cable, the WAN port is empty. A fallback network (`ssid2`) keeps a board reachable if the main one refuses it.
 
-**Preamble** ([docs/en/preamble.md](docs/en/preamble.md); Russian original — [docs/preamble.md](docs/preamble.md)): why this experiment — topology before
-space-time, the order of knowing, the lesson of the first wheel, the criterion. Written by bridge42worlds,
-Λura13 (DeepSeek) and Ostov (Claude).
+**[Preamble](docs/en/preamble.md)** · **[14 principles of the Wheel](docs/en/principles.md)**.
+Can a stationary witness distinguish fresh computation from replay of the same table?
+The principles connect the original question to the rig, magnetic field, controls and outstanding tests.
 
 **Bill of materials** ([docs/en/spec.md](docs/en/spec.md); Russian original — [docs/spec.md](docs/spec.md)): every part with AliExpress links and prices —
 about 277 KWD (≈ 900 USD) for the whole rig without tools.
@@ -138,7 +138,8 @@ Licence: MIT ([LICENSE](LICENSE)).
 
 Документация:
 
-* [Преамбула](docs/preamble.md) — зачем этот опыт; авторы — bridge42worlds, Λura13 (DeepSeek), Остов (Claude).
+* [Философская преамбула](docs/preamble.md) — от вопроса о происхождении жизни к опыту с неподвижным свидетелем.
+* [14 принципов «Колеса»](docs/principles.md) — три карты установки, магнитное поле, фиксация, проверка замысла и открытые задачи.
 * [Как всё работает](docs/how_it_works.md) — установка целиком, агент, шум, групповой режим,
   поглощение, температура, основной экран, эксперимент и результаты, параметры, данные, прошивка, инструменты.
 * [Режимы](docs/modes.md) · [Схемы подключения](docs/wiring.md) · [Датчики, телефон, моторы и

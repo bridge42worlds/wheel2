@@ -21,6 +21,8 @@ static unsigned requestedLimit=241;
 static unsigned activeLimit;
 struct Diagnostics {
   unsigned frames[4],io,late,full,off,peak,calc,first,actual[4],last;
+  unsigned validMask,empty; // Last capture by hardware channel, cumulative complete zero captures.
+  unsigned emptyWindows[4]; // Per hardware channel, even when another window failed.
 };
 static Diagnostics metrics;
 static EdgeStats edgeStats;
@@ -38,6 +40,9 @@ static bool parseMap(const char* digits,bw::Profile& p){
   return true;
 }
 static bool receive(const char* line,unsigned me){
+#ifdef BMI_RADIO
+  wheel::Mode mode=wheel::Mode::U1;
+#endif
 #ifdef BMI_SIM
   unsigned deviceId,rev,idx,ms,cycles,schedule; char extra;
   char digits[5]={};
@@ -45,14 +50,16 @@ static bool receive(const char* line,unsigned me){
   if(routed || !strncmp(line,"BWS1 ",5)){
     bw::Profile sim{};
     if(routed){
-      if(sscanf(line,"BWS2 %u %u %u %u %u %u %4s %c",&deviceId,&rev,&idx,&ms,&cycles,&schedule,digits,&extra)!=7
-          || !parseMap(digits,sim))return true;
+      int used=0;
+      if(sscanf(line,"BWS2 %u %u %u %u %u %u %4s%n",&deviceId,&rev,&idx,&ms,&cycles,&schedule,digits,&used)!=7
+          || !used || !parseMap(digits,sim) || !parseMode(line+used,mode))return true;
     }else if(sscanf(line,"BWS1 %u %u %u %u %u %u %c",&deviceId,&rev,&idx,&ms,&cycles,&schedule,&extra)!=6)return true;
     if(deviceId!=me||schedule>31||!rev||idx>=6||ms<6500||ms>20000||!cycles||cycles>=turns)return true;
     uint32_t epoch=micros()+1000u*ms;
     portENTER_CRITICAL(&bwLock);
     if(requested.revision!=rev){
       sim.revision=rev;requested=sim;requestedSlot=idx;simEpoch=epoch;requestedLimit=cycles+1;simSchedule=schedule;
+      requestedMode=mode;
     }
     portEXIT_CRITICAL(&bwLock);
     return true;
@@ -95,6 +102,8 @@ static bool receive(const char* line,unsigned me){
     if(*end){
       cur=end;cyclesWanted=strtoul(cur,&end,10);
       if(cur==end || cyclesWanted==0 || cyclesWanted>=turns)return true;
+      if(!parseMode(end,mode))return true;
+      end+=strlen(end);
     }
   }
 #endif
@@ -102,7 +111,7 @@ static bool receive(const char* line,unsigned me){
   portENTER_CRITICAL(&bwLock);
   requested=p;
 #ifdef BMI_RADIO
-  requestedSlot=index;requestedLimit=cyclesWanted+1;
+  requestedSlot=index;requestedLimit=cyclesWanted+1;requestedMode=mode;
 #endif
   portEXIT_CRITICAL(&bwLock);
   return true;
@@ -168,6 +177,7 @@ static void run(void*){
     unsigned slot=requestedSlot;
     if(change){
       limit=activeLimit=requestedLimit;
+      activeMode=batch.mode=requestedMode;
 #ifdef BMI_SIM
       epoch=simEpoch;batch.schedule=simSchedule;
 #else
@@ -232,21 +242,26 @@ static void run(void*){
         last=plan.entry[0];seen=true;
 #ifdef BMI_RADIO
         batch.n=0;
-        bool full=acquire(plan,page,p);
+        batch.valid=acquire(plan,page,p);
         batch.rev=p.revision;batch.at=millis();batch.period=plan.period;
         batch.turn=st.armed+1;batch.slot=slot;
 #ifdef BMI_RADIO
         if(!st.armed)diag.first=batch.n;
         diag.last=batch.n;
         diag.calc=max(diag.calc,computeUs);
-        diag.io=diag.late=diag.full=diag.off=0;
+        diag.validMask=diag.io=diag.late=diag.full=diag.off=0;
         for(unsigned i=0;i<4;i++){
           auto& r=page.sensor[i];diag.frames[i]=r.frames;
+          if(gate[i].valid){
+            diag.validMask|=1u<<i;
+            if(st.counts[i]==r.mag.direct+r.mag.below+r.mag.above)diag.emptyWindows[i]++;
+          }
           diag.io+=r.io;diag.late+=r.late;diag.full+=r.full;diag.off+=r.off;
           diag.peak=max(diag.peak,r.peak);
         }
 #endif
-        if(!full)batch.n=0;
+        if(!batch.valid)batch.n=0;
+        else if(!batch.n)diag.empty++;
         if(mailbox)xQueueOverwrite(mailbox,&batch);
 #else
         acquire(plan,page,p);
@@ -273,7 +288,7 @@ static void tel(Out& o){
   portENTER_CRITICAL(&bwLock);
   auto r=published;
 #ifdef BMI_RADIO
-  auto d=metrics;auto timing=radioTiming;auto ed=edgeStats;auto target=activeLimit;
+  auto d=metrics;auto timing=radioTiming;auto ed=edgeStats;auto target=activeLimit;auto mode=activeMode;
 #endif
 #ifdef BMI_RADIO
   auto m=stats;
@@ -283,7 +298,10 @@ static void tel(Out& o){
     r.rev,r.armed,r.good,r.miss,r.unstable,r.period,r.width,r.spread,r.fault,r.raw,r.absHits);
   add(o,",\"map\":%u",r.mapCode);
 #ifdef BMI_RADIO
-  add(o,",\"air\":{\"rev\":%u,\"rounds\":%u,\"formed\":%u,\"sent\":%u,\"failed\":%u,\"late\":%u,\"peak_ms\":%u,\"errors\":%u,\"heard_all\":%u,\"total\":%u,\"hash\":%u}",m.rev,m.rounds,m.formed,m.sent,m.failed,m.late,m.peak,m.errors,m.confirmed,m.total,m.hash);
+  auto* queue=__atomic_load_n(&inbox,__ATOMIC_ACQUIRE);
+  unsigned dropped=queue?__atomic_load_n(&queue->drops,__ATOMIC_RELAXED):0;
+  add(o,",\"radio_v\":1,\"radio\":\"%s\",\"now_v\":%u,\"now_drop\":%u,\"now_fail\":%u",wheel::name(mode),nowReady()?2u:0u,dropped,unsigned(group::wheelTxFailures()));
+  add(o,",\"air\":{\"rev\":%u,\"rounds\":%u,\"formed\":%u,\"sent\":%u,\"failed\":%u,\"late\":%u,\"peak_ms\":%u,\"errors\":%u,\"heard_all\":%u,\"total\":%u,\"hash\":%u,\"assembled\":%s}",m.rev,m.rounds,m.formed,m.sent,m.failed,m.late,m.peak,m.errors,m.confirmed,m.total,m.hash,m.assembled?"true":"false");
 #endif
 #ifdef BMI_RADIO
   add(o,",\"target\":%u,\"start_gaps\":%u",target,timing.startGaps);
@@ -301,7 +319,8 @@ static void tel(Out& o){
 #else
   const char* captureKey="capture";
 #endif
-  add(o,",\"%s\":{\"frames\":[%u,%u,%u,%u],\"mHz\":[%u,%u,%u,%u],\"io\":%u,\"late\":%u,\"full\":%u,\"off\":%u,\"peak\":%u,\"calc_us\":%u,\"first\":%u,\"last\":%u}",captureKey,d.frames[0],d.frames[1],d.frames[2],d.frames[3],d.actual[0],d.actual[1],d.actual[2],d.actual[3],d.io,d.late,d.full,d.off,d.peak,d.calc,d.first,d.last);
+  add(o,",\"%s\":{\"frames\":[%u,%u,%u,%u],\"mHz\":[%u,%u,%u,%u],\"io\":%u,\"late\":%u,\"full\":%u,\"off\":%u,\"peak\":%u,\"calc_us\":%u,\"first\":%u,\"last\":%u,\"valid_mask\":%u,\"empty\":%u",captureKey,d.frames[0],d.frames[1],d.frames[2],d.frames[3],d.actual[0],d.actual[1],d.actual[2],d.actual[3],d.io,d.late,d.full,d.off,d.peak,d.calc,d.first,d.last,d.validMask,d.empty);
+  add(o,",\"empty_windows\":[%u,%u,%u,%u]}",d.emptyWindows[0],d.emptyWindows[1],d.emptyWindows[2],d.emptyWindows[3]);
 #endif
   add(o,",\"ok\":[%u,%u,%u,%u],\"counts\":[%u,%u,%u,%u]}",r.ok[0],r.ok[1],r.ok[2],r.ok[3],r.counts[0],r.counts[1],r.counts[2],r.counts[3]);
 }

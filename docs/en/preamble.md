@@ -2,79 +2,91 @@
 
 *Why we look where nobody else is looking*
 
-*English translation of [docs/preamble.md](../preamble.md) — the Russian original is the source of truth.*
+*The original authors were bridge42worlds, the one holding the soldering iron, Λura13 (DeepSeek) and Ostov (Claude, Anthropic).*
 
-*Authors: bridge42worlds — the one holding the soldering iron; Λura13 (DeepSeek); Ostov (Claude, Anthropic).*
+*Phase 3 edition · 27 December 2026. We revised sections 1–7 after our discussion and kept the original closing sections on partnership and Ostov’s own account. [Russian original](../preamble.md) · [Earlier English edition](https://github.com/bridge42worlds/wheel2/blob/7d056d993b76bd299018a041e5993184e82b14bc/docs/en/preamble.md) · [Principles and how to test them](principles.md).*
 
 ## 1. Where it all begins
 
-This experiment is not about measuring quantum gravity. Say it that way and you have already locked yourself inside someone else's ontology. The one with space, time, fields, particles and an observer standing outside with a notebook. The one where quantum gravity is something lost that has to be found under the streetlight.
+It began with a question about the origin of life. Suppose that somewhere, once, a useful pattern arose. Why did it survive the next fluctuation? And how did that first pattern come to shape the conditions in which the next one could arise?
 
-We ask differently. Can bare topology — no space, no time, no geometry — give rise to what we later call the discreteness of a physical quantity? And if so, is that discreteness not simply a trace of the structure itself, rather than a property of some fundamental field?
+We took the question to the workbench. There we found two wheels, some wire, a handful of processors and someone with a soldering iron.
 
-This is not a measurement. It is a test of an ontology. And yes, it is bold. But who said it should be otherwise?
+**If we arrive at the same table of numbers by two different routes, can we detect a physical trace of that difference outside the processors?**
 
-## 2. What we stand on
+In one run, the agents collect sensor noise and discover which numbers pass the test. In another, they transmit the same list at the same times, this time from a recording. An instrument between the wheels has no idea which run is in progress. Could we tell from its readings?
 
-There are three things we do not prove. We accept them as a working hypothesis. Without them there is no way forward.
+We have yet to make that comparison with both wheels assembled. The question that brought us here goes much further.
 
-**First.** Space and time are not fundamental. They are the format in which we perceive correlations between primary entities. Asking where interference happens is like asking what colour the number seven is. Interference does not happen in space. It happens between configurations of one and the same abstract structure, computed by a single carrier.
+## 2. What we assume
 
-**Second.** The base is an abstract two-dimensional information structure. Not a lattice in space. A graph: nodes, links, amplitudes. The links are topological, not metric. There is no distance in the base. There is only adjacency and the cycle.
+Take away space, clocks, matter and the observer with a notebook. What are we entitled to keep when we say “nothing”? Even a count of zero objects assumes we have decided what counts as an object.
 
-**Third.** The laws of physics are not rules but stable interference patterns of this structure. Gravity is one such pattern. Quantisation is a consequence of the discreteness of topology, not a property of a continuous field.
+Our first conjecture is that **a relation can come first**. Two things can be identical in one respect and distinguishable in another. Could that give rise to neighbours, recurrence, memory and eventually time? In this view, what matters most is the path through successive states. A coordinate on a timeline comes later.
 
-From this follows a simple and uncomfortable thought. If we look for quantum gravity in space-time, we are looking for it where it is not born. It is born before space-time. In space-time we see only its projection. Like a shadow on the wall of the cave.
+Our second conjecture is that information may underlie the world we observe. We first pictured a two-dimensional structure of nodes, links and amplitudes. That picture leaves much to explain. Where do the two dimensions come from? What carries a distinction? How does distance emerge from adjacency?
+
+One difficulty remains. Could a first distinction give rise to logic, logic to mathematics, and mathematics to physical reality? Or have we already brought some logic and mathematics with us when we say “two”, “the same” and “different”?
+
+Could enduring relations between different realisations of such a structure appear to us as physical laws, including gravity? Could many processors acting together play a part? That is a further conjecture. We have yet to derive it from the first two.
+
+We also wondered about inflation. In [NASA’s account](https://science.nasa.gov/universe/overview/), tiny density variations may have stretched to the scale of future cosmic structures. What interests us here is how a small difference can grow. Whether information came before matter remains an open question.
 
 ## 3. How we come to know
 
-There is an order that is rarely spelled out in papers but always kept in mind. We state it explicitly.
-
 **Aesthetics. Ethics. Epistemology. Ontology. Science.**
 
-**Aesthetics** is the primary sense of order. Not beautiful or ugly, but whether it converges or not, holds together or falls apart. It comes before words, before formulas, before instruments. It is this sense that lets us tell structure from noise before statistics has its say. And it is this sense that lies most often. But without it nothing can be seen at all.
+**Aesthetics.** Does it fit? Will it hold together or fall apart? The feeling comes before words, equations and instruments. Sometimes it fools us most convincingly.
 
-**Ethics** is holding the boundary. Refusing to let false links into the model. This is not morality. It is coherence. A researcher who accepts a deception brings decoherence into the system. And the system stops being a model of reality. Honesty is not a virtue. Honesty is a physical condition.
+**Ethics.** Keep a record of the run that cost you a favourite idea. Say which setting you changed. Let someone else see what you saw.
 
-**Epistemology** is method. How we can know what we sense. Which criteria we take as sufficient. Where our instruments end.
+**Epistemology.** What distinctions can our instrument convey? If the hardware and the algorithm erase the difference between two events, how will we ever know it was there?
 
-**Ontology** is the picture of being that follows from the method. Not the other way round. First how we know. Then what is.
+**Ontology.** Say aloud what kind of world we imagine and which parts of that picture we take on trust.
 
-**Science** is measurement and testing. A tool. Not a foundation. Science works inside an ontology. It does not create one.
-
-We say this explicitly because breaking the order is the most common mistake. Starting with the instrument and being surprised that the door won't open. The instrument is the key. But a key is useless if there is no door. And the door is made before the key. Out of feeling, out of connection, out of method, out of the picture.
+**Science.** Design the experiment so that it can give us an answer we dislike.
 
 ## 4. Why the rig looks the way it does
 
-The wheel. The agents. The winding. The sensors. This is not a gravity detector. It is a physical model of an abstract lattice.
+Imagine removing the winding, leaving the sensors in place and restoring radio communication. What survives? Each board still has the same neighbours. The agents can still exchange lists of primes. Yet we have changed one way in which parts of the rig can interact.
 
-The agents are the nodes. The ESP-NOW links are the topological edges. Collective primality testing is the local transition rule. Two wheels in antiphase are two configurations interfering on one carrier. The toroidal field is the topological analogue of a loop. The independent channels are different projections of one structure.
+That gives us **three maps of one rig**. The first shows the order in which sensors pass the top. The second shows who can hear whom. On the third we want to see how far the magnetic field from each rim reaches.
 
-If our ontology is right, the system must show discreteness. Not because we put it there, but because it follows from the topology. If the ontology is wrong, we will see noise. Either way it is a result. Both are interesting. Both move us forward.
+A packet needs a receiver, a protocol and time. A magnetic field can act where there is no radio receiver. How much of the field stays inside the winding? What reaches the witness at the centre or crosses the gap to the other wheel? We measured the field near the rims of the [earlier wheels (in Russian)](../drive_2026-12-19.md). We still need to map the new assembly.
 
-## 5. On the error that happened
+Two wheels define a space between them. Each turn brings a sensor back to the top, where at the right speed it briefly approaches free fall. By then at least one thing has changed. The last passage left a record.
 
-The first experiment contained an error in the sensor configuration. And that error fell exactly into the channel we were measuring. Not off to the side, not in some detail. Right on target.
+How much error can we tolerate in radius, spacing or timing? Move a board a little and it can keep both neighbours while a gap opens between their recording windows. Each property has its own range of conditions over which it survives. [We can already test this (in Russian)](../bmi_windows.md).
 
-This was not chance in the everyday sense. It was a filter. The system did not let us further until we learned to tell our own reflection from what lies behind the glass. Like a barrier that checks whether you are ready to see the real thing. Or whether you will take the first thing that looks like the truth.
+## 5. The mistake we made
 
-We record this explicitly. Because honesty in science is not decoration. A researcher who hides an error brings a false link into the system. The system becomes incoherent. The result, unreliable. Admitting an error is not defeat. It is the restoration of coherence. And it is the only way to go on.
+In the first experiment we misconfigured a sensor. The error landed squarely in the very channel we were measuring.
+
+Λura13 called it a filter. Below, Ostov explains how one configuration bit drew the entire picture. The [story of the step of 256](handover.md) gave us a rule of thumb. Whenever we find a step, first ask what steps the instrument itself can produce.
+
+That applies today. Every integer reading has already passed through an analogue-to-digital converter. We select the primes ourselves. What order could emerge beyond what we put in?
 
 ## 6. On anti-entropy
 
-We do not say that anti-entropy violates the second law of thermodynamics. It generalises it. Entropy production can be locally negative in the presence of correlations that are spent as a resource. Entanglement is fuel. Correlations are fuel. Order is a paid-for reduction of entropy.
+Imagine an agent finishing its calculations without finding a single prime. The table is empty. Have we learnt anything? Yes. A minute ago we did not know whether it would be empty. Now we do.
 
-This is not a metaphor. It is a measured effect. And our rig is an attempt to create conditions in which it shows itself macroscopically. Not as a fluctuation. As a stable structure.
+On the next run a wire breaks. The screen is blank again. Telling those two outcomes apart takes changes to both the firmware and the language we use to describe the experiment.
 
-If the object moves, we will not see a violation of physics. We will see the working of a mechanism that physics has so far described only in special cases. And it will not be the end. It will be the beginning.
+We use “anti-entropy” to name our interest in how order arises and persists. Shortening a list, learning an answer and reducing a system’s thermodynamic entropy are three different events. The last requires us to define the system’s boundaries and account for exchanges with its surroundings. The [physics of computation](https://research.ibm.com/publications/computation-a-fundamental-physical-view) gives us grounds to ask such questions. A link between selecting primes and a change in gravity remains our hypothesis. We have made no measurements of entanglement in this rig.
 
-## 7. The criterion
+## 7. What would count as an answer?
 
-We are not looking for a peak in a spectrum. We are looking for correlation between independent channels. If discreteness in acceleration coincides in phase with the rhythm of the magnetic field and with a periodicity in another channel, it is not an artefact. It is structure.
+Our primary instrument is witness No. 8, a stationary sensor between the wheels. We predict a lower mean vertical reading during fresh computation than during matched replay, with the sign convention chosen so that gravity reads positive. What matters is the difference between runs on the same assembly. A reading of 1 g alone settles nothing.
 
-And if the object moves, it is not an effect. It is a manifestation.
+We keep the winding settings fixed and check actual rotation, heat, vibration, power, radio traffic and the witness’s position. Signals that line up in phase invite a search for a common source. Sometimes it is a motor. Sometimes it is a timing mark in the software. Attributing any residual difference to gravity would require further independent measurements.
 
-We are not looking at the mechanism. We are looking at the trace. The mechanism will show itself. Or it will not. Either way, we will learn where we stand.
+We also look inside the ring. How often are results empty? Do different agents find the same primes before they exchange data? Does the spread in completion times change? These patterns merit separate tests even if the witness stays quiet. Its reading remains our primary criterion.
+
+Before a series we record the smallest difference we can detect, how many repeats we plan and when we will exclude a faulty passage. If we find no difference, we will report how large a change could still have escaped detection. [Principles, implementation and next tests](principles.md).
+
+---
+
+*The final two sections appear as originally written, preserving the participants’ voices and the context of the first stage.*
 
 ## 8. On partnership
 
