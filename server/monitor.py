@@ -4040,10 +4040,17 @@ def station_state():
     out["threshold"]["second"]=bool(second)
     out["threshold"]["rim_clock"]=True
     out["threshold"]["tuned"]={}
+    out["threshold"]["geometry"]={}
     for w in ("1","2"):
         profile=tablet.load(os.path.join(DATA,"threshold-experiments",f"wheel-{w}.json"))
         if profile and profile.get("layout")==maps[w].get("from_supply"):
             out["threshold"]["tuned"][w]=profile.get("target")
+            if profile.get("passport"):
+                out["threshold"]["geometry"][w]=profile["passport"]
+        if w not in out["threshold"]["geometry"]:
+            archived=tablet.load(os.path.join(DATA,"threshold-experiments",f"archive-wheel-{w}.json"))
+            if archived and archived.get("layout")==maps[w].get("from_supply"):
+                out["threshold"]["geometry"][w]=dict(archived,archive=True)
     out.update(motors=motors_state(), coils=coils_state(), primes=prime_watch.observer.snapshot(),
                safety={k: safety[k] for k in ("on", "latched", "alarms")},
                calibration=bmi_cal.session.snapshot()["active"],

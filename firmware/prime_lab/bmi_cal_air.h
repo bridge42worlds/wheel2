@@ -2,7 +2,7 @@
 namespace bmi25 {
 static portMUX_TYPE bwLock=portMUX_INITIALIZER_UNLOCKED;
 #include "bmi_radio.h"
-struct ThresholdCommand { unsigned revision,group,slot,turns; int64_t start; unsigned mixed,seed; };
+struct ThresholdCommand { unsigned revision,group,slot,turns; int64_t start; unsigned mixed,seed; int phase[4]; };
 static rimphase::Clock phaseClock;
 static ThresholdCommand requested{};
 static unsigned isolatedRevision;
@@ -63,7 +63,7 @@ template<class F> static void measure(const F& frame,unsigned validMask){
         int x=int16_t(p[0]|uint16_t(p[1])<<8);
         xyz[i][j]=x;energy[i]+=int64_t(x)*x;
       }
-      angles[i]=phaseClock.angle(i,frame[i].us,float(energy[i])/(16384.f*16384.f));
+      angles[i]=phaseClock.angle(i,frame[i].us,float(energy[i])/(16384.f*16384.f),c.phase[i]);
     }
   }
   if(now<c.start)return;
@@ -101,8 +101,11 @@ bool windowCommand(const char* line,unsigned id){
   const bool resume=!strncmp(line,"BCRES ",6);
   if(!isolated && !resume && strncmp(line,"BCEXP ",6))return false;
   unsigned address,rev,grp,slot,turns,mixed=0,seed=882353;long long start;char extra;
-  int fields=sscanf(line+6,"%u %u %u %u %u %lld %u %u %c",&address,&rev,&grp,&slot,&turns,&start,&mixed,&seed,&extra);
-  if(fields<6 || fields>8 || seed<700000 || seed>1100000 || address!=id || mixed>1)return true;
+  int phase[4]={};
+  int fields=sscanf(line+6,"%u %u %u %u %u %lld %u %u %d %d %d %d %c",&address,&rev,&grp,&slot,&turns,&start,&mixed,&seed,
+                    &phase[0],&phase[1],&phase[2],&phase[3],&extra);
+  for(int p:phase)if(p < -750 || p > 750)return true;
+  if(fields<6 || (fields>8 && fields!=12) || seed<700000 || seed>1100000 || address!=id || mixed>1)return true;
   if(rev && (!bmi25::capture::rows||slot>=6||turns<1||turns>3000||!bmi25::nowReady()))return true;
   int64_t off;auto g=vl::calClock(off);auto lead=start-esp_timer_get_time()-off;
   if(rev && (grp!=g||!g||lead>15000000))return true;
@@ -111,7 +114,7 @@ bool windowCommand(const char* line,unsigned id){
   if(resume){
     if(!rev || lead>0 || lead < -int64_t(turns-1)*bmi25::interval)return true;
     portENTER_CRITICAL(&bmi25::bwLock);
-    if(!bmi25::requested.revision)bmi25::requested={rev,grp,slot,turns,start,mixed,seed};
+    if(!bmi25::requested.revision)bmi25::requested={rev,grp,slot,turns,start,mixed,seed,{phase[0],phase[1],phase[2],phase[3]}};
     portEXIT_CRITICAL(&bmi25::bwLock);
     return true;
   }
@@ -121,7 +124,7 @@ bool windowCommand(const char* line,unsigned id){
     bmi25::disconnectAt=start-off-1500000;
     bmi25::reconnectAt=start-off+int64_t(turns)*bmi25::interval+3000000;
   }
-  portENTER_CRITICAL(&bmi25::bwLock);bmi25::requested={rev,grp,slot,turns,start,mixed,seed};portEXIT_CRITICAL(&bmi25::bwLock);
+  portENTER_CRITICAL(&bmi25::bwLock);bmi25::requested={rev,grp,slot,turns,start,mixed,seed,{phase[0],phase[1],phase[2],phase[3]}};portEXIT_CRITICAL(&bmi25::bwLock);
   return true;
 }
 unsigned isolationRevision(){ return bmi25::isolatedRevision; }

@@ -296,6 +296,7 @@ function render(s){
   const model2=s?.wheel_models?.[2];
   const label2=['BMI160','MPU6500'].includes(model2)?'24 '+model2:model2==='mixed'?'Разные модели':'24 места';
   $('legend2').innerHTML=second.length?'<i class="a"></i>Шина A<i class="b"></i>Шина B<span>·</span>'+label2:'Карта после маркировки';
+  for(const i of [1,2])passportButton(i,experiment?.geometry?.[i]);
   tuning(1,!!as.length);tuning(2,!!second.length);
   drive(1,w.a,coils[1]);drive(2,w.b,coils[2]);
   measuredField(1,as);measuredField(2,second);
@@ -580,7 +581,7 @@ function openTrial(prep){
   ${prep?'':'<option value="12">Оба колеса</option>'}</select></label>
   ${prep?'':'<label>Время, мин<input id="autoMin" type="number" required min="0.25" step="0.25" max="5" value="1" inputmode="decimal"></label>'}</div>
   <div id="trialPreview"></div>
-  ${prep?'<p>Пять ступеней от 64 до 72 об/мин с шагом 2. После стабилизации сравним окна всех 24 датчиков и сохраним лучшую уставку.</p>':`
+  ${prep?'<p>Для паспорта — 50 и 58 об/мин. Для выбора скорости — от 64 до 72 об/мин с шагом 2. После стабилизации сравним окна всех 24 датчиков и сохраним лучшую уставку.</p>':`
   <label>Простые в эфире<select id="autoSource"><option value="direct">Только прямые</option><option value="mixed">Прямые и соседи чётных ±1</option></select></label>
   <label>Режим<select id="autonomy"><option value="normal">С записью</option><option value="island">Автономный обод</option></select></label>
   <div id="independentTach" hidden><small>После разгона ШИМ фиксируется. Обод отключается от Wi-Fi до конца интервала. Обороты с отдельных агентов. При досрочном стопе радиообмен группы продолжается до таймера.</small>
@@ -595,7 +596,7 @@ function openTrial(prep){
   function update(){
     const wheels=selected(), missing=wheels.includes(2)&&!info.second;
     const preview=wheels.map(w=>'Колесо '+w+' · '+(info.tuned?.[w]||68)+' об/мин').join('   /   ');
-    text('trialPreview',missing?'Для второго колеса сначала сохраните карту 24 датчиков.':prep?'Настройка без поля · около трёх минут':preview);
+    text('trialPreview',missing?'Для второго колеса сначала сохраните карту 24 датчиков.':prep?'Настройка без поля · около четырёх минут':preview);
     $('startTrial').disabled=missing;
     if(prep)return;
     const island=$('autonomy').value==='island';
@@ -641,3 +642,53 @@ function openTrial(prep){
 }
 $('setupWheel').onclick=()=>openTrial(true);
 $('experimentStart').onclick=()=>openTrial(false);
+
+function passportButton(i,g){
+  const b=$('passport'+i);
+  b.hidden=!g;
+  if(!g)return;
+  b.textContent='Паспорт · '+(g.archive?'архив · ':'')+fmt(g.mean,1)+' мм   ↗';
+  b.onclick=()=>showPassport(i,g);
+}
+function showPassport(i,g){
+  const rows=g.rows, sign=(x,n=2)=>(x>0?'+':'')+fmt(x,n);
+  const date=g.archive?g.date:new Date(g.updated*1000).toLocaleDateString('ru-RU');
+  const gaps=rows.map(r=>r.gap), rad=rows.map(r=>r.radius);
+  const scale=Math.min(2,18/Math.max(1,...rad.map(v=>Math.abs(v-g.mean))));
+  const dots=rows.map((r,j)=>{
+    const [x,y]=pt(r.angle,122+scale*(r.radius-g.mean)).split(' ');
+    const [u,v]=pt(j*15,122).split(' ');
+    return '<g data-place="'+r.place+'" tabindex="0" role="button" aria-label="Место '+r.place+'">'+
+      '<line x1="'+u+'" y1="'+v+'" x2="'+x+'" y2="'+y+'" stroke="#829aaa"/>'+
+      '<circle cx="'+u+'" cy="'+v+'" r="3" stroke="#8195a5" fill="white"/>'+
+      '<circle cx="'+x+'" cy="'+y+'" r="5" fill="'+(r.applied?'#00746e':'#ad651c')+'"/>'+
+      label(r.angle,157,r.place,11)+'</g>';
+  }).join('');
+  const bands=rows.map(r=>arc(r.angle+.6,r.angle+r.gap-.6,93,98,
+    r.gap>15?'#db9354':'#72bcb6')).join('');
+  const tr=rows.map(r=>'<tr data-place="'+r.place+'"><td>'+r.place+'</td><td>'+r.agent+' / '+r.channel+'</td><td>'+
+    fmt(r.radius,1)+'</td><td>'+fmt(r.angle,1)+'</td><td>'+fmt(r.gap,2)+'</td><td>'+
+    (r.applied?sign(r.correction):'—')+'</td></tr>').join('');
+  modal('Геометрия · колесо '+i,'<p class="desc">'+esc(date)+' · '+g.steps+' ступеней · '+
+    (g.archive?'Архивный расчёт. В прошивку не передаётся.':'Поправки для захвата · '+rows.filter(r=>r.applied).length+'/24')+
+    '</p><div class="geoMap"><div><svg viewBox="0 0 360 360" text-anchor="middle" dominant-baseline="central">'+
+    '<circle cx="180" cy="180" r="122" fill="none" stroke="#b9cbd6" stroke-dasharray="3 4"/>'+bands+dots+
+    '<text x="180" y="154" font-size="12">Средний радиус</text><text x="180" y="180" font-size="22" font-weight="700">'+fmt(g.mean,1)+
+    ' мм</text><text x="180" y="207" font-size="11">Шаг '+fmt(Math.min(...gaps),1)+'–'+fmt(Math.max(...gaps),1)+'°</text></svg>'+
+    '<p class="desc">Пустые точки — шаг 15°. Цветные — оценка по XYZ. Оранжевая дуга — шаг больше 15°. Радиальные отклонения показаны в масштабе '+
+    fmt(scale,1)+' ед./мм. Выберите место.</p></div><div><div id="geoInfo"></div><div class="geoTable"><table><thead><tr><th>№</th><th>Плата / кан.</th><th>R, мм</th><th>Угол°</th><th>Шаг°</th><th>Δφ°</th></tr></thead><tbody>'+
+    tr+'</tbody></table></div></div></div>','map');
+  const items=details.querySelectorAll('[data-place]');
+  function select(p){
+    const r=rows[p-1];
+    for(const el of items)el.classList.toggle('chosen',+el.dataset.place===p);
+    $('geoInfo').innerHTML='<b>Место '+p+' → '+(p%24+1)+' · '+fmt(r.gap,2)+'°</b><br>Радиус '+fmt(r.radius,2)+' мм · от среднего '+sign(r.radius-g.mean)+' мм<br>Шаг по средней окружности '+fmt(r.gap*g.mean*Math.PI/180,1)+' мм · разброс (MAD) '+fmt(r.mad,2)+'°<br>Смещение '+sign(r.bias,4)+' g · '+(r.applied?'поправка '+sign(r.correction)+'°':'фаза по сигналу');
+    const box=details.querySelector('.geoTable'),row=box.querySelector('.chosen');
+    box.scrollTop=row.offsetTop-box.clientHeight/2;
+  }
+  for(const el of items){
+    el.onclick=()=>select(+el.dataset.place);
+    el.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();el.onclick();}};
+  }
+  select(1);
+}

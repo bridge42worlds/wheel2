@@ -10,7 +10,7 @@ from test_bmi_dual import compiler,ROOT,EXE
 from wheel1_dec27 import raw,runs,layout,out
 from phase_reference import reference
 
-def replay():
+def replay(corrections=None,trace=None):
     pages=defaultdict(list)
     offsets=defaultdict(list)
     with raw.open('rb') as f:
@@ -54,8 +54,10 @@ def replay():
                 frame['v'][0,0]*=-1
                 frame['v'][:,1:]=x
                 frame['v'][:,1::2]-=x[:,0,None].astype('i4')
-                frame.tofile(f)
-        subprocess.run([exe,d/'in',d/'out'],check=True)
+                frame[:1].tofile(f)
+                if corrections is not None:np.asarray(corrections[key[1]],dtype="<i4").tofile(f)
+                frame[1:].tofile(f)
+        subprocess.run([exe,d/'in',d/'out']+(['geo'] if corrections is not None else []),check=True)
         angles=np.fromfile(d/'out',dtype='<i4').reshape(-1,4)
     rows=[]
     refs={k:reference(streams,offsets,layout,k) for k in (22,23)}
@@ -67,6 +69,7 @@ def replay():
             if a!=agent:continue
             t=x[take,2*ch-2];g=x[take,2*ch-1]/4096
             p=phase[take,ch-1]
+            if trace is not None and k>=22:trace[k,pos]=(t,p)
             if k in refs:
                 ref=refs[k][pos-1][take]
             dt=np.median(np.diff(t))
@@ -91,11 +94,13 @@ def replay():
     print(len(check),len(df),len(old),(abs(check.minimum-check.low_y)>1e-6).sum())
     assert len(check)==len(df)==len(old) and np.allclose(check.minimum,check.low_y)
     ref=pd.DataFrame(audit,columns='step place turn ref common delta_deg'.split())
+    if corrections is not None:return df
     ref.to_csv(out/'phase-reference.csv',index=False)
     print(ref.describe().round(2),ref.ref.sum(),ref.common.sum(),ref[ref.place==19].ref.sum())
     for a in (df,df[df.step>=22],df[(df.step>=22)&(df.place==19)]):
         print(a.iloc[:,3:9].sum(),a.sector.value_counts().to_dict())
     df.to_csv(out/'phase-turns.csv',index=False)
+    return df
 if __name__=='__main__':replay()
 
 def publish():

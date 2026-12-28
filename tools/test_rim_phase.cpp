@@ -36,11 +36,15 @@ int main(int argc,char** argv){
   int32_t packet[9],angles[4];
   while(fread(&t,sizeof t,1,f)){
     assert(fread(packet,sizeof packet,1,f)==1);
-    if(packet[0]<0)clock=rimphase::Clock{};
+    static int32_t corrections[4]{};
+    if(packet[0]<0){
+      clock=rimphase::Clock{};
+      if(argc==4)assert(fread(corrections,sizeof corrections,1,f)==1);
+    }
     clock.tick(t,fabsf(float(packet[0])));
     for(unsigned i=0;i<4;i++){
       float a=packet[2*i+2]/4096.f;
-      angles[i]=clock.angle(i,t+packet[2*i+1],a*a);
+      angles[i]=clock.angle(i,t+packet[2*i+1],a*a,corrections[i]);
     }
     assert(fwrite(angles,sizeof angles,1,g)==1);
   }

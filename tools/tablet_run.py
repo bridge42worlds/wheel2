@@ -10,6 +10,7 @@ import urllib.request
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'server'))
 import tablet
+import rim_passport
 import station
 from bmi_cal import decode
 from bmi_top_scan import analyse
@@ -74,6 +75,8 @@ class Trial:
         self.isolated = {}
         self.autonomous = self.config.get("autonomous", False)
         self.old=None
+        self.geometry={}
+        self.offsets={}
 
     def check_cancel(self):
         check(not self.path.with_suffix('.cancel').exists(),'Остановлено оператором')
@@ -98,9 +101,23 @@ class Trial:
             for a in self.ids[w]:
                 device=fleet.get(a,{})
                 check(device.get('age') is not None and device['age']<3 and device.get('fw') in ('bmi-cal-air4','mpu-cal-air4','bmi-cal-air5','mpu-cal-air5'),
-                      f'№{a} · нужна связь и прошивка cal-air4')
+                      f'№{a} · нужна связь и прошивка cal-air4 или cal-air5')
                 versions.add(device['fw'])
             check(len(versions)==1,'Разные модели в одной группе')
+        if not self.config["prepare"]:
+            for w in self.wheels:
+                layout=self.config["layouts"][str(w)]
+                profile=tablet.load(ROOT/f"wheel-{w}.json")
+                if profile.get("layout")!=layout:continue
+                geo=profile.get("passport")
+                shifts=rim_passport.commands(geo,layout,w)
+                if shifts:
+                    check(all(fleet[i].get("values",{}).get("geo")==1 for i in shifts),
+                          f"К{w} · обновите cal-air5 для поправок геометрии")
+                    self.geometry[w]=geo
+                    self.offsets.update(shifts)
+                    self.notes.append(f"К{w} · поправки {sum(r['applied'] for r in geo['rows'])}/24")
+                else:self.warn(f"К{w} · без паспорта, фаза по сигналу")
         if self.autonomous:
             for agent in self.allids:
                 check("iso" in fleet[agent].get("values",{}),f"№{agent} · обновите cal-air5 с поддержкой изоляции")
@@ -226,7 +243,7 @@ class Trial:
     def prepare(self):
         w=self.wheels[0]
         steps=[]
-        for target in (64,66,68,70,72):
+        for target in (50,58,64,66,68,70,72):
             begin,end,_=self.hold({w:target},18,f'Настройка колеса {w} · {target} об/мин')
             steps.append(dict(start=begin,end=end,rpm=target))
         return steps
@@ -236,7 +253,7 @@ class Trial:
         raw=rawfile(steps[0]['start'])
         observations=analyse(raw,steps,.15,w)
         scores=[]
-        for row in observations:
+        for row in observations[2:]:
             s=tablet.score(row['channels'])
             s['target']=row['rpm']
             scores.append(s)
@@ -245,11 +262,23 @@ class Trial:
         self.notes.insert(0,f"Лучшее измерение {chosen['rpm']} об/мин · уставка {chosen['target']} об/мин")
         result=dict(layout=self.config['layouts'][str(w)],target=chosen['target'],steps=scores,
                     observations=observations,updated=time.time())
+        try:
+            rates=[tablet.score(row["channels"])["rpm"] for row in observations]
+            geo=rim_passport.build(raw,steps,result["layout"],rates,w,chosen["target"])
+            geo.update(updated=result["updated"],rates=rates)
+            result["passport"]=geo
+            self.notes.append(f"Радиус {geo['mean']} мм · поправки {sum(r['applied'] for r in geo['rows'])}/24")
+        except (ValueError,OSError) as exc:
+            self.warn(f"Паспорт не обновлён · {exc}")
         tablet.save(self.path.with_suffix('.tuning'),result)
-        if chosen['every']>0 and not chosen['missing'] and all(c['complete'] for c in observations[scores.index(chosen)]['channels']):
+        if 'passport' in result and chosen['every']>0 and not chosen['missing'] and all(c['complete'] for c in observations[2+scores.index(chosen)]['channels']):
             tablet.save(ROOT/f'wheel-{w}.json',result)
         else:
             self.warn('Неполная калибровка · прежняя уставка сохранена')
+
+    def correction(self,agent):
+        values=getattr(self,"offsets",{}).get(agent)
+        return " "+" ".join(map(str,values)) if values else ""
 
     def experiment(self):
         targets={}
@@ -307,14 +336,14 @@ class Trial:
             b=a+turns*PERIOD
             meta=Path('data/bmi-cal-runs')/f'{rev}-threshold-experiment.json'
             tablet.save(meta,dict(revision=rev,wheel=w,capture_start=a,capture_end=b,source=source,gate="phase15",
-                                  clock_group=self.group,epoch_us=epoch+round(shift*1e6),static_names=static_names,
+                                  passport=self.geometry.get(w),clock_group=self.group,epoch_us=epoch+round(shift*1e6),static_names=static_names,
                                   layout=self.config['layouts'][str(w)],rpm=targets[w],settings=self.config))
             self.armed[w]=(meta,b)
             for _ in range(3):
                 self.check_cancel()
                 for slot,v in enumerate(members):
-                    resume[v['id']]=(v['ip'],f"BCRES {v['id']} {rev} {self.group} {slot} {turns} {epoch+round(shift*1e6)} {int(source=='mixed')} {round(60e6/targets[w])}")
-                    self.send(v['ip'],f"BCEXP {v['id']} {rev} {self.group} {slot} {turns} {epoch+round(shift*1e6)} {int(source=='mixed')} {round(60e6/targets[w])}")
+                    resume[v['id']]=(v['ip'],f"BCRES {v['id']} {rev} {self.group} {slot} {turns} {epoch+round(shift*1e6)} {int(source=='mixed')} {round(60e6/targets[w])}"+self.correction(v["id"]))
+                    self.send(v['ip'],f"BCEXP {v['id']} {rev} {self.group} {slot} {turns} {epoch+round(shift*1e6)} {int(source=='mixed')} {round(60e6/targets[w])}"+self.correction(v["id"]))
                 time.sleep(.1)
         finish=max(b for _,b in self.armed.values())
         last_retry=begin
@@ -351,7 +380,7 @@ class Trial:
             for slot,agent in enumerate(self.ids[w]):
                 command=(f"BCISO {agent} {revision} {group} {slot} {turns} "
                          f"{epoch+round(last_shift*1e6)} {int(self.config['source']=='mixed')} "
-                         f"{round(60e6/targets[w])}")
+                         f"{round(60e6/targets[w])}"+self.correction(agent))
                 self.isolated[agent]=(fleet[agent]["ip"],revision,command)
         self.check_cancel()
         api("tablet-freeze",dict(plan=self.path.name))

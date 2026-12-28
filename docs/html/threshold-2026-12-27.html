@@ -88,7 +88,7 @@ svg .m { fill:var(--mut); } svg .ta { fill:var(--on); } svg .sa { stroke:var(--o
     <h4>Документы</h4>
     <ul><li><a href="index.html">Обзор</a></li><li><a href="preamble.html">Преамбула</a></li><li><a href="handover.html">Памятка экспериментатору</a></li><li><a href="phase3_cycles.html">Сбор по оборотам</a></li><li><a href="phase3.html">Фаза 3</a></li><li><a href="safety.html">Безопасность</a></li><li><a href="pair.html">Пара колёс на старой установке</a></li><li><a href="p3cal.html">Калибровка датчиков окон</a></li><li><a href="how_it_works.html">Как всё работает</a></li><li><a href="modes.html">Режимы</a></li><li><a href="wiring.html">Схемы подключения</a></li><li><a href="coil_test.html">Катушка на выносливость</a></li><li><a href="check_2026-11-03.html">Первая полная проверка</a></li><li><a href="toroid_field.html">Поле тороида — расчёт</a></li><li><a href="spec.html">Спецификация и смета</a></li><li><a href="sensors.html">Датчики, телефон, моторы и катушки</a></li><li><a href="static_watch.html">Статика: эталон и слежение</a></li><li><a href="program.html">Эксперимент и программа</a></li><li><a href="group_protocol.html">Групповой режим</a></li><li><a href="scatter.html">Поглощение</a></li><li><a href="randomness.html">Откуда берётся случайность</a></li><li><a href="thermal.html">Температура агентов</a></li></ul>
 
-    <h4>На этой странице</h4><ul class="toc"><li class="l2"><a href="#что-измеряли">Что измеряли</a></li><li class="l2"><a href="#сводка">Сводка</a></li><li class="l3"><a href="#источник-чисел">Источник чисел</a></li><li class="l2"><a href="#платы-и-окна">Платы и окна</a></li><li class="l2"><a href="#совпадения">Совпадения</a></li><li class="l2"><a href="#статический-8">Статический №8</a></li><li class="l2"><a href="#следующий-опыт">Следующий опыт</a></li><li class="l2"><a href="#воспроизведение">Воспроизведение</a></li></ul>
+    <h4>На этой странице</h4><ul class="toc"><li class="l2"><a href="#что-измеряли">Что измеряли</a></li><li class="l2"><a href="#сводка">Сводка</a></li><li class="l3"><a href="#источник-чисел">Источник чисел</a></li><li class="l2"><a href="#платы-и-окна">Платы и окна</a></li><li class="l2"><a href="#совпадения">Совпадения</a></li><li class="l2"><a href="#статический-8">Статический №8</a></li><li class="l2"><a href="#следующий-опыт">Следующий опыт</a></li><li class="l2"><a href="#воспроизведение">Воспроизведение</a></li><li class="l2"><a href="#геометрический-паспорт-первого-колеса-повторная-обработка-28-декабря">Геометрический паспорт первого колеса · повторная обработка 28 декабря</a></li><li class="l3"><a href="#проверка-на-двух-опытах-при-68-об-мин">Проверка на двух опытах при 68 об/мин</a></li></ul>
   </aside>
   <main class="doc">
 
@@ -158,6 +158,48 @@ svg .m { fill:var(--mut); } svg .ta { fill:var(--on); } svg .sa { stroke:var(--o
 <p>Для следующего опыта подготовлен <a href="bmi-capture.html">профиль bmi-cal-air2</a>. На момент отчёта он собран и проверен программно, на платы не загружен. Одновременно меняются шкала и состав таблицы. Для сравнения режимов стоит при одной шкале пересчитать обе выборки на одних и тех же XYZ. Сравнение двух разных шкал само по себе не выделяет влияние соседей.</p>
 <h2 id="воспроизведение">Воспроизведение<a class="anc" href="#воспроизведение">#</a></h2>
 <p>В корне проекта выполнить <code>python tools/analyze_first_wheel.py</code>. Нужны исходные JSONL, включая data/raw/2026-12-27.jsonl, каталоги двух серий, серверный декодер и NumPy. Результаты записываются в <code>data/threshold-experiments/analysis-68/</code>. Скрипт читает архивы, выводит сводные показатели и заново формирует четыре CSV. В xyz.csv индекс канала начинается с нуля, в windows.csv с единицы.</p>
+<h2 id="геометрический-паспорт-первого-колеса-повторная-обработка-28-декабря">Геометрический паспорт первого колеса · повторная обработка 28 декабря<a class="anc" href="#геометрический-паспорт-первого-колеса-повторная-обработка-28-декабря">#</a></h2>
+<p>Паспорт рассчитан по семи участкам архива <b>до двух проверочных опытов</b>. Измеренные скорости в об/мин — 50,26 · 58,92 · 63,42 · 66,64 · 68,34 · 70,28 · 72,24. Средний эффективный радиус — 181,96 мм. Это оценка по инерциальным данным. Ранее полученная оценка 181,4 мм опиралась на более широкий набор скоростей.</p>
+<p>За 0° принято место 1. Шаг измерен до следующего места в порядке прохождения, после 24 идёт 1. Δφ сдвигает центр окна относительно локальной оценки по модулю ускорения. Алгоритм и условия применения описаны в <a href="tablet.html">инструкции пульта</a>.</p>
+<div class="tw"><table><thead><tr><th class="r">Место</th><th class="r">Агент / канал</th><th class="r">Радиус, мм</th><th class="r">Угол, °</th><th class="r">Шаг, °</th><th class="r">Δφ, °</th></tr></thead><tbody>
+<tr><td class="r">1</td><td class="r">22 / 3</td><td class="r">187,94</td><td class="r">0,00</td><td class="r">18,69</td><td class="r">-0,59</td></tr>
+<tr><td class="r">2</td><td class="r">22 / 4</td><td class="r">183,44</td><td class="r">18,69</td><td class="r">12,24</td><td class="r">1,20</td></tr>
+<tr><td class="r">3</td><td class="r">22 / 1</td><td class="r">181,18</td><td class="r">30,93</td><td class="r">19,05</td><td class="r">0,54</td></tr>
+<tr><td class="r">4</td><td class="r">22 / 2</td><td class="r">178,94</td><td class="r">49,99</td><td class="r">12,54</td><td class="r">1,90</td></tr>
+<tr><td class="r">5</td><td class="r">25 / 4</td><td class="r">186,56</td><td class="r">62,53</td><td class="r">14,15</td><td class="r">2,06</td></tr>
+<tr><td class="r">6</td><td class="r">25 / 3</td><td class="r">179,89</td><td class="r">76,68</td><td class="r">14,61</td><td class="r">-0,12</td></tr>
+<tr><td class="r">7</td><td class="r">25 / 2</td><td class="r">179,21</td><td class="r">91,29</td><td class="r">12,84</td><td class="r">1,16</td></tr>
+<tr><td class="r">8</td><td class="r">25 / 1</td><td class="r">177,22</td><td class="r">104,13</td><td class="r">19,31</td><td class="r">-1,44</td></tr>
+<tr><td class="r">9</td><td class="r">23 / 3</td><td class="r">178,42</td><td class="r">123,44</td><td class="r">14,33</td><td class="r">2,41</td></tr>
+<tr><td class="r">10</td><td class="r">23 / 4</td><td class="r">184,07</td><td class="r">137,77</td><td class="r">14,30</td><td class="r">-0,30</td></tr>
+<tr><td class="r">11</td><td class="r">23 / 1</td><td class="r">179,60</td><td class="r">152,07</td><td class="r">14,60</td><td class="r">-1,53</td></tr>
+<tr><td class="r">12</td><td class="r">23 / 2</td><td class="r">180,39</td><td class="r">166,67</td><td class="r">19,14</td><td class="r">2,65</td></tr>
+<tr><td class="r">13</td><td class="r">26 / 3</td><td class="r">182,06</td><td class="r">185,81</td><td class="r">11,56</td><td class="r">1,37</td></tr>
+<tr><td class="r">14</td><td class="r">26 / 4</td><td class="r">180,95</td><td class="r">197,37</td><td class="r">16,20</td><td class="r">4,01</td></tr>
+<tr><td class="r">15</td><td class="r">26 / 1</td><td class="r">179,14</td><td class="r">213,57</td><td class="r">14,57</td><td class="r">1,40</td></tr>
+<tr><td class="r">16</td><td class="r">26 / 2</td><td class="r">177,39</td><td class="r">228,14</td><td class="r">18,35</td><td class="r">0,63</td></tr>
+<tr><td class="r">17</td><td class="r">27 / 3</td><td class="r">181,72</td><td class="r">246,49</td><td class="r">13,75</td><td class="r">4,09</td></tr>
+<tr><td class="r">18</td><td class="r">27 / 4</td><td class="r">181,59</td><td class="r">260,25</td><td class="r">14,80</td><td class="r">0,03</td></tr>
+<tr><td class="r">19</td><td class="r">27 / 1</td><td class="r">184,19</td><td class="r">275,04</td><td class="r">15,97</td><td class="r">-1,04</td></tr>
+<tr><td class="r">20</td><td class="r">27 / 2</td><td class="r">183,29</td><td class="r">291,01</td><td class="r">16,27</td><td class="r">-0,29</td></tr>
+<tr><td class="r">21</td><td class="r">28 / 3</td><td class="r">189,83</td><td class="r">307,28</td><td class="r">14,13</td><td class="r">-1,02</td></tr>
+<tr><td class="r">22</td><td class="r">28 / 4</td><td class="r">188,40</td><td class="r">321,41</td><td class="r">13,38</td><td class="r">0,31</td></tr>
+<tr><td class="r">23</td><td class="r">28 / 1</td><td class="r">180,87</td><td class="r">334,79</td><td class="r">14,70</td><td class="r">1,14</td></tr>
+<tr><td class="r">24</td><td class="r">28 / 2</td><td class="r">180,85</td><td class="r">349,49</td><td class="r">10,51</td><td class="r">1,40</td></tr>
+</tbody></table></div>
+<h3 id="проверка-на-двух-опытах-при-68-об-мин">Проверка на двух опытах при 68 об/мин<a class="anc" href="#проверка-на-двух-опытах-при-68-об-мин">#</a></h3>
+<p>Воспроизвели захват на одинаковых исходных отсчётах с поправками и без них. Для каждого места и каждой серии оценили сдвиг центра окна относительно верха по проекции XYZ. Направление радиуса для проверки рассчитано по отдельным ступеням. Для абсолютной проверки угла нужна внешняя метка.</p>
+<div class="tw"><table><thead><tr><th>Показатель</th><th class="r">Исходная фаза</th><th class="r">С поправкой</th></tr></thead><tbody>
+<tr><td>Медиана абсолютного сдвига по 48 парам «место и серия»</td><td class="r">1,05°</td><td class="r">0,43°</td></tr>
+<tr><td>Максимальный абсолютный сдвиг по тем же парам</td><td class="r">4,69°</td><td class="r">1,39°</td></tr>
+<tr><td>Полные проходы с отсчётами в секторе</td><td class="r">7 147 из 7 147</td><td class="r">7 147 из 7 147</td></tr>
+<tr><td>Отсчёты в секторе 15°</td><td class="r">33 646</td><td class="r">33 653</td></tr>
+<tr><td>Из них с модулем ниже 0,15 g</td><td class="r">22 902</td><td class="r">22 060</td></tr>
+<tr><td>Место 19, отсчёты в секторе за 298 проходов</td><td class="r">1 411</td><td class="r">1 409</td></tr>
+<tr><td>Из них с модулем ниже 0,15 g</td><td class="r">278</td><td class="r">302</td></tr>
+</tbody></table></div>
+<p>Абсолютный сдвиг уменьшился в 38 из 48 сравнений. У мест 3, 4 и 20 он вырос в обеих сериях. У места 19 он уменьшился с 0,94° до 0,10° и с 0,61° до 0,43°. По всему колесу совпадений с порогом 0,15 g стало меньше. Геометрическая центровка и отбор по малому ускорению отвечают на разные вопросы.</p>
+<p>Для воспроизведения на компьютере с локальным архивом из корня проекта выполните <code>python tools/wheel1_dec27.py</code>, затем <code>python tools/replay_geometry_dec27.py</code>. В каталоге <code>data/threshold-experiments/review-20261227/</code> появятся <code>passport-compare.csv</code> по проходам и <code>passport-validation.csv</code> по парам. Пульт показывает <code>archive-wheel-1.json</code> только для просмотра. Результаты относятся к повторной обработке записи первого колеса. Проверка новой прошивки на стенде ещё предстоит.</p>
   </main>
 </div>
 <footer>Страница собрана из docs/threshold-2026-12-27.md командой tools/build_docs.py — правьте markdown. Ссылки на установку и живую схему

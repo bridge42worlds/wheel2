@@ -71,10 +71,10 @@ struct Clock {
     if(us-origin>=period && !advance())reset(us,seed);
   }
   // Negative angle before top. Invalid estimates are distinct from zero degrees.
-  int angle(unsigned i,int64_t us,float energy){
+  int angle(unsigned i,int64_t us,float energy,int correction=0){
     float p=float(us-origin)/period;
     fit[i].add(cosf(p*6.28318530718f),sinf(p*6.28318530718f),energy);
-    return updates>=2?int(lroundf(wrap(p-top[i])*36000.f)):36000;
+    return updates>=2?int(lroundf(wrap(p-top[i]-correction/36000.f)*36000.f)):36000;
   }
 };
 inline bool inside(int angle){return angle>=-750 && angle<750;}

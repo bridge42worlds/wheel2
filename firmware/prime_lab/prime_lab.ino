@@ -956,7 +956,7 @@ static void build_tel(Out& o, const GenStats& g, const group::Stats& gs, uint32_
   const PrimeStats& p = g.p;
   add_head(o, "tel", seq, now);
 #ifdef BMI_CAL_AIR
-  add(o,",\"iso\":%u",p3::isolationRevision());
+  add(o,",\"geo\":1,\"iso\":%u",p3::isolationRevision());
 #endif
 #ifdef RIM_TACH
   add(o,",\"cid\":%u,\"role\":0,\"run\":0,\"mode\":0,\"temp\":%s,\"rssi\":%d",c.cid,temp_json(temp),WiFi.RSSI());

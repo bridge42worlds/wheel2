@@ -109,9 +109,14 @@ class Tablet(unittest.TestCase):
                                                      measured_rpm=speed,complete=True) for i in range(1,25)])
             with (patch.object(runner,'ROOT',path.parent),
                   patch.object(trial,'hold',return_value=(1,20,[])),
+                  patch.object(runner.rim_passport,'build',return_value=dict(rows=[],mean=182)) as make,
                   patch.object(runner,'analyse',side_effect=lambda raw,steps,g,w:[sample(s["rpm"]) for s in steps])):
                 trial.tune(trial.prepare())
-                self.assertEqual(tablet.load(path.parent/'wheel-2.json')['target'],70)
+                saved=tablet.load(path.parent/'wheel-2.json')
+                self.assertEqual(saved['target'],70)
+                self.assertEqual(saved['passport']['mean'],182)
+                self.assertEqual(make.call_args.args[3],[50,58,64,66,68,70,72])
+                self.assertEqual(len(saved['steps']),5)
 
     def test_speed_cap_and_second(self):
         from motors import Motors
@@ -164,6 +169,11 @@ class Tablet(unittest.TestCase):
                                   tach={str(w):40+w for w in wheels} if island else {},
                                   fields={str(w):10*w for w in wheels},source='mixed'))
         tablet.save(path,plan)
+        for w in wheels:
+            mapped=plan["layouts"][str(w)]
+            rows=[dict(agent=a,channel=c,place=p,applied=True,correction=.25*c) for a,c,p in mapped]
+            tablet.save(path.parent/f"wheel-{w}.json",dict(layout=mapped,target=68,
+                        passport=dict(wheel=w,version=1,rows=rows,layout=mapped)))
         trial=runner.Trial(path)
         trial.sock.close()
         trial.sock=Mock()
@@ -211,10 +221,10 @@ class Tablet(unittest.TestCase):
             if route=='state':
                 if island:
                     if now[0]>any_start[0]+8:return dict(agents=[])
-                    return dict(agents=[dict(id=i,age=0,ip=str(i),fw='bmi-cal-air5',values=dict(iso=ack.get(i,0)),
+                    return dict(agents=[dict(id=i,age=0,ip=str(i),fw='bmi-cal-air5',values=dict(iso=ack.get(i,0),geo=1),
                          p3=dict(t=now[0],**frames(i,1))) for i in trial.allids]+
                          [dict(id=40+w,age=0,fw='rim-tach1',registered=True) for w in wheels])
-                return dict(agents=[dict(id=i,age=0,ip=str(i),kind='S',mac=str(i),fw=frames(i,1)['fw'],
+                return dict(agents=[dict(id=i,age=0,ip=str(i),kind='S',mac=str(i),fw=frames(i,1)['fw'].replace('air4','air5'),values=dict(geo=1),
                     p3=dict(t=now[0],**frames(i,1))) for i in IDS+[8,10]])
             return {}
         clock=Mock()
@@ -232,6 +242,9 @@ class Tablet(unittest.TestCase):
             observer.assert_not_called()
             self.assertEqual(set(ack),set(trial.allids))
             self.assertFalse(any(line.startswith('BWM') for line in messages))
+        for line in messages:
+            if line.startswith(('BCISO ','BCEXP ','BCRES ')) and line.split()[2]!='0':
+                self.assertEqual(line.split()[9:],['25','50','75','100'])
         epochs={line.split()[6] for line in messages if line.startswith('BCISO' if island else 'BCEXP') and line.split()[2]!='0'}
         self.assertEqual(len(epochs),1 if mode=='together' else len(wheels))
 
