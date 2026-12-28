@@ -11,7 +11,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'server'))
 from bmi_layout import wheel_layout
 
-def analyse(raw, intervals, threshold_g=.15):
+def analyse(raw, intervals, threshold_g=.15, wheel=1):
     pages = defaultdict(dict)
     with Path(raw).open('rb') as f:
         for line in f:
@@ -22,18 +22,18 @@ def analyse(raw, intervals, threshold_g=.15):
                 # Exclude snapshots overlapping the beginning of the dwell.
                 if step['start']+1.5 <= r['rx'] <= step['end']:
                     p=json.loads(r['raw'])
-                    if p.get('type')!='bnorm' or p.get('fw') not in ('bmi-cal3','bmi-cal-air1','bmi-cal-air2'):
+                    if p.get('type')!='bnorm' or p.get('fw') not in ('bmi-cal3','bmi-cal-air1','bmi-cal-air2','bmi-cal-air3','mpu-cal-air3','bmi-cal-air4','mpu-cal-air4'):
                         continue
                     buf=pages[step['start'],p['id']]
                     for row in struct.iter_unpack('>8H',bytes.fromhex(p['norm'])):
                         for ch in range(4):
                             ts=p['base']+row[2*ch]*8
-                            buf[ch,ts]=row[2*ch+1]/(16384 if p['fw']=='bmi-cal-air2' else 4096)
+                            buf[ch,ts]=row[2*ch+1]/(16384 if p['fw'] in ('bmi-cal-air2','bmi-cal-air3','mpu-cal-air3','bmi-cal-air4','mpu-cal-air4') else 4096)
                     break
     result=[]
     for step in intervals:
         chans=[]
-        for agent,ch,pos in wheel_layout('from_supply'):
+        for agent,ch,pos in wheel_layout('from_supply',wheel):
             vals=sorted((ts,g) for (c,ts),g in pages[step['start'],agent].items() if c==ch-1)
             vals=[v for j,v in enumerate(vals) if j==0 or v[0]-vals[j-1][0]>16]
             row=dict(place=pos,agent=agent,channel=ch,turns=0,hits=0,complete=False)

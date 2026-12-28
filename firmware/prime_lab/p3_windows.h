@@ -22,6 +22,7 @@ namespace p3 {
 #if defined(BMI_WINDOWS) || defined(BMI_CAL_AIR)
 bool windowCommand(const char*,unsigned);
 #ifdef BMI_CAL_AIR
+void captureTemperature(float,unsigned);
 bool capturePage(Out&,unsigned);
 void thresholdReport(Out&);
 #endif

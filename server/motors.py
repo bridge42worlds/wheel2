@@ -61,7 +61,7 @@ def zero_g_rpm(r_mm):
 
 class Motors:
     def __init__(self, agents_fn, send_fn, rpm_fn, radius_fn=None, rmm_fn=None, swap_fn=None, mirror_fn=None, log=print,
-                 reboot_fn=None, phase_fn=None, rev_fn=None, rim_fn=None):
+                 reboot_fn=None, phase_fn=None, rev_fn=None, rim_fn=None, rim2_fn=None):
         self.agents_fn = agents_fn            # () -> [(mac, ip, alive)] агентов роли M
         # 17.12: (колесо) -> (об/мин в среднем за целые обороты последнего пакета, ключ пакета, возраст, с) или None.
         # Регулятор берёт каждое такое показание ОДИН раз: под залпом пакет приходит раз в цикл (4,4 с), прежний ПИ
@@ -69,6 +69,8 @@ class Motors:
         # (опыт №69); при пакете раз в секунду было ±0,6.
         self.rev_fn = rev_fn
         self.rim_fn = rim_fn
+        self.rim2_fn = rim2_fn
+        self.rim2_guard = self.rim2_clock = self.rim2_report = None
         self.rim_guard = None
         self.rim_clock = None
         self.rim_report = None
@@ -206,45 +208,47 @@ class Motors:
         d = -L["dir"] if w == "b" and (self.pair == "opposite") != bool(self.mirror_fn()) else L["dir"]
         return L["mode"], d, L["pwm"], L["rpm"], L["zg"]
 
-    def _check_rim(self, report, now):
-        """Locked. Latch the calibration source for the full movement, including PWM."""
-        self.rim_report = report
-        mode, _, _, requested, _ = self._eff("a")
-        if mode == "off":
-            self.rim_guard = None
-            self.rim_clock = None
+    def _check_rim(self, report, now, wheel="a"):
+        if wheel=="a":
+            self.rim_report=report
+            guard,group=self.rim_guard,self.rim_clock
+        else:
+            self.rim2_report=report
+            guard,group=self.rim2_guard,self.rim2_clock
+        mode, _, _, requested, _ = self._eff(wheel)
+        clock=(report or {}).get("aligned",{}).get("group")
+        if mode=="off":
+            guard=group=None
+        elif not guard and report:
+            guard,group=(report["fault"],now),clock
+            self.rim_stop=None
+        if wheel=="a":
+            self.rim_guard,self.rim_clock=guard,group
+        else:
+            self.rim2_guard,self.rim2_clock=guard,group
+        if guard is None:
             return
-        if self.rim_guard is None and report is None:
-            return
-        clock = (report or {}).get("aligned", {}).get("group")
-        if self.rim_guard is None:
-            self.rim_clock = clock
-            self.rim_guard = (report["fault"], now)
-            self.rim_stop = None
-        generation, started = self.rim_guard
-        rpm = report.get("rpm") if report else None
-        reason = None
+        generation, started=guard
+        rpm=report.get("rpm") if report else None
+        reason=None
         if rpm is None or not math.isfinite(rpm):
-            reason = (report or {}).get("reason") or "lost"
-        elif self.rim_clock != clock:
-            reason = "clock"
-        elif generation != report["fault"]:
-            reason = "sensor"
-        elif mode == "rpm" and report.get("peak_rpm",rpm) > requested + max(3., requested*.15):
-            reason = "overspeed"
-        elif now-started > 4 and rpm < 2 and abs(self.st["a"]["duty"]) >= 100:
-            reason = "stall"
+            reason=(report or {}).get("reason") or "lost"
+        elif group!=clock:
+            reason="clock"
+        elif generation!=report["fault"]:
+            reason="sensor"
+        elif rpm>=80 or report.get("peak_rpm",rpm)>=80:
+            reason="overspeed"
+        elif mode=="rpm" and report.get("peak_rpm",rpm)>requested+max(3.,requested*.15):
+            reason="overspeed"
+        elif now-started>4 and rpm<2 and abs(self.st[wheel]["duty"])>=100:
+            reason="stall"
         if reason:
-            self.rim_stop = reason
-            self.rim_guard = None
+            self.rim_stop=reason
+            self.rim_guard=self.rim2_guard=None
             for st in self.st.values():
-                st.update(mode="off", i=0., flip=0., duty=0, fb=False, hold=False, dh=[])
-            detail = ""
-            if reason == "clock":
-                aligned = (report or {}).get("aligned", {})
-                detail = (f" (state={aligned.get('state')}, expected={self.rim_clock},"
-                          f" group={clock}, groups={aligned.get('groups')})")
-            self.log(f"[mot] стоп по данным обода: {reason}{detail}")
+                st.update(mode="off",i=0.,flip=0.,duty=0,fb=False,hold=False,dh=[])
+            self.log(f"[mot] {wheel} stop: {reason}, clock {group} -> {clock}")
 
     # ---------- раз в секунду ----------
     def tick(self, dt=1.0):
@@ -255,12 +259,18 @@ class Motors:
         rmm = float(self.rmm_fn() or 450.0)
         swap = bool(self.swap_fn())
         report = self.rim_fn() if self.rim_fn else None
+        other=self.rim2_fn() if self.rim2_fn else None
+        if other is not None:
+            meas["b"]=other["rpm"]
+            revm["b"]=None
         if report is not None:
             meas["a"] = report["rpm"]
             revm["a"] = None
         pm = self.phase_fn()                  # замок сервера — до своего (порядок замков)
         with self.lock:
             self._check_rim(report, time.monotonic())
+            if self.rim2_fn:
+                self._check_rim(other, time.monotonic(),"b")
             self.phase_meas = pm
             leaders = list(self.st) if self.pair == "free" else ["a"]
             for w in leaders:                                  # смена направления по таймеру
@@ -407,7 +417,7 @@ class Motors:
             lead = self.st[w] if self.pair == "free" else self.st["a"]
             out[w] = {**{k: v for k, v in s.items() if k != "t_flip"}, "wheel": WHEELS[w],
                       "flip_left": round(max(0.0, lead["flip"] * 60 - (now - lead["t_flip"])), 0) if lead["flip"] else None}
-        return {"rim_feedback":self.rim_report, "rim_stop":self.rim_stop, "ramp": self.ramp, "wd": self.wd, "pair": self.pair, "rpm_full": RPM_FULL, "sent": self.sent, "mod": self.mod,
+        return {"rim_feedback2":self.rim2_report,"rim_feedback":self.rim_report, "rim_stop":self.rim_stop, "ramp": self.ramp, "wd": self.wd, "pair": self.pair, "rpm_full": RPM_FULL, "sent": self.sent, "mod": self.mod,
                 "phase": self.phase, "phase_on": self.phase_on, "phase_meas": self.phase_meas,
                 "swap": bool(self.swap_fn()), "mirror": bool(self.mirror_fn()),
                 "zerog_set": round(zero_g_rpm(float(self.rmm_fn() or 450.0)), 2), "wheels": out}

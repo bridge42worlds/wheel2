@@ -13,7 +13,8 @@ class SeriesSpeed:
         aligned = report.get("aligned") or {}
         rates = {str(i): v for i,v in aligned.get("rates", {}).items()}
         stamp = aligned.get("end_us")
-        if (aligned.get("state") != "matched" or rates.keys() != self.ids
+        missing = set(map(str,report.get("missing",[])))
+        if (aligned.get("state") != "matched" or len(missing)>1 or rates.keys() != self.ids-missing
                 or type(stamp) != int or any(not math.isfinite(v) for v in rates.values())):
             raise ValueError("incomplete synchronized speed readings")
         if report["rpm"] >= self.ceiling + 2.5:

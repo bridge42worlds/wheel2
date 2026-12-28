@@ -1,4 +1,4 @@
-"""BMI-cal-air2 signed threshold samples. ACK only after journal append."""
+"""Signed XYZ, legacy threshold and phase-gated streams. ACK after journal append."""
 import csv
 import json
 import math
@@ -6,7 +6,12 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 SOURCES = ('direct', 'minus', 'plus')
-PRIMES = frozenset(n for n in range(2,2459) if all(n%d for d in range(2,math.isqrt(n)+1)))
+PHASE_FW = ('bmi-cal-air4','mpu-cal-air4')
+PRIMES = frozenset(n for n in range(2,32770) if all(n%d for d in range(2,math.isqrt(n)+1)))
+
+
+def below(xyz):
+    return sum(x*x for x in xyz)*10000 < (15*16384)**2
 
 
 def classify(xyz):
@@ -23,7 +28,8 @@ def classify(xyz):
 
 
 def validate(p):
-    if (p['type']!='bxyz' or p['fw']!='bmi-cal-air2' or p['lsb']!=16384 or p['range_g']!=2
+    phase = p['fw'] in PHASE_FW
+    if (p['type']!='bxyz' or p['fw'] not in ('bmi-cal-air2','bmi-cal-air3','mpu-cal-air3',*PHASE_FW) or p['lsb']!=16384 or p['range_g']!=2
             or not isinstance(p['rows'],list) or len(p['rows'])>20
             or not isinstance(p['sources'],list) or len(p['sources'])!=3):
         raise ValueError('capture format')
@@ -31,15 +37,23 @@ def validate(p):
     if (any(type(v)!=int or not 0<=v<2**32 for v in numbers) or not p['run']
             or p['last']>1 or p['mixed']>1 or not (p['rows'] or p['last'])):
         raise ValueError('capture header')
+    if type(p.get("segment",0))!=int or not 0<=p.get("segment",0)<2**32:
+        raise ValueError("segment")
     if p['last'] and (not isinstance(p.get('clipped'),list) or len(p['clipped'])!=4
                       or any(type(x)!=int or x<0 for x in p['clipped'])):
         raise ValueError('clipping counters')
+    if phase and p['last'] and (not isinstance(p.get('unlocked'),list) or len(p['unlocked'])!=4
+                               or any(type(x)!=int or x<0 for x in p['unlocked'])):
+        raise ValueError('phase counters')
     for row in p['rows']:
-        if not isinstance(row,list) or len(row)!=7 or any(type(v)!=int for v in row):
+        if not isinstance(row,list) or len(row)!=7+int(phase) or any(type(v)!=int for v in row):
             raise ValueError('capture row')
-        us,turn,ch,*xyz,mask = row
+        us,turn,ch,*xyz,mask = row[:7]
+        if phase and not (-18000<=row[7]<=18000 or row[7]==36000):
+            raise ValueError('angle')
         if (not 1<=ch<=4 or not 1<=turn<=3000 or abs(us)>3_000_000_000
-                or sum(x*x for x in xyz)*10000 >= (15*16384)**2 or classify(xyz)[0]!=mask):
+                or any(not -32768<=x<=32767 for x in xyz)
+                or (not below(xyz) and not (phase and -750<=row[7]<750)) or classify(xyz)[0]!=mask):
             raise ValueError('capture data')
 
 
@@ -64,6 +78,10 @@ def export_capture(folder, info, records):
     agents = records[0]['agents']
     places = {(a,c):pos for a,c,pos in info['layout']}
     samples, finals, problems = defaultdict(dict), {}, set()
+    segments=defaultdict(dict)
+    by_place=defaultdict(Counter)
+    unlocked={}
+    phase=info.get('gate')=='phase15'
     mixed = info['source']=='mixed'
     with path.open(encoding='utf8') as f:
         for line in f:
@@ -74,13 +92,19 @@ def export_capture(folder, info, records):
                 problems.add('invalid packet')
                 continue
             a = p['id']
-            if p['run']!=info['revision'] or a not in agents or p['mixed']!=mixed:
+            if p['run']!=info['revision'] or a not in agents or p['mixed']!=mixed or (p['fw'] in PHASE_FW)!=phase:
                 problems.add('unexpected run, agent or mode')
                 continue
+            stream=segments[a].setdefault(p.get("segment",0),len(segments[a]))
+            if stream:problems.add(f'{a} restarted')
             for index,row in enumerate(p['rows'], p['first']):
+                index+=stream<<32
                 if samples[a].setdefault(index,row)!=row:
                     problems.add(f'{a} conflicting row')
             if p['last']:
+                if phase:
+                    unlocked[a]=p['unlocked']
+                    if any(unlocked[a]):problems.add(f'{a} phase unavailable')
                 final = (p['first']+len(p['rows']),p['sources'],p['lost'],p['bad'],p['clipped'])
                 if finals.setdefault(a,final)!=final:
                     problems.add(f'{a} conflicting end')
@@ -90,18 +114,31 @@ def export_capture(folder, info, records):
           (folder/'prime-sources.csv').open('w', newline='',encoding='utf-8-sig') as primes):
         w,v = csv.writer(raw),csv.writer(primes)
         keys = ['agent','index','us_from_start','interval','channel','place']
-        w.writerow(keys+['X','Y','Z','mask',*SOURCES])
+        w.writerow(keys+['X','Y','Z','mask',*SOURCES,'angle_deg','in_sector','below_015g','norm_g'])
         v.writerow(keys+['axis','source','prime','selected'])
         for a in agents:
             counter = Counter()
-            for index,(us,turn,ch,x,y,z,mask) in sorted(samples[a].items()):
+            for index,row in sorted(samples[a].items()):
+                us,turn,ch,x,y,z,mask = row[:7]
+                angle=row[7] if phase else None
+                inside=not phase or -750<=angle<750
+                low=below((x,y,z))
+                if phase:
+                    c=by_place[places[a,ch]]
+                    c['sector']+=int(inside)
+                    c['both']+=int(inside and low)
+                    c['above']+=int(inside and not low)
+                    c['outside']+=int(not inside and angle!=36000)
+                    c['unknown']+=int(angle==36000)
                 key = [a,index,us,turn,ch,places[a,ch]]
                 values = classify((x,y,z))[1]
-                w.writerow(key+[x,y,z,mask]+[' '.join(str(n) for _,src,n in values if src==s) for s in SOURCES])
+                w.writerow(key+[x,y,z,mask]+[' '.join(str(n) for _,src,n in values if src==s) for s in SOURCES]+
+                           ['' if angle in (None,36000) else angle/100,
+                            '' if angle in (None,36000) else int(inside),int(low),math.hypot(x,y,z)/16384])
                 for axis,src,n in values:
-                    selected = mixed or src=='direct'
+                    selected = inside and (mixed or src=='direct')
                     v.writerow(key+[axis,src,n,int(selected)])
-                    counter[src]+=1
+                    if inside:counter[src]+=1
                     if selected:
                         emitted[turn,a].append(n)
             counts[a] = dict(rows=len(samples[a]), **{s:counter[s] for s in SOURCES})
@@ -131,5 +168,7 @@ def export_capture(folder, info, records):
                   source=info['source'],lsb=16384,range_g=2,agents=counts,issues=sorted(problems),
                   totals={k:sum(c[k] for c in counts.values()) for k in ('rows',*SOURCES)},
                   checked=checked,expected=expected,radio_missing=radio_missing,mismatches=mismatches)
+    if phase:
+        result.update(gate='phase15',places=dict(by_place),unlocked=unlocked)
     (folder/'sources.json').write_text(json.dumps(result,indent=2),encoding='utf8')
     return result

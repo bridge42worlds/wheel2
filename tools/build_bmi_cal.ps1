@@ -10,10 +10,10 @@ try {
   $flags='compiler.cpp.extra_flags=-DBMI160_PROBE -DBMI_CAL'
   $out='build/bmi-cal2'
   if ($Air) { $Fast=$true; $flags+=" -DBMI_RADIO -DBMI_CAL_AIR" }
-  if ($Fast -and $Mpu) { throw 'Fast norm capture requires BMI160' }
+  if ($Fast -and $Mpu -and !$Air) { throw 'Fast norm capture requires BMI160' }
   if ($Fast) { $flags+=' -DBMI_CAL_FAST'; $out='build/bmi-cal3' }
-  if ($Air) { $out="build/bmi-cal-air2" }
-  if ($Mpu) { $flags+=' -DMPU_DUAL'; $out='build/mpu-cal1' }
-  & $cli compile --libraries firmware/libraries --jobs 5 -b 'esp32:esp32:XIAO_ESP32S3:LoopCore=0,EventsCore=0,PSRAM=opi' --build-property $flags --output-dir $out firmware/prime_lab
+  if ($Air) { $out="build/bmi-cal-air4" }
+  if ($Mpu) { $flags+=' -DMPU_DUAL'; $out=if ($Air) {'build/mpu-cal-air4'} else {'build/mpu-cal1'} }
+  & $cli compile --build-path "$out-obj" --libraries firmware/libraries --jobs 5 -b 'esp32:esp32:XIAO_ESP32S3:LoopCore=0,EventsCore=0,PSRAM=opi' --build-property $flags --output-dir $out firmware/prime_lab
   if ($LASTEXITCODE) { throw 'Compilation failed' }
 } finally { Pop-Location }

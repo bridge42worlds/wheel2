@@ -2,8 +2,14 @@
 namespace bmi25 {
 static portMUX_TYPE bwLock=portMUX_INITIALIZER_UNLOCKED;
 #include "bmi_radio.h"
-struct ThresholdCommand { unsigned revision,group,slot,turns; int64_t start; unsigned mixed; };
+struct ThresholdCommand { unsigned revision,group,slot,turns; int64_t start; unsigned mixed,seed; };
+static rimphase::Clock phaseClock;
 static ThresholdCommand requested{};
+static unsigned cooldownStart;
+static bool cooling;
+static bool paused(){
+  return __atomic_load_n(&cooling,__ATOMIC_ACQUIRE);
+}
 static unsigned seen,roundNumber, hits[4], samples[4], bad;
 static bool damaged;
 static uint32_t lastRun;
@@ -27,7 +33,7 @@ template<class F> static void measure(const F& frame,unsigned validMask){
   if(!buffers||!mailbox)return;
   auto& b=buffers->tx;
   if(seen!=c.revision){
-    if(c.revision)capture::reset(c.revision,c.mixed);
+    if(c.revision){capture::reset(c.revision,c.mixed);phaseClock=rimphase::Clock{};}
     else if(seen && !capture::finished)capture::finish(bad+1);
     seen=c.revision;roundNumber=0;waiting=damaged=false;bad=0;lastRun=0;
     memset(samples,0,sizeof samples);memset(hits,0,sizeof hits);
@@ -37,8 +43,28 @@ template<class F> static void measure(const F& frame,unsigned validMask){
   int64_t offset;unsigned group=vl::calClock(offset);
   int64_t now=esp_timer_get_time()+offset;
   if(group!=c.group){damaged=true;return;}
+  if(paused()){
+    if(!damaged){b.rev=0;b.n=0;xQueueOverwrite(mailbox,&b);}
+    damaged=true;waiting=false;
+    return;
+  }
   if(waiting && now>=publishAt){pending.at=millis();xQueueOverwrite(mailbox,&pending);waiting=false;}
-  if(now<c.start || roundNumber>=c.turns)return;
+  // Pre-lock before the shared epoch, independently of the radio schedule.
+  if(roundNumber>=c.turns)return;
+  int angles[4]={},xyz[4][3]={};
+  int64_t energy[4]={};
+  if(validMask){
+    phaseClock.tick(frame[0].us,c.seed);
+    for(unsigned i=0;i<4;i++)if(validMask&(1u<<i)){
+      for(unsigned j=0;j<3;j++){
+        auto p=frame[i].xyz+2*j;
+        int x=int16_t(p[0]|uint16_t(p[1])<<8);
+        xyz[i][j]=x;energy[i]+=int64_t(x)*x;
+      }
+      angles[i]=phaseClock.angle(i,frame[i].us,float(energy[i])/(16384.f*16384.f));
+    }
+  }
+  if(now<c.start)return;
   unsigned k=(now-c.start)/interval;
   if(k!=roundNumber){
     b.rev=seen;b.slot=c.slot;b.mode=wheel::Mode::N1;b.period=interval;b.turn=roundNumber+2;
@@ -52,13 +78,13 @@ template<class F> static void measure(const F& frame,unsigned validMask){
   lastRun++;
   for(unsigned i=0;i<4;i++){
     if(!(validMask&(1u<<i)))continue;
-    int axes[3];int64_t sq=0;
-    for(unsigned j=0;j<3;j++){auto p=frame[i].xyz+2*j;axes[j]=int16_t(p[0]|uint16_t(p[1])<<8);sq+=int64_t(axes[j])*axes[j];}
+    auto& axes=xyz[i];
     samples[i]++;
     for(int x:axes)if(x==-32768 || x==32767){capture::clipped[i]++;break;}
-    if(sq*10000>=int64_t(15*16384)*(15*16384))continue;
-    hits[i]++;
-    capture::record(b,axes,i+1,k+1,frame[i].us+offset-c.start);
+    if(angles[i]==36000)capture::unlocked[i]++;
+    if(rimphase::inside(angles[i]))hits[i]++;
+    else if(energy[i]*10000>=int64_t(15*16384)*(15*16384))continue;
+    capture::record(b,axes,i+1,k+1,frame[i].us+offset-c.start,angles[i]);
   }
 }
 }
@@ -69,15 +95,34 @@ bool windowCommand(const char* line,unsigned id){
       bmi25::capture::acknowledge(rev,end,last);
     return true;
   }
-  if(strncmp(line,"BCEXP ",6))return false;
-  unsigned address,rev,grp,slot,turns,mixed=0;long long start;char extra;
-  int fields=sscanf(line+6,"%u %u %u %u %u %lld %u %c",&address,&rev,&grp,&slot,&turns,&start,&mixed,&extra);
-  if(fields<6 || fields>7 || address!=id || mixed>1)return true;
+  const bool resume=!strncmp(line,"BCRES ",6);
+  if(!resume && strncmp(line,"BCEXP ",6))return false;
+  unsigned address,rev,grp,slot,turns,mixed=0,seed=882353;long long start;char extra;
+  int fields=sscanf(line+6,"%u %u %u %u %u %lld %u %u %c",&address,&rev,&grp,&slot,&turns,&start,&mixed,&seed,&extra);
+  if(fields<6 || fields>8 || seed<700000 || seed>1100000 || address!=id || mixed>1)return true;
   if(rev && (!bmi25::capture::rows||slot>=6||turns<1||turns>3000||!bmi25::nowReady()))return true;
   int64_t off;auto g=vl::calClock(off);auto lead=start-esp_timer_get_time()-off;
-  if(rev && (grp!=g||!g||lead<100000||lead>15000000))return true;
-  portENTER_CRITICAL(&bmi25::bwLock);bmi25::requested={rev,grp,slot,turns,start,mixed};portEXIT_CRITICAL(&bmi25::bwLock);
+  if(rev && (grp!=g||!g||lead>15000000))return true;
+  if(resume){
+    if(!rev || lead>0 || lead < -int64_t(turns-1)*bmi25::interval)return true;
+    portENTER_CRITICAL(&bmi25::bwLock);
+    if(!bmi25::requested.revision)bmi25::requested={rev,grp,slot,turns,start,mixed,seed};
+    portEXIT_CRITICAL(&bmi25::bwLock);
+    return true;
+  }
+  if(rev && lead<100000)return true;
+  portENTER_CRITICAL(&bmi25::bwLock);bmi25::requested={rev,grp,slot,turns,start,mixed,seed};portEXIT_CRITICAL(&bmi25::bwLock);
   return true;
+}
+void captureTemperature(float temp,unsigned now){
+  using namespace bmi25;
+  if(!isfinite(temp))return;
+  if(!paused() && temp>=70){
+    cooldownStart=now;
+    __atomic_store_n(&cooling,true,__ATOMIC_RELEASE);
+  } else if(paused() && now-cooldownStart>=30000 && temp<=67){
+    __atomic_store_n(&cooling,false,__ATOMIC_RELEASE);
+  }
 }
 bool capturePage(Out& o,unsigned now){return bmi25::capture::build(o,now);}
 void thresholdReport(Out& o){

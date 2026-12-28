@@ -111,7 +111,7 @@ bool clockCommand(const char* line) {
   unsigned long id, count, duration;
   char extra;
   if (sscanf(line,"BCLOCK %lu %lu %lu %c",&id,&count,&duration,&extra)!=3 ||
-      !id || count<2 || count>6 || duration<15 || duration>540 || !group::clockPeer()) return false;
+      !id || count<2 || count>12 || duration<15 || duration>540 || !group::clockPeer()) return false;
   uint32_t now=millis();
   if (clockGroup && int32_t(clockUntil-now)>0) return false;
   clockGroup=id; clockCount=count;

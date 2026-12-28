@@ -191,6 +191,18 @@ static void run(void*){
     int64_t nextTemp=due;
 #endif
     while(mask==15){
+#ifdef BMI_CAL_AIR
+      if(bmi25::paused()){
+        Frame idle[4]={};
+        bmi25::measure(idle,0);
+        portENTER_CRITICAL(&mux);
+        count=normCount=0;
+        portEXIT_CRITICAL(&mux);
+        delay(200);
+        due=esp_timer_get_time();
+        continue;
+      }
+#endif
       Frame f[4]={};
       for(unsigned i=0;i<4;i++){
         int64_t t=esp_timer_get_time();
@@ -207,7 +219,11 @@ static void run(void*){
         if(ok && end-t>1500){
           ++slowReads;
           t=esp_timer_get_time();
+#ifdef MPU_DUAL
+          ok=mdual::readXYZ(calIO,i,f[i].xyz);
+#else
           ok=read(i,0x12,f[i].xyz,6);
+#endif
           end=esp_timer_get_time();
         }
         if(!ok)++failedReads;
@@ -292,6 +308,9 @@ static void tel(Out& o){
   }
   add(o,"]");
   return;
+#endif
+#ifdef BMI_CAL_AIR
+  if(bmi25::paused()){add(o,",\"s\":[],\"cool\":1");return;}
 #endif
   static Frame copy[N][4];
   portENTER_CRITICAL(&mux);

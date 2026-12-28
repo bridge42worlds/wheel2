@@ -1,4 +1,4 @@
-"""Wheel 1, BMI calibration streams only. No actuation or automatic start."""
+"""Wheel, BMI calibration streams only. No actuation or automatic start."""
 import math
 import statistics
 import time
@@ -63,8 +63,11 @@ def channels(packet, isolated=None):
 
 class Rim:
     """Called under the server lock, using only fresh registered live packets."""
-    def __init__(self):
+    def __init__(self, ids=WHEEL1):
+        self.ids = frozenset(ids)
         self.rows = {}
+        self.cooling = set()
+        self.modern = set()
         self.fault = 0
         self.history = {}
         self.clocks = {}
@@ -96,21 +99,22 @@ class Rim:
             cutoff = max(h)-4000000
             self.history[agent] = {t:v for t,v in h.items() if t>=cutoff}
 
-    def aligned(self):
+    def aligned(self, ids=None):
         """Compare the same second on the leader's clock, never by packet arrival."""
-        groups = {self.clocks.get(i,(0,0))[0] for i in WHEEL1}
+        ids = self.ids if ids is None else ids
+        groups = {self.clocks.get(i,(0,0))[0] for i in ids}
         if len(groups) != 1 or 0 in groups:
             return dict(state="need_sync", groups={
-                i: self.clocks.get(i, (0, 0))[0] for i in sorted(WHEEL1)
+                i: self.clocks.get(i, (0, 0))[0] for i in sorted(ids)
             })
-        if any(not self.history.get(i) for i in WHEEL1):
+        if any(not self.history.get(i) for i in ids):
             return dict(state="incomplete")
-        ends = [max(self.history[i])+self.clocks[i][1] for i in WHEEL1]
+        ends = [max(self.history[i])+self.clocks[i][1] for i in ids]
         if max(ends)-min(ends) > 1250000:
             return dict(state="stale")
         end = min(ends)
         rates = {}
-        for i in sorted(WHEEL1):
+        for i in sorted(ids):
             h, off = self.history[i], self.clocks[i][1]
             times = sorted(h)
             first = min(range(len(times)), key=lambda j:abs(times[j]+off-(end-1000000)))
@@ -128,10 +132,31 @@ class Rim:
                     spread=round(max(rates.values())-min(rates.values()),3))
 
     def take(self, agent, packet, now):
-        if agent not in WHEEL1:
+        if agent not in self.ids:
             return
+        modern=packet.get("fw") in ("bmi-cal-air3","mpu-cal-air3","bmi-cal-air4","mpu-cal-air4")
+        (self.modern.add if modern else self.modern.discard)(agent)
+        data=packet.get("bc")
+        restarting=modern and isinstance(data,list) and len(data)==6 and (
+            data[3]==0 and any(g for g,_ in self.clocks.values()) or
+            isinstance(data[5],str) and len(data[5])<13*64)
+        if modern and (packet.get("cool")==1 or restarting):
+            if packet.get("cool")==1:self.cooling.add(agent)
+            self.rows.pop(agent,None)
+            self.history.pop(agent,None)
+            self.clocks.pop(agent,None)
+            return
+        self.cooling.discard(agent)
         prev = self.rows.get(agent)
-        if packet.get("fw") not in (SOURCE, "bmi-cal3","bmi-cal-air1","bmi-cal-air2"):
+        if modern and prev and now-prev[0]>MAX_AGE:
+            self.history.pop(agent,None)
+            self.clocks.pop(agent,None)
+            prev=None
+        if modern and prev and isinstance(data,list) and len(data)==6 and type(data[2])==int and data[2]<prev[1]-2_000_000:
+            self.history.pop(agent,None)
+            self.clocks.pop(agent,None)
+            prev=None
+        if packet.get("fw") not in (SOURCE, "bmi-cal3","bmi-cal-air1","bmi-cal-air2","bmi-cal-air3","mpu-cal-air3","bmi-cal-air4","mpu-cal-air4"):
             self.history.pop(agent,None)
             self.clocks.pop(agent,None)
             if self.rows.pop(agent, None):
@@ -159,23 +184,32 @@ class Rim:
         if not self.rows:
             return None
         now = time.monotonic() if now is None else now
-        rates = [v for t,_,_,v in self.rows.values() if v is not None and 0 <= now-t <= MAX_AGE]
+        fresh={i:v for i,(t,_,_,v) in self.rows.items() if v is not None and 0 <= now-t <= MAX_AGE}
+        ids=set(fresh)
+        if len(ids)==6 and self.modern==self.ids and all(self.history.get(i) for i in ids):
+            ends={i:max(self.history[i])+self.clocks[i][1] for i in ids}
+            slow={i for i in ids if max(ends.values())-ends[i]>1250000}
+            if len(slow)==1:
+                ids-=slow
+        rates=[fresh[i] for i in ids]
         result = dict(source=SOURCE, count=len(rates), fault=self.fault, rpm=None, reason=None)
         result["last_isolated"] = self.last_isolated.copy()
-        if len(rates) != len(WHEEL1):
+        result.update(missing=sorted(self.ids-ids),cooling=sorted(self.cooling))
+        degraded=len(ids)==5 and len(self.ids)==6 and self.modern==self.ids
+        if not degraded and len(rates) != len(self.ids):
             result['reason'] = 'incomplete'
             return result
-        aligned = result['aligned'] = self.aligned()
+        aligned = result['aligned'] = self.aligned(ids)
         # Keep the most recent estimates for overspeed and for the regulator.
         # Only the between-board residual is evaluated on a shared time interval.
         rpm = statistics.median(rates)
-        result['peak_rpm'] = max(rates)
-        result['board_rpm'] = {i: round(row[3],3) for i,row in self.rows.items()}
+        result['peak_rpm'] = max(fresh.values())
+        result['board_rpm'] = {i: round(row[3],3) for i,row in self.rows.items() if i in ids}
         result['raw_spread'] = round(max(rates)-min(rates), 3)
         if aligned["state"] == "matched":
             result['spread'] = aligned["spread"]
             reference = statistics.median(aligned["rates"].values())
-        elif any(group for group,_ in self.clocks.values()):
+        elif degraded or any(group for group,_ in self.clocks.values()):
             result['reason'] = "invalid_measurement" if aligned["state"]=="invalid" else "clock"
             return result
         else:
@@ -189,6 +223,16 @@ class Rim:
 
 
 rim = Rim()
+second = Rim(())
+
+
+def set_second(rows):
+    global second
+    ids = {a for a, _, _ in rows}
+    if ids & WHEEL1 or len(ids)!=6:
+        ids = set()
+    if ids != second.ids:
+        second = Rim(ids)
 
 
 class StepMeter:

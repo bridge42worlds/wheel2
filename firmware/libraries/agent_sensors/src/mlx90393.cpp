@@ -10,6 +10,11 @@ static const float SENS_XY[8] = {0.751f, 0.601f, 0.451f, 0.376f, 0.300f, 0.250f,
 static const float SENS_Z[8] = {1.210f, 0.968f, 0.726f, 0.605f, 0.484f, 0.403f, 0.323f, 0.242f};
 
 bool Mlx90393::cmd(const uint8_t* tx, size_t ntx, uint8_t* rx, size_t nrx) {
+  if (transfer_) {
+    if (transfer_(addr_, tx, ntx, rx, nrx) && !(rx[0] & ST_ERROR)) return true;
+    ++err_;
+    return false;
+  }
   w_->beginTransmission(addr_);
   for (size_t i = 0; i < ntx; ++i) w_->write(tx[i]);
   if (w_->endTransmission(false) != 0) {
@@ -44,6 +49,17 @@ bool Mlx90393::write_reg(uint8_t reg, uint16_t v) {
 
 bool Mlx90393::begin(TwoWire& w, uint8_t addr) {
   w_ = &w;
+  transfer_ = nullptr;
+  return configure(addr);
+}
+
+bool Mlx90393::begin(Transfer transfer, uint8_t addr) {
+  if (!transfer) return false;
+  transfer_ = transfer;
+  return configure(addr);
+}
+
+bool Mlx90393::configure(uint8_t addr) {
   addr_ = addr;
   uint8_t rx[1];
   const uint8_t ex = C_EX, rt = C_RT;

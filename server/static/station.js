@@ -266,11 +266,24 @@ function witnesses(s){
   for(const a of s?.others||[])html+=point('№'+a.agent,a.agent===9?'Телефон':'Статический датчик',a.g,a.text);
   $('points').innerHTML=html;
 }
+function measuredField(id,agents){
+  const box=$('fieldRead'+id);
+  const rows=agents.filter(a=>a.magnetometer).map(a=>{
+    const m=a.magnetometer;
+    const name='Поле · №'+esc(a.agent);
+    if(!m.fresh) return '<div>'+name+' · нет свежих данных ('+fmt(m.age)+' с)</div>';
+    const axes=m.ut.map((value,i)=>'XYZ'[i]+' '+fmt(value,1)).join(' · ');
+    return '<div><div class="line"><b>'+name+'</b><strong>'+
+      (m.clipped?'Насыщение':'|B| '+fmt(m.magnitude,1)+' мкТл')+
+      '</strong></div><div>'+axes+' мкТл</div><small>MLX90393 · '+fmt(m.temp,1)+
+      ' °C · '+fmt(m.age)+' с назад</small></div>';
+  });
+  box.hidden=!rows.length;
+  box.innerHTML=rows.join('');
+}
 function render(s){
   const experiment=s?.threshold;
-  $('experimentStart').disabled=!s||!!experiment?.active;
-  $('experimentSource').disabled=!!experiment?.active;
-  text('experimentStatus',({running:'Эксперимент идёт',finished:'Серия завершена',stopped:'Остановлен',error:'Сбой серии · '+(experiment?.log||'')})[experiment?.status]||'');
+  showTrial(experiment);
   const as=s?.agents||[],w=s?.motors.wheels||{},coils=s?.coils.wheels||{};
   const second=s?.agents2||[], live2=second.filter(a=>a.live).length;
   wheel('first',as,w.a);wheel('second',second,w.b);
@@ -281,6 +294,7 @@ function render(s){
   $('legend2').innerHTML=second.length?'<i class="a"></i>Шина A<i class="b"></i>Шина B<span>·</span>'+label2:'Карта после маркировки';
   tuning(1,!!as.length);tuning(2,!!second.length);
   drive(1,w.a,coils[1]);drive(2,w.b,coils[2]);
+  measuredField(1,as);measuredField(2,second);
   run(s);witnesses(s);
   text('safety',!s?'Защита · нет данных':s.safety.on?'Защита включена':'Защита выключена');
   const temps=as.concat(second).map(a=>a.temp).filter(Number.isFinite);
@@ -528,11 +542,74 @@ $('positions').onclick=()=>{
 refresh();
 setInterval(refresh,1800);
 
-$('experimentStart').onclick=async e=>{
-  try{
-    requireIdle();
-    const seconds=Number($('experimentSeconds').value);
-    if(!Number.isInteger(seconds)||seconds<15||seconds>300)throw Error('Длительность от 15 до 300 секунд');
-    await command(e.currentTarget,'station',{action:'threshold',seconds,source:$('experimentSource').value},'Запущен эксперимент на 68 об/мин с записью №8.');
-  }catch(err){error(err);}
-};
+function showTrial(run){
+  for(const id of ['setupWheel','experimentStart'])$(id).disabled=!run||run.active;
+  $('trial').hidden=!run||run.status==='idle';
+  if($('trial').hidden)return;
+  const p=run.progress||{}, busy=run.active;
+  const status={running:'Подготовка',stopped:'Остановлено',finished:'Готово',error:'Ошибка'};
+  text('trialTitle',busy||run.status==='finished'?p.phase||status[run.status]:status[run.status]);
+  const sec=p.remaining;
+  tag('trialClock',busy&&Number.isFinite(sec)?Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0'):status[run.status],run.status==='error'?'bad':'good');
+  const rates=Object.entries(p.rates||{}).map(([w,r])=>'Колесо '+w+' · '+fmt(r,1)+' об/мин');
+  text('trialResults',[rates.join('     '),...(p.live||[]),...(p.notes||[])].filter(Boolean).join('\n'));
+  text('trialAlerts',(p.alerts||[]).join('\n')|| (run.status==='error'?'Проверьте журнал '+run.log:''));
+}
+function openTrial(prep){
+  if(!available())return;
+  const info=state.threshold;
+  if(!info?.tuned)return notice('Для нового пульта требуется обновлённый сервер.',true);
+  const field=w=>`<fieldset id="fieldBox${w}"><legend>Поле · колесо ${w}</legend><div class="cols">
+  <label>Режим<select id="field${w}"><option value="0">Выключено</option><option value="1">Постоянное +</option><option value="-1">Постоянное −</option></select></label>
+  <label id="levelRow${w}">Уровень, %<input id="power${w}" type="number" min="5" max="100" step="1" inputmode="numeric" placeholder="5–100"></label></div></fieldset>`;
+  modal(prep?'Настроить колесо':'Провести эксперимент',`<form id="autoForm">
+  <div class="cols"><label>Установка<select id="autoWheel"><option value="1">Колесо 1</option><option value="2">Колесо 2</option>
+  ${prep?'':'<option value="12">Оба колеса</option>'}</select></label>
+  ${prep?'':'<label>Время, мин<input id="autoMin" type="number" required min="0.25" step="0.25" max="5" value="1" inputmode="decimal"></label>'}</div>
+  <div id="trialPreview"></div>
+  ${prep?'<p>Пять ступеней от 64 до 72 об/мин с шагом 2. После стабилизации сравним окна всех 24 датчиков и сохраним лучшую уставку.</p>':`
+  <label>Простые в эфире<select id="autoSource"><option value="direct">Только прямые</option><option value="mixed">Прямые и соседи чётных ±1</option></select></label>
+  <label id="timingRow">Переизлучение<select id="autoTiming"><option value="independent">Раздельно · со сдвигом</option><option value="together">Вместе · общий старт</option></select>
+  <small>Каждое колесо передаёт свою таблицу.</small></label>
+  ${field(1)}${field(2)}<small>От 0,25 до 5 минут записи после разгона. Статика №8 записывается автоматически.</small>`}
+  <small>Диапазон ±2 g · сектор ±7,5° · 0,15 g для сравнения · предел 80 об/мин</small>
+  <button id="startTrial" class="primary">${prep?'Начать настройку':'Начать эксперимент'}</button></form>`);
+  const selected=()=>[...$('autoWheel').value].map(Number);
+  function update(){
+    const wheels=selected(), missing=wheels.includes(2)&&!info.second;
+    const preview=wheels.map(w=>'Колесо '+w+' · '+(info.tuned?.[w]||68)+' об/мин').join('   /   ');
+    text('trialPreview',missing?'Для второго колеса сначала сохраните карту 24 датчиков.':prep?'Настройка без поля · около трёх минут':preview);
+    $('startTrial').disabled=missing;
+    if(prep)return;
+    $('timingRow').hidden=wheels.length===1;
+    for(const w of [1,2]){
+      const active=wheels.includes(w), on=active&&+$('field'+w).value!==0;
+      $('fieldBox'+w).hidden=!active;
+      $('levelRow'+w).hidden=!on;
+      $('power'+w).disabled=!on;
+      $('power'+w).required=on;
+    }
+  }
+  $('autoForm').onchange=update;
+  update();
+  $('autoForm').onsubmit=async e=>{
+    e.preventDefault();
+    try{
+      requireIdle();
+      const wheels=selected(),body={action:prep?'prepare':'threshold',wheels,fields:{}};
+      if(!prep){
+        body.seconds=Number($('autoMin').value)*60;
+        body.source=$('autoSource').value;
+        body.timing=wheels.length===2?$('autoTiming').value:'independent';
+        for(const w of wheels){
+          const sign=Number($('field'+w).value);
+          if(sign&&!coilReady(w))throw Error('Нет связи с контроллером поля колеса '+w);
+          body.fields[w]=sign?sign*Number($('power'+w).value):0;
+        }
+      }
+      await command($('startTrial'),'station',body,'Задание принято. Ход работы появится на панели.');
+    }catch(err){error(err);}
+  };
+}
+$('setupWheel').onclick=()=>openTrial(true);
+$('experimentStart').onclick=()=>openTrial(false);

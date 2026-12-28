@@ -1,0 +1,183 @@
+"""Offline tablet scenarios. All network and actuator endpoints are fakes."""
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch,Mock
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'server'))
+import bmi_clock
+import bmi_rpm
+import tablet
+import tablet_run as runner
+from test_bmi_rpm import packet
+
+IDS=[22,25,23,26,27,28,31,32,33,34,35,36]
+
+def layout(direction,w):
+    return [[a,c,4*i+c] for i,a in enumerate(IDS[(w-1)*6:w*6]) for c in range(1,5)]
+
+def frames(i,sec,rpm=68):
+    p=packet(rpm,sec*1000000)
+    p.update(fw='bmi-cal-air4' if i<30 else 'mpu-cal-air4')
+    p['bc'][3]=91
+    return p
+
+
+class Tablet(unittest.TestCase):
+    def test_missing_recovered(self):
+        for ids in (IDS[:6],IDS[6:]):
+            r=bmi_rpm.Rim(ids)
+            for a in ids:r.take(a,frames(a,1),1)
+            for a in ids[1:]:r.take(a,frames(a,3),3)
+            self.assertAlmostEqual(r.read(3)['rpm'],68,delta=.1)
+            self.assertEqual(r.read(3)['missing'],[ids[0]])
+            self.assertEqual(r.read(4)['count'],5)
+            r.take(ids[0],frames(ids[0],3),4)
+            self.assertEqual(r.read(4)['count'],6)
+            self.assertEqual(r.read(4)['fault'],0)
+            for a in ids[:2]:
+                r.take(a,dict(fw=frames(a,4)['fw'],cool=1),4)
+            self.assertIsNone(r.read(4)['rpm'])
+
+    def test_hot(self):
+        r=bmi_rpm.Rim()
+        for a in IDS[:6]:r.take(a,frames(a,1),1)
+        r.take(22,dict(fw='bmi-cal-air4',cool=1),1)
+        self.assertEqual(r.read(1)['cooling'],[22])
+        self.assertAlmostEqual(r.read(1)['rpm'],68,delta=.1)
+        r.take(22,frames(22,1),1)
+        self.assertEqual(r.read(1)['cooling'],[])
+
+    def test_plan(self):
+        for args in [dict(wheels=[1,2],action='prepare'),dict(fields={'2':10}),
+                     dict(fields={'1':101}),dict(seconds=301),dict(source='bad')]:
+            with self.assertRaises(ValueError):tablet.plan(dict({'seconds':60},**args))
+        with patch.object(tablet,'wheel_layout',layout):
+            p=tablet.plan(dict(seconds=90,wheels=[1,2],fields={'1':50,'2':-25},timing='together'))
+            self.assertEqual(p['source'],'direct')
+            self.assertEqual(len(p['layouts']['2']),24)
+
+    def test_dual_clock(self):
+        self.addCleanup(bmi_clock.stop)
+        boards={}
+        control=dict(next_cid=20,desired={})
+        for i in IDS:
+            c=dict(cid=1,role=0,run=0,mode=0)
+            control['desired'][str(i)]=c
+            boards[str(i)]=dict(id=i,fw=frames(i,1)['fw'],registered=True,ip='fake',values=c,tel_t=runner.time.time())
+        boards['10']=dict(id=10,ip='fake',registered=True,fw='bmi-bridge4',last=runner.time.time(),
+            mtel=dict(role=3,rcap=1,bclk=[0,0,0],mot=dict(ok=1,a=[0]*3,b=[0]*3)))
+        send=Mock()
+        with patch.object(bmi_clock.bmi_layout,'_wheel_map',lambda d,w:(layout(d,w),'BMI160' if w==1 else 'MPU6500')):
+            bmi_clock.start(boards,control,IDS,300,False,10,send)
+        self.assertEqual(len(bmi_clock.active),12)
+        self.assertIn(' 12 300',send.call_args.args[0])
+
+    def test_prepare_profile(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(tablet,'wheel_layout',layout):
+            path=Path(tmp)/'t.plan'
+            tablet.save(path,tablet.plan(dict(action='prepare',wheels=[2])))
+            trial=runner.Trial(path)
+            self.addCleanup(trial.sock.close)
+            def sample(speed):
+                return dict(rpm=speed,channels=[dict(place=i,hits=20 if speed==70 else 19,turns=20,
+                                                     measured_rpm=speed,complete=True) for i in range(1,25)])
+            with (patch.object(runner,'ROOT',path.parent),
+                  patch.object(trial,'hold',return_value=(1,20,[])),
+                  patch.object(runner,'analyse',side_effect=lambda raw,steps,g,w:[sample(s["rpm"]) for s in steps])):
+                trial.tune(trial.prepare())
+                self.assertEqual(tablet.load(path.parent/'wheel-2.json')['target'],70)
+
+    def test_speed_cap_and_second(self):
+        from motors import Motors
+        log=[]
+        report=dict(rpm=68.,peak_rpm=70.,fault=0,aligned=dict(group=91))
+        m=Motors(lambda:[("test","dummy",True)],lambda line,ip:log.append(line),lambda w:None,
+                 rim2_fn=lambda:report,log=lambda s:None)
+        m.set(dict(wheel='b',mode='rpm',rpm=72))
+        m.tick()
+        m.tick()  # First tick sets feedforward, second closes the loop.
+        self.assertTrue(m.st['b']['fb'])
+        report['peak_rpm']=80
+        m.tick()
+        self.assertEqual(m.st['b']['mode'],'off')
+        self.assertIn("MOT a=0 b=0 ",log[-1])
+
+    def test_report(self):
+        import numpy as np
+        with tempfile.TemporaryDirectory() as tmp:
+            d=Path(tmp)
+            tablet.save(d/'windows.json',dict(channels=[dict(place=i,hits=9 if i==19 else 10,turns=10,
+                       complete=True,measured_rpm=68) for i in range(1,25)]))
+            xyz=np.zeros((200,3),dtype='<i2')
+            xyz[:,0]=16000
+            xyz[100,0]+=150
+            xyz.tofile(d/'static8.bin')
+            tablet.save(d/'static8-index.json',[dict(lsb=16000,hz=500)])
+            result=' '.join(tablet.report(1,d,dict(capture={'state':'partial'},primes=15,static_missing=3)))
+            for part in ['№19 ×1','Неполная сверка','всплеск','пропущено 3']:
+                self.assertIn(part,result)
+
+    def test_worker(self):
+        for wheels in [[1],[2],[1,2]]:
+            for mode in ['independent','together']:
+                with self.subTest(wheels=wheels,mode=mode):
+                    self.simulate(wheels,mode)
+
+    def simulate(self,wheels,mode):
+        tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        path=Path(tmp.name)/'p.plan'
+        with patch.object(tablet,'wheel_layout',layout):
+            plan=tablet.plan(dict(seconds=15,wheels=wheels,timing=mode,
+                                  fields={str(w):10*w for w in wheels},source='mixed'))
+        tablet.save(path,plan)
+        trial=runner.Trial(path)
+        trial.sock.close()
+        trial.sock=Mock()
+        now=[100.]
+        motors={k:dict(mode='off',rpm=0) for k in ('a','b')}
+        coils={str(w):dict(state='off') for w in wheels}
+        bridge={}
+        messages=[]
+        def send(ip,line):
+            messages.append(line)
+            if line.startswith('BWM'):bridge['bwr' if line[3]=='1' else 'bwr2']=int(line.split()[1])
+        trial.send=send
+        def api(route,data=None):
+            if route=='motors':
+                if data and 'wheel' in data:motors[data['wheel']]=data
+                if data and data.get('stop'):
+                    for key in motors:motors[key]=dict(mode='off',rpm=0)
+                m=dict(agents=[dict(id=10,alive=True,temp=40,age=0,bridge=bridge,
+                    mot=dict(ok=True,wdf=False,a=[0]*3,b=[0]*3))],pair='free',swap=False,mod=False,
+                    phase_on=False,wd=5,wheels=motors,ramp=10)
+                for w in wheels:
+                    rpm=motors[runner.drive(w)]['rpm']
+                    m['rim_feedback' if w==1 else 'rim_feedback2']=dict(count=6,rpm=rpm,peak_rpm=rpm,fault=0,
+                      aligned=dict(state='matched',group=91,end_us=int(now[0]*1e6),rates={i:rpm for i in trial.ids[w]}))
+                return m
+            if route=='coils':
+                if data and 'wheel' in data:coils[data['wheel']]=data
+                if data and data.get('off'):
+                    for k in coils:coils[k]=dict(state='off')
+                return dict(wheels=coils,agents={str(w):dict(alive=True,age=0,mot=dict(ok=True,a=[100*w,100*w,2])) for w in wheels})
+            if route=='state':
+                return dict(agents=[dict(id=i,age=0,ip=str(i),kind='S',mac=str(i),fw=frames(i,1)['fw'],
+                    p3=dict(t=now[0],**frames(i,1))) for i in IDS+[8,10]])
+            return {}
+        clock=Mock()
+        clock.time.side_effect=clock.monotonic.side_effect=lambda:now[0]
+        clock.sleep.side_effect=lambda n:now.__setitem__(0,now[0]+n)
+        with (patch.object(runner,'api',api),patch.object(runner,'time',clock),
+              patch.object(runner,'Observer') as observer,patch.object(runner,'ROOT',path.parent),
+              patch.object(runner,'Path',lambda s:path.parent),
+              patch.object(runner,'export',return_value=dict(revision=1)),patch.object(tablet,'report',return_value=[])):
+            observer.return_value.start.return_value=None
+            trial.run()
+        self.assertTrue(all(x['mode']=='off' for x in motors.values()))
+        self.assertTrue(all(x['state']=='off' for x in coils.values()))
+        epochs={line.split()[6] for line in messages if line.startswith('BCEXP') and line.split()[2]!='0'}
+        self.assertEqual(len(epochs),1 if mode=='together' else len(wheels))
+
+if __name__=='__main__':unittest.main()

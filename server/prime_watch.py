@@ -144,7 +144,7 @@ class Observer:
         self.cancel.set()
 
     def start(self, directory, revision, pending, turns, profile, direction,
-              *, mode="U1", bridge_ip=None):
+              *, mode="U1", bridge_ip=None, port=PORT):
         self.stop()
         if self.worker and self.worker.is_alive():
             self.worker.join(.6)
@@ -155,7 +155,7 @@ class Observer:
         try:
             sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
             sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 1024*1024)
-            sock.bind(("", PORT))
+            sock.bind(("", port))
             sock.settimeout(.2)
             folder = Path(directory)/"bmi-primes"
             folder.mkdir(parents=True, exist_ok=True)

@@ -164,6 +164,29 @@ def snapshot(directory, boards, sensors, now):
                 profiles=profiles, wheel_models=windows["wheel_models"], timestamp=now)
 
 
+def magnetic_sample(packet, received):
+    """Validate the independent, slow MLX90393 stream. Times on the board wrap at 2**32 ms."""
+    def integer(x, lo, hi):
+        return type(x) is int and lo <= x <= hi
+
+    def number(x):
+        return type(x) in (float, int) and -50000 <= x <= 50000
+
+    raw, ut = packet.get("raw"), packet.get("ut")
+    if not (isinstance(raw, list) and len(raw) == 3 and all(integer(x, -32768, 32767) for x in raw)
+            and isinstance(ut, list) and len(ut) == 3 and all(map(number, ut))
+            and number(packet.get("temp")) and integer(packet.get("gain"), 0, 7)
+            and integer(packet.get("addr"), 12, 15)
+            and all(integer(packet.get(k), 0, 0xffffffff) for k in ("at", "ms"))):
+        return None
+    delay = (packet["ms"] - packet["at"]) & 0xffffffff
+    if delay >= 5000:
+        return None
+    return dict(t=received-delay/1000, ut=ut, raw=raw, magnitude=round(math.hypot(*ut), 3),
+                temp=packet["temp"], gain=packet["gain"], addr=packet["addr"],
+                clipped=any(x in (-32768, 32767) for x in raw))
+
+
 def _wheel_agents(rows, sources, now):
     agents = []
     for i in range(0, len(rows), 4):
@@ -176,7 +199,11 @@ def _wheel_agents(rows, sources, now):
         bw = p.get("bw") if fresh and live and (fw in bmi_cal.WINDOW_VERSIONS or fw.startswith("bmi-sim")) else None
         bc = four(p) if fresh and live and fw in bmi_cal.CAL_VERSIONS else None
         temp = (a.get("values") or {}).get("temp") if now - (a.get("tel_t") or 0) < SEEN else None
-        agents.append(dict(agent=agent, live=live, fw=fw, temp=temp, bc=bc,
+        mag = a.get("rmag")
+        if mag:
+            age = max(0, now-mag["t"])
+            mag = dict(mag, age=round(age, 1), fresh=age < 15)
+        agents.append(dict(agent=agent, live=live, fw=fw, temp=temp, bc=bc, magnetometer=mag,
                            sensor_model=bmi_cal.FW_MODELS.get(fw),
                            bw=bw if isinstance(bw, dict) else None,
                            places=[dict(place=place, channel=ch, name=CHANNELS[ch-1])

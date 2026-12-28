@@ -56,6 +56,37 @@ class Capture(unittest.TestCase):
             self.assertEqual(sum(int(r['selected']) for r in csv.DictReader(f)),18 if mixed else 6)
 
     def test_direct(self):self.compare(False)
+
+    def test_phase_sector_and_shadow(self):
+        def sample(x,angle):
+            return [99,1,1,x,0,0,classify((x,0,0))[0],angle]
+        p=dict(self.packet,fw="bmi-cal-air4",unlocked=[0]*4,sources=[1,0,0],
+               rows=[sample(-3001,-750),sample(13,750),sample(17,840)])
+        validate(p)
+        for value in (sample(-3001,750),sample(32768,1),sample(11,-18100)):
+            with self.assertRaises(ValueError):validate(dict(p,rows=[value]))
+        receive(self.root,p,{'ab':{'id':22}})
+        info=dict(source='direct',gate='phase15',layout=self.layout,revision=123)
+        result=export_capture(self.folder,info,[dict(type='series',agents=[22],turns=1),
+                                 dict(type='turn',turn=1,local=[[3001]])])
+        self.assertEqual(result['state'],'complete')
+        self.assertEqual(result['places'][3],dict(sector=1,both=0,above=1,outside=2,unknown=0))
+        with (self.folder/'signed-xyz.csv').open(encoding='utf-8-sig') as f:
+            rows=list(csv.DictReader(f))
+        self.assertEqual([r['in_sector'] for r in rows],['1','0','0'])
+        self.assertEqual([r['below_015g'] for r in rows],['0','1','1'])
+        self.assertEqual(rows[0]['X'],'-3001')
+        self.assertEqual(rows[0]['angle_deg'],'-7.5')
+
+    def test_unlocked_phase(self):
+        p=dict(self.packet,fw="mpu-cal-air4",mixed=1,unlocked=[10,0,0,0],sources=[0,0,0],
+               rows=[[10,1,1,13,0,0,1,36000]])
+        receive(self.root,p,{'ab':{'id':22}})
+        result=export_capture(self.folder,dict(source='mixed',gate='phase15',layout=self.layout,revision=123),
+                              [dict(type='series',agents=[22],turns=1),dict(type='turn',turn=1,local=[[]])])
+        self.assertEqual(result['state'],'partial')
+        self.assertEqual(result['places'][3]['unknown'],1)
+
     def test_mixed(self):self.compare(True)
     def test_loss(self):self.compare(False,True)
 

@@ -1,0 +1,121 @@
+"""Validated tablet plans, cached wheel tuning and short operator reports."""
+import json
+import math
+import os
+from pathlib import Path
+import statistics
+from bmi_layout import wheel_layout
+
+
+def plan(body):
+    prepare=body.get("action")=="prepare"
+    wheels=body.get("wheels",[1])
+    if (not isinstance(wheels,list) or any(type(w)!=int for w in wheels)
+            or wheels not in ([1],[2],[1,2]) or prepare and len(wheels)!=1):
+        raise ValueError("Выберите колесо")
+    seconds=0 if prepare else body.get("seconds")
+    if not prepare and (type(seconds)!=int or not 15<=seconds<=300):
+        raise ValueError("Время от 0,25 до 5 минут")
+    mode=body.get("timing","independent")
+    source=body.get("source","direct")
+    if source not in ("direct","mixed") or mode not in ("independent","together"):
+        raise ValueError("Проверьте режим эксперимента")
+    fields=body.get("fields",{})
+    if not isinstance(fields,dict) or not set(fields)<=set(map(str,wheels)):
+        raise ValueError("Поле незадействованного колеса")
+    for level in fields.values():
+        if type(level)!=int or level!=0 and not 5<=abs(level)<=100 or prepare and level:
+            raise ValueError("Постоянное поле от 5 до 100% или выключено")
+    layouts={str(w):wheel_layout("from_supply",w) for w in wheels}
+    ids=[a for rows in layouts.values() for a,c,pos in rows[::4]]
+    if len(set(ids))!=6*len(wheels) or set(ids)&{8,10,24}:
+        raise ValueError("Проверьте разметку и номера агентов")
+    return dict(prepare=prepare, wheels=wheels, fields=fields, seconds=seconds, source=source,
+                timing=mode, layouts=layouts)
+
+
+def save(path, obj):
+    path=Path(path)
+    path.parent.mkdir(exist_ok=True,parents=True)
+    temp=path.with_suffix('.tmp')
+    temp.write_text(json.dumps(obj,ensure_ascii=False,allow_nan=False),encoding='utf8')
+    os.replace(temp,path)
+
+
+def load(path):
+    try:
+        value=json.loads(Path(path).read_text(encoding='utf8'))
+        return value if isinstance(value,dict) else {}
+    except (OSError,ValueError):
+        return {}
+
+
+def score(channels):
+    measured=[c for c in channels if c.get("measured_rpm") and c["turns"]]
+    if not measured:
+        raise ValueError("Нет полных оборотов для оценки")
+    misses={str(c["place"]):c["turns"]-c["hits"] for c in measured if c["turns"]>c["hits"]}
+    absent=[c["place"] for c in channels if c not in measured]
+    return dict(rpm=round(statistics.median(c["measured_rpm"] for c in measured),2),
+                every=sum(c["complete"] and c["hits"]==c["turns"] for c in measured),
+                coverage=round(sum(c["hits"]/c["turns"] for c in measured)/24,5),
+                missing=absent,misses=misses)
+
+
+def best(steps):
+    return max(steps,key=lambda s:(s["every"],s["coverage"],-abs(s["rpm"]-68)))
+
+
+def conclusion(w,s):
+    notes=[f"Колесо {w} · {s['rpm']} об/мин · ниже 0,15 g каждый оборот {s['every']}/24"]
+    if s["missing"]:
+        notes.append("нет данных по местам "+", ".join(map(str,s["missing"])))
+    if s["misses"]:
+        notes.append("без входа ниже 0,15 g "+", ".join(f"№{k} ×{v}" for k,v in s["misses"].items()))
+    return " · ".join(notes)
+
+
+def report(w,folder,summary):
+    import numpy as np
+    folder=Path(folder)
+    windows=load(folder/"windows.json")
+    notes=[conclusion(w,score(windows["channels"]))]
+    cap=summary["capture"]
+    if cap.get("gate")=="phase15":
+        places=cap["places"]
+        sector=sum(c["sector"] for c in places.values())
+        extra=sum(c["above"] for c in places.values())
+        outside=sum(c["outside"] for c in places.values())
+        count=sum(c["sector"]>0 for c in places.values())
+        n19=places.get(19,places.get("19",{})).get("sector",0)
+        notes.insert(0,f"Колесо {w} · сектор 15° · {sector} XYZ с {count}/24 мест · №19 ×{n19}")
+        notes.append(f"В секторе ≥0,15 g · {extra} · отдельно вне сектора <0,15 g · {outside}")
+        unlocked=sum(sum(c) for c in cap["unlocked"].values())
+        if unlocked:
+            notes.append(f"Фаза не определена · {unlocked} отсчётов")
+    totals=cap.get("totals",{})
+    notes.append(f"Прямые {totals.get('direct','—')} · соседи {totals.get('minus',0)+totals.get('plus',0)} · в радиотаблицах {summary['primes']}")
+    if summary.get('tables'):
+        notes.append(f"Полные таблицы {summary['complete']}/{summary['tables']} · общие простые у шести в {summary.get('shared',0)} интервалах · пустых списков {summary.get('empty_lists',0)}")
+    if cap["state"]!="complete":
+        notes.append(f"Неполная сверка · подтверждено {cap.get('checked',0)} из {cap.get('expected','—')}")
+    rails=sum(sum(a.get("clipped",[])) for a in cap.get("agents",{}).values())
+    if rails:
+        notes.append(f"Граница ±2 g достигнута в {rails} отсчётах")
+    if summary.get('radio'):
+        failed=sum(v[4] for v in summary['radio'].values())
+        if failed:notes.append(f"Суммарно по платам неудачных циклов обмена · {failed}")
+    if summary["static_missing"]:
+        notes.append(f"№8 · пропущено {summary['static_missing']}")
+    xyz=np.fromfile(folder/"static8.bin",dtype="<i2").reshape(-1,3)
+    if len(xyz):
+        index=json.loads((folder/"static8-index.json").read_text())
+        g=np.linalg.norm(xyz,axis=1)/index[0]["lsb"]
+        delta=(g-np.median(g))*1000
+        peak=int(np.argmax(abs(delta)))
+        scale=1.4826*np.median(abs(delta))
+        flag="всплеск" if abs(delta[peak])>6*max(scale,1e-6) else "пик"
+        notes.append(f"№8 · {flag} {delta[peak]:+.3f} mg на {peak/index[0]['hz']:.1f} с · σ {np.std(delta):.3f} mg")
+    else:
+        notes.append("№8 · нет записи")
+    return notes

@@ -25,6 +25,48 @@ class Console(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.folder = tmp.name
 
+    def test_rim_field(self):
+        packet = dict(type="rmag", raw=[-20, 0, 10], ut=[-3, 0, 4], gain=7, addr=12,
+                      temp=26.4, at=2**32-20, ms=30)
+        boards = {}
+        reg = {str(i): dict(id=i, label=str(i)) for i in (22, 25, 23, 26, 27, 28)}
+        with patch.object(monitor, "REG", reg), patch.object(monitor, "agents", boards):
+            for mac, info in reg.items():
+                data = dict(packet, mac=mac, id=info["id"])
+                monitor.ingest(100, "", json.dumps(data), live=True)
+                monitor.ingest(98, "", json.dumps(dict(data, temp=99)))
+                monitor.ingest(101, "", json.dumps(dict(data, id=10, temp=88)))
+                self.assertIsNone(boards[mac]["last"])
+            rows = station.snapshot(self.folder, boards, [], 101)["agents"]
+            self.assertEqual(len(rows), 6)
+            for row in rows:
+                mag = row["magnetometer"]
+                self.assertFalse(row["live"])
+                self.assertTrue(mag["fresh"])
+                self.assertAlmostEqual(mag["t"], 99.95)
+                self.assertEqual(mag["temp"], 26.4)
+                self.assertEqual(mag["magnitude"], 5)
+            old = station.snapshot(self.folder, boards, [], 115)["agents"]
+            self.assertFalse(any(row["magnetometer"]["fresh"] for row in old))
+        for invalid in (dict(ut=[1,2]), dict(raw=[0,0,32768]), dict(gain=8),
+                        dict(temp=float("nan")), dict(ms=5000)):
+            self.assertIsNone(station.magnetic_sample(dict(packet, **invalid), 100))
+        self.assertTrue(station.magnetic_sample(dict(packet, raw=[-32768,0,0]), 100)["clipped"])
+
+    def test_field_archive_and_replay(self):
+        packet = dict(type="rmag", id=22, mac="board", at=100, ms=132, addr=12, gain=7,
+                      temp=25, raw=[-100, 0, 100], ut=[-15, 0, 24.2])
+        boards = {}
+        with patch.object(monitor, "REG", {"board": dict(id=22, label="22")}), \
+                patch.object(monitor, "agents", boards), patch.object(monitor, "RAW_DIR", self.folder):
+            monitor.handle_datagram(200, "127.0.0.1", json.dumps(packet))
+            saved = json.loads(Path(monitor.raw_path(200)).read_text(encoding="utf8"))
+            self.assertEqual(json.loads(saved["raw"]), packet)
+            before = boards["board"]["rmag"]
+            boards.clear()
+            monitor.ingest(saved["rx"], saved["ip"], saved["raw"])
+            self.assertEqual(boards["board"]["rmag"], before)
+
     def test_positions(self):
         initial = station.read_groups(self.folder)
         self.assertIsNone(initial[0]["agent"])

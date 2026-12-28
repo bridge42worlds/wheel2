@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Пульт · автоматическая настройка и эксперимент · Колесо-2</title>
+<style>
+:root { --bg:#f6f5f2; --card:#ffffff; --ink:#1d2228; --mut:#6b7380; --line:#ddd9d0; --soft:#efece6; --on:#0072B2;
+        --warn:#E69F00; --ok:#009E73; --code:#f1eee8; --sb:#D55E00; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --bg:#15181c; --card:#1e2228; --ink:#e8eaed; --mut:#9aa1ab; --line:#353b44; --soft:#262b33;
+          --on:#56B4E9; --code:#262b33; --sb:#ff8a4c; color-scheme:dark; }
+}
+:root[data-theme="dark"] { --bg:#15181c; --card:#1e2228; --ink:#e8eaed; --mut:#9aa1ab; --line:#353b44; --soft:#262b33;
+          --on:#56B4E9; --code:#262b33; --sb:#ff8a4c; color-scheme:dark; }
+* { box-sizing:border-box; }
+body { margin:0; font:15px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--ink); }
+a { color:var(--on); }
+header { padding:10px 18px; display:flex; gap:16px; align-items:baseline; flex-wrap:wrap; border-bottom:1px solid var(--line);
+         background:var(--card); position:sticky; top:env(safe-area-inset-top, 0px); z-index:2; }
+header .brand { font-weight:700; font-size:16px; text-decoration:none; color:var(--ink); }
+header nav { display:flex; gap:14px; flex-wrap:wrap; font-size:13px; }
+.layout { display:grid; grid-template-columns:250px minmax(0, 1fr); gap:24px; max-width:1240px; margin:0 auto; padding:18px; }
+aside { position:sticky; top:62px; align-self:start; max-height:calc(100vh - 80px); overflow:auto; font-size:13px; }
+aside h4 { margin:0 0 6px; font-size:12px; text-transform:uppercase; letter-spacing:.04em; color:var(--mut); }
+aside ul { list-style:none; margin:0 0 16px; padding:0; }
+aside li { margin:2px 0; }
+aside a { text-decoration:none; display:block; padding:3px 8px; border-radius:6px; }
+aside a.cur { background:var(--soft); color:var(--ink); font-weight:650; }
+aside .toc a { padding:2px 8px; color:var(--mut); }
+aside .toc .l3 a { padding-left:20px; }
+main.doc { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:22px 30px 30px; min-width:0; }
+main.doc h1 { font-size:26px; line-height:1.25; margin:0 0 14px; }
+main.doc h2 { font-size:20px; margin:30px 0 10px; padding-top:10px; border-top:1px solid var(--soft); }
+main.doc h3 { font-size:16.5px; margin:22px 0 8px; }
+main.doc h4 { font-size:15px; margin:18px 0 6px; }
+main.doc h2 a.anc, main.doc h3 a.anc { opacity:0; margin-left:6px; text-decoration:none; color:var(--mut); }
+main.doc h2:hover a.anc, main.doc h3:hover a.anc { opacity:1; }
+code { font:13px/1.4 ui-monospace, Consolas, monospace; background:var(--code); padding:1px 5px; border-radius:4px; }
+pre { background:var(--code); padding:12px 14px; border-radius:8px; overflow:auto; }
+pre code { padding:0; background:none; font-size:12.5px; }
+.tw { overflow-x:auto; margin:10px 0 14px; }
+table { border-collapse:collapse; font-size:13.5px; min-width:60%; }
+th, td { border:1px solid var(--line); padding:5px 9px; vertical-align:top; text-align:left; }
+th { background:var(--soft); font-weight:650; }
+td.r, th.r { text-align:right; } td.c, th.c { text-align:center; }
+hr { border:0; border-top:1px solid var(--line); margin:24px 0; }
+figure { margin:16px 0 22px; }
+figure img { display:block; max-width:100%; height:auto; background:#fff; border:1px solid var(--line); border-radius:8px; }
+figcaption { color:var(--mut); font-size:13px; margin-top:6px; }
+.flowbox { margin:12px 0 18px; }
+.flowbox iframe { width:100%; height:min(82vh, 860px); border:1px solid var(--line); border-radius:8px; background:var(--bg); display:block; }
+.flowbox .small { font-size:13px; color:var(--mut); margin-top:4px; }
+li { margin:3px 0; }
+.live { display:inline-flex; gap:6px; align-items:center; padding:6px 12px; border:1px solid var(--on); border-radius:8px;
+        text-decoration:none; font-size:14px; margin:0 0 12px; }
+.preamble { display:flex; flex-direction:column; gap:4px; margin:14px 0 18px; padding:12px 16px; border:1px solid var(--line);
+             border-left:4px solid var(--on); border-radius:8px; background:var(--soft); color:var(--ink); text-decoration:none; }
+.preamble b { color:var(--on); }
+.preamble q { font-style:italic; quotes:"«" "»"; }
+.preamble span { font-size:13px; color:var(--mut); }
+.cards { display:grid; grid-template-columns:repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap:12px; margin:14px 0; }
+.card { border:1px solid var(--line); border-radius:10px; padding:12px 14px; background:var(--card); }
+.card h3 { margin:0 0 6px; font-size:16px; }
+.card p { margin:0; color:var(--mut); font-size:13.5px; }
+.mut { color:var(--mut); }
+footer { max-width:1240px; margin:0 auto; padding:0 18px 24px; font-size:12px; color:var(--mut); }
+svg text { font-family:system-ui, -apple-system, "Segoe UI", sans-serif; fill:var(--ink); }
+svg .m { fill:var(--mut); } svg .ta { fill:var(--on); } svg .sa { stroke:var(--on); } svg .tb { fill:var(--sb); } svg .sb { stroke:var(--sb); }
+@media (max-width:880px) {
+  .layout { grid-template-columns:1fr; padding:10px; gap:10px; }
+  aside { position:static; max-height:none; }
+  aside ul { display:flex; flex-wrap:wrap; gap:4px; margin-bottom:4px; }
+  aside a { border:1px solid var(--line); }
+  aside .toc, aside h4 + ul.toc, aside h4:nth-of-type(2) { display:none; }
+  main.doc { padding:16px; }
+}
+@media print { header, aside { display:none; } .layout { display:block; } main.doc { border:0; } }
+</style>
+</head>
+<body>
+<header>
+  <a class="brand" href="index.html">Колесо-2 · документация</a>
+  <nav><a href="/" target="plan">▦ Установка</a><a href="/flow" target="flow">↻ Как работает</a><a href="preamble.html">✦ Преамбула</a><a href="en/index.html" hreflang="en" title="English version"><b>EN</b></a></nav>
+</header>
+<div class="layout">
+  <aside>
+    <h4>Документы</h4>
+    <ul><li><a href="index.html">Обзор</a></li><li><a href="preamble.html">Преамбула</a></li><li><a href="handover.html">Памятка экспериментатору</a></li><li><a href="phase3_cycles.html">Сбор по оборотам</a></li><li><a href="phase3.html">Фаза 3</a></li><li><a href="safety.html">Безопасность</a></li><li><a href="pair.html">Пара колёс на старой установке</a></li><li><a href="p3cal.html">Калибровка датчиков окон</a></li><li><a href="how_it_works.html">Как всё работает</a></li><li><a href="modes.html">Режимы</a></li><li><a href="wiring.html">Схемы подключения</a></li><li><a href="coil_test.html">Катушка на выносливость</a></li><li><a href="check_2026-11-03.html">Первая полная проверка</a></li><li><a href="toroid_field.html">Поле тороида — расчёт</a></li><li><a href="spec.html">Спецификация и смета</a></li><li><a href="sensors.html">Датчики, телефон, моторы и катушки</a></li><li><a href="static_watch.html">Статика: эталон и слежение</a></li><li><a href="program.html">Эксперимент и программа</a></li><li><a href="group_protocol.html">Групповой режим</a></li><li><a href="scatter.html">Поглощение</a></li><li><a href="randomness.html">Откуда берётся случайность</a></li><li><a href="thermal.html">Температура агентов</a></li></ul>
+
+    <h4>На этой странице</h4><ul class="toc"><li class="l2"><a href="#подготовка">Подготовка</a></li><li class="l2"><a href="#магнитометр-внутри-колеса">Магнитометр внутри колеса</a></li><li class="l2"><a href="#настроить-колесо">Настроить колесо</a></li><li class="l2"><a href="#провести-эксперимент">Провести эксперимент</a></li><li class="l2"><a href="#наблюдение-и-отчёт">Наблюдение и отчёт</a></li></ul>
+  </aside>
+  <main class="doc">
+
+<h1>Пульт · автоматическая настройка и эксперимент</h1>
+<p>На ноутбуке откройте главную страницу сервера на порту 8090. С планшета в той же сети используйте адрес ноутбука. После обновления сервера перезагрузите страницу. Задание выполняет сервер, вкладка показывает ход работы. Закрытие браузера не останавливает задание. Кнопка «Всё стоп» отменяет серию и отправляет команды приводам и катушкам. Она не заменяет независимое отключение питания.</p>
+<h2 id="подготовка">Подготовка<a class="anc" href="#подготовка">#</a></h2>
+<ul><li>Проверить карту 24 мест каждого выбранного колеса. Для второго нужна локальная карта <code>data/marking-wheel2.json</code>. Колесо 1 соответствует выходу A, колесо 2 выходу B. В автоматическом сценарии используется направление от питания.</li><li>Обод BMI160 — <code>bmi-cal-air4</code>, MPU6500 — <code>mpu-cal-air4</code>. Сборки <code>tools/build_bmi_cal.ps1 -Air</code> и <code>tools/build_bmi_cal.ps1 -Air -Mpu</code>. Оба профиля используют ±2 g и 16 384 кода/g. Старый канал обратной связи сохраняет масштаб 4096/g.</li><li>Моторный контроллер №10 — <code>bmi-bridge4</code> для общей группы 12 плат и двух каналов наблюдения. Сборка <code>tools/build_bmi_bridge.ps1</code>. Настройка и эксперимент начинаются только после проверки готовности и общей метки. Прошивка не загружается автоматически.</li><li>До первого опыта с приводами проверить направление, соответствие выходов, работу аварийного отключения и состояние креплений на месте. Для записи опыта нужен статический №8. Для поля необходимы соответствующие контроллеры обмоток.</li></ul>
+<h2 id="магнитометр-внутри-колеса">Магнитометр внутри колеса<a class="anc" href="#магнитометр-внутри-колеса">#</a></h2>
+<p>В сборках с опцией <code>-Air</code> для BMI160 и MPU6500 любой агент обода может читать один MLX90393. Для первого колеса подойдёт любая из плат №22, 25, 23, 26, 27 и 28. Устанавливать номер в настройках не нужно. Важно обновить прошивку той платы, куда подключён модуль.</p>
+<div class="tw"><table><thead><tr><th>Модуль MLX90393</th><th>Агент XIAO ESP32-S3</th></tr></thead><tbody>
+<tr><td>VCC</td><td>3V3</td></tr>
+<tr><td>GND</td><td>GND</td></tr>
+<tr><td>SDA</td><td>D3 · GPIO4</td></tr>
+<tr><td>SCL</td><td>D10 · GPIO9</td></tr>
+</tbody></table></div>
+<p>Подключать при снятом питании. Для I²C подтянуть CS к 3V3, проверить подтяжки SDA и SCL к 3V3 на модуле. При A0 и A1 на земле адрес 0x0C. Две аппаратные шины с акселерометрами остаются на своих контактах. Схема старого №20 с D4/D5 относится к предыдущей сборке.</p>
+<p>Плата ищет модуль по адресам 0x0C–0x0F при старте и повторяет поиск через пять секунд при отсутствии ответа. При наличии модуля раз в пять секунд снимает одиночный отсчёт. При отсутствии модуля пакеты поля не отправляет. Для проверки откройте пульт и найдите под приводом соответствующего колеса строку «Поле» с номером агента. Видны модуль в мкТл, знаковые X, Y, Z в осях вращающегося датчика, ориентировочная температура микросхемы и возраст замера. При насыщении одной из осей модуль скрывается. Через 15 секунд без свежих показаний появляется сообщение об отсутствии данных.</p>
+<p>Такой темп подходит для медленных изменений уровня поля. Для анализа отдельных оборотов, фазы и коротких импульсов частоты недостаточно. Показания включают фон и поле соседних деталей. Сравнивайте их с замером при выключенной катушке. Пакет <code>rmag</code> хранится в общем архиве <code>data/raw/&lt;дата&gt;.jsonl</code> с MAC, номером платы, временем начала замера <code>at</code> и отправки <code>ms</code> в миллисекундах от загрузки, адресом, усилением, сырыми XYZ и пересчитанными значениями. Время на пульте учитывает задержку отправки. Пакеты поля не участвуют в регулировании скорости.</p>
+<h2 id="настроить-колесо">Настроить колесо<a class="anc" href="#настроить-колесо">#</a></h2>
+<p>Выберите одно колесо и нажмите «Начать настройку». Поле выключено. Пять уставок от 64 до 72 об/мин с шагом 2. После 10 секунд в пределах ±2 об/мин от уставки записывается 18 секунд. Время выхода на режим в измерение не входит. При уходе из полосы отсчёт начинается заново.</p>
+<p>Для каждого места оценивается повторяемость окна с модулем ускорения строго меньше 0,15 g. Порядок выбора — количество мест без пропусков, средняя доля успешных проходов, близость к 68. Сохраняются измеренная скорость и соответствующая уставка. Для применения нужна полная запись всех 24 мест. Неполная настройка не заменяет прежнюю. Отдельная калибровка геометрии доступна через «Калибровка».</p>
+<h2 id="провести-эксперимент">Провести эксперимент<a class="anc" href="#провести-эксперимент">#</a></h2>
+<p>На планшетке с прошивками cal-air4 участниками вычисления становятся <b>все</b> измерения в секторе от −7,5° включительно до +7,5° исключительно. Прежний порог 0,15 g служит для сравнения и выбора скорости. Отсчёты ниже порога вне сектора также сохраняются, но в радиотаблицу не входят. Не суммируйте две выборки без вычитания пересечения.</p>
+<p>До общего старта каждая плата оценивает фазы своих четырёх каналов. На каждом обороте она уточняет общую поправку и период по предыдущему обороту. Отсутствие фазовой оценки помечается отдельно. Верхняя точка является оценкой по сигналу. Для независимой проверки угла нужна внешняя метка.</p>
+<p>Выберите одно колесо или оба. Уставка берётся из последней настройки с совпадающей картой. При отсутствии подходящей настройки предлагается 68 об/мин. Длительность записи от 0,25 до 5 минут, шаг 0,25 минуты. Округление до целого числа интервалов по 882 353 мкс. Разгон и остановка в длительность записи не входят.</p>
+<ul><li>По умолчанию в таблицу входят только прямые простые. В смешанном режиме добавляются простые соседи чётных значений. Подробности в <a href="bmi-capture.html">описании архива XYZ</a>.</li><li>«Вместе» задаёт единое время начала интервалов, «Раздельно» сдвигает второй поток на половину интервала. Таблицы каждого колеса остаются отдельными. Общий старт не доказывает одновременность радиоимпульсов. №10 пересылает наблюдаемые таблицы по разным портам 39724 и 39725.</li><li>Для каждого колеса можно выключить поле или выбрать постоянное поле заданной полярности. Уровень 5–100% означает команду ШИМ, а не измерение напряжённости поля. Поле запрашивается после стабилизации перед записью и снимается при завершении.</li></ul>
+<h2 id="наблюдение-и-отчёт">Наблюдение и отчёт<a class="anc" href="#наблюдение-и-отчёт">#</a></h2>
+<p>При 70 °C плата обода приостанавливает опрос и обработку, сохраняя служебную связь. Возврат возможен через 30 секунд или позднее при температуре не выше 67 °C. При потере одной платы после старта пять синхронизированных плат могут поддерживать оценку оборотов. Пропущенные окна и неполные таблицы не заменяются нулями. Если после перезагрузки плата восстановила связь и общий такт, повторная команда позволяет присоединиться к оставшейся части записи. Пропуск остаётся в отчёте.</p>
+<p>При измеренной скорости 80 об/мин или выше контроллер сервера снимает команды. Это программная реакция по телеметрии с задержкой, а не гарантированный физический ограничитель. Сохраняются контроль связи с №10, согласованности оборотов, температуры и штатные защиты. Физические испытания нового режима ещё предстоят.</p>
+<p>Файлы в <code>data/threshold-experiments/</code> содержат план, текущий статус, журнал, результаты настройки и каталоги серий. Краткий отчёт показывает окна, пропуски, совпадения простых у шести плат, насыщение, сверку радиотаблиц и статику №8. Всплеском отмечается отклонение от медианы свыше шести оценок масштаба по MAD. Это диагностический признак. Он не устанавливает причину события.</p>
+  </main>
+</div>
+<footer>Страница собрана из docs/tablet.md командой tools/build_docs.py — правьте markdown. Ссылки на установку и живую схему
+работают, когда документация открыта с сервера (http://&lt;сервер&gt;:8090/docs/).</footer>
+</body>
+</html>

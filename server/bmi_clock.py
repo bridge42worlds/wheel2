@@ -32,7 +32,7 @@ def selected(mac, desired):
 def start(boards, control, ids, seconds, replay, leader=24, send=None):
     if type(leader)!=int or leader not in (10,24):
         raise ValueError("Ведущим может быть №10 или №24")
-    if replay or not isinstance(ids, list) or not 2 <= len(ids) <= 6 or any(
+    if replay or not isinstance(ids, list) or not (2 <= len(ids) <= 6 or (leader==10 and len(ids)==12)) or any(
             type(i) is not int or not 1 <= i <= 255 or i == 24 for i in ids) or len(set(ids)) != len(ids):
         raise ValueError("Нужны 2–6 разных агентов калибровки и прямая связь с установкой")
     if type(seconds) is not int or not 15 <= seconds <= 540:
@@ -52,7 +52,7 @@ def start(boards, control, ids, seconds, replay, leader=24, send=None):
         mt = board.get("mtel") or {}
         mot = mt.get("mot") or {}
         legacy = board.get("fw")=="bmi-bridge2"
-        if (not board.get("registered") or board.get("fw") not in ("bmi-bridge2","bmi-bridge3")
+        if (not board.get("registered") or board.get("fw") not in ("bmi-bridge2","bmi-bridge3","bmi-bridge4")
                 or not board.get("ip") or time.time()-board.get("last",0)>3
                 or mt.get("role")!=3 or not mt.get("rcap") or mt.get("bwr")
                 or (not legacy and (mt.get("bclk") or [1])[0]!=0) or not mot.get("ok")
@@ -80,7 +80,16 @@ def start(boards, control, ids, seconds, replay, leader=24, send=None):
     members = targets[:-1] if leader==24 else targets
     models = {CAL_MODELS[boards[m]["fw"]] for m in members}
     required = bmi_layout.required_model(ids, bmi_layout.wheel_id(ids))
-    if len(models) != 1 or (required and required not in models):
+    if len(ids)==12:
+        if board.get("fw")!="bmi-bridge4":
+            raise ValueError("Для двух колёс обновите №10 до bmi-bridge4")
+        for w, part in enumerate((ids[:6],ids[6:]),1):
+            if bmi_layout.wheel_id(part)!=w:
+                raise ValueError("Проверьте карты двух колёс")
+            actual={CAL_MODELS[boards[m]["fw"]] for m in members[6*(w-1):6*w]}
+            if len(actual)!=1 or bmi_layout.required_model(part,w) not in actual|{None}:
+                raise ValueError("Не совпадают модели датчиков и карта")
+    elif len(models) != 1 or (required and required not in models):
         raise ValueError("Для калибровки колеса нужны датчики одной модели, совпадающей с картой")
     cid = control["next_cid"]
     control["next_cid"] += 1

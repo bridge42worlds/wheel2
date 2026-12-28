@@ -43,6 +43,9 @@
 #endif
 #include "jsonout.h"
 #include "rim_sensors.h"
+#ifdef BMI_CAL_AIR
+#include "rim_mlx.h"
+#endif
 #include "p3_windows.h"
 #include "volley.h"
 #include "mbedtls/sha256.h"
@@ -59,17 +62,19 @@
 
 #ifdef BMI_MOTOR_BRIDGE
 #undef FW_VERSION
-#define FW_VERSION "bmi-bridge3"
+#define FW_VERSION "bmi-bridge4"
 #endif
 #ifdef BMI160_PROBE
 #undef FW_VERSION
 #ifdef BMI_CAL
-#ifdef MPU_DUAL
+#if defined(MPU_DUAL) && defined(BMI_CAL_AIR)
+#define FW_VERSION "mpu-cal-air4"
+#elif defined(MPU_DUAL)
 #define FW_VERSION "mpu-cal1"
 #elif defined(BMI_BUS_DIAG)
 #define FW_VERSION "bmi-bus1"
 #elif defined(BMI_CAL_AIR)
-#define FW_VERSION "bmi-cal-air2"
+#define FW_VERSION "bmi-cal-air4"
 #elif defined(BMI_CAL_FAST)
 #define FW_VERSION "bmi-cal3"
 #else
@@ -1539,7 +1544,7 @@ static void handle_cmd(char* line, IPAddress from, WiFiUDP& udp) {
     }
     return;
   }
-  if (!strncmp(line, "BWM1 ", 5)) {
+  if (!strncmp(line, "BWM1 ", 5) || !strncmp(line, "BWM2 ", 5)) {
     if (g_srv_port && g_boot_role == ROLE_M && agent::device_id() == 10) {
       bool ok = wheelBridge::command(line, uint32_t(from));
       send_ack(udp, s_cur.cid, ok, ok ? "bwm" : "bwm unavailable or invalid");
@@ -1861,6 +1866,21 @@ static void comms_task(void*) {
     uint32_t now = millis();
 #ifdef BMI_CAL_AIR
     static uint32_t captureTick=0;
+    static uint32_t mlxSeq=0;
+    if (!fixed && rimMlx::pending && uxQueueMessagesWaiting(rimMlx::pending) &&
+        g_srv_port && WiFi.status()==WL_CONNECTED && tl_now()!=TL_QUIET && vl::air_ok()) {
+      rimMlx::Reading r;
+      if (xQueueReceive(rimMlx::pending,&r,0)==pdTRUE && now-r.at<5000) {
+        const auto& m=r.sample;
+        out.n=0;out.over=false;
+        add_head(out,"rmag",mlxSeq++,now);
+        add(out,",\"at\":%lu,\"addr\":%u,\"gain\":%u,\"raw\":[%d,%d,%d],"
+                "\"ut\":[%.3f,%.3f,%.3f],\"temp\":%.2f}",
+            (unsigned long)r.at,r.address,m.gain,m.raw[0],m.raw[1],m.raw[2],
+            m.b[0],m.b[1],m.b[2],m.temp);
+        if (!out.over) send_out(udp,out);
+      }
+    }
     if(now-captureTick>=25 && g_srv_port && WiFi.status()==WL_CONNECTED && tl_now()!=TL_QUIET && vl::air_ok()){
       captureTick=now;
       out.n=0;out.over=false;
@@ -1909,6 +1929,9 @@ static void comms_task(void*) {
 #endif
 #ifdef BMI_DUAL
       p3::clockTemperature(temp,micros());
+#endif
+#ifdef BMI_CAL_AIR
+      p3::captureTemperature(temp,now);
 #endif
       thermal::update(temp);                                 // предел температуры кристалла
       if (!fixed) group::set_alive_info(temp, s_cur.run);    // в свой пульс соседям
@@ -2222,6 +2245,9 @@ void setup() {
   group::begin();          // ESP-NOW и задача протокола группы (ядро 0)
 #ifdef BMI160_PROBE
   p3::begin(false);
+#ifdef BMI_CAL_AIR
+  rimMlx::begin();
+#endif
 #else
   rim::begin();            // датчики на ободе, если подключены (I2C: D4, D5)
   bat::begin(false);       // аккумуляторы шины (INA219) на той же I2C, если подключён

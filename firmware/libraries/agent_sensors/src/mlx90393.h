@@ -16,6 +16,8 @@ class Mlx90393 {
     uint8_t gain;                     // усиление, с которым измерено (0..7)
   };
 
+  using Transfer = bool (*)(uint8_t, const uint8_t*, size_t, uint8_t*, size_t);
+  bool begin(Transfer transfer, uint8_t addr);
   bool begin(TwoWire& w, uint8_t addr);   // сброс и настройка; false — не ответил
   bool set_gain(uint8_t g);               // 0 (грубо, до ~±50 мТл) … 7 (точно, ~±5 мТл)
   bool start();                           // начать одно измерение x, y, z, t
@@ -31,6 +33,8 @@ class Mlx90393 {
   bool read_reg(uint8_t reg, uint16_t& v);
   bool write_reg(uint8_t reg, uint16_t v);
   TwoWire* w_ = nullptr;
+  Transfer transfer_ = nullptr;
+  bool configure(uint8_t addr);
   uint8_t  addr_ = 0, gain_ = 7;
   uint32_t err_ = 0;
 };

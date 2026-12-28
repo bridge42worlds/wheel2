@@ -16,7 +16,11 @@ template<class IO> unsigned configureStatus(IO& io,unsigned ch){
   static constexpr uint8_t settings[][2]={
     {0x6c,0}, {0x23,0}, {0x6a,0},       // axes awake, sources and FIFO off
     {0x1a,0}, {0x1b,0}, {0x19,0},       // 8 kHz FIFO clock, no divider
-    {0x1c,0x10}, {0x1d,8},              // 4096 LSB/g, ACCEL_FCHOICE_B
+#ifdef BMI_CAL_AIR
+    {0x1c,0}, {0x1d,8}, // ±2 g for signed window capture
+#else
+    {0x1c,0x10}, {0x1d,8},
+#endif              // 4096 LSB/g, ACCEL_FCHOICE_B
     {0x37,0}, {0x38,0x10},              // clear overflow by INT_STATUS read
   };
   uint8_t actual;

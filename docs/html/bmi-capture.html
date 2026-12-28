@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Первое колесо · раздельный учёт простых · Колесо-2</title>
+<title>Окно 15° и раздельный учёт простых · Колесо-2</title>
 <style>
 :root { --bg:#f6f5f2; --card:#ffffff; --ink:#1d2228; --mut:#6b7380; --line:#ddd9d0; --soft:#efece6; --on:#0072B2;
         --warn:#E69F00; --ok:#009E73; --code:#f1eee8; --sb:#D55E00; }
@@ -88,11 +88,47 @@ svg .m { fill:var(--mut); } svg .ta { fill:var(--on); } svg .sa { stroke:var(--o
     <h4>Документы</h4>
     <ul><li><a href="index.html">Обзор</a></li><li><a href="preamble.html">Преамбула</a></li><li><a href="handover.html">Памятка экспериментатору</a></li><li><a href="phase3_cycles.html">Сбор по оборотам</a></li><li><a href="phase3.html">Фаза 3</a></li><li><a href="safety.html">Безопасность</a></li><li><a href="pair.html">Пара колёс на старой установке</a></li><li><a href="p3cal.html">Калибровка датчиков окон</a></li><li><a href="how_it_works.html">Как всё работает</a></li><li><a href="modes.html">Режимы</a></li><li><a href="wiring.html">Схемы подключения</a></li><li><a href="coil_test.html">Катушка на выносливость</a></li><li><a href="check_2026-11-03.html">Первая полная проверка</a></li><li><a href="toroid_field.html">Поле тороида — расчёт</a></li><li><a href="spec.html">Спецификация и смета</a></li><li><a href="sensors.html">Датчики, телефон, моторы и катушки</a></li><li><a href="static_watch.html">Статика: эталон и слежение</a></li><li><a href="program.html">Эксперимент и программа</a></li><li><a href="group_protocol.html">Групповой режим</a></li><li><a href="scatter.html">Поглощение</a></li><li><a href="randomness.html">Откуда берётся случайность</a></li><li><a href="thermal.html">Температура агентов</a></li></ul>
 
-    <h4>На этой странице</h4><ul class="toc"><li class="l2"><a href="#что-входит-в-таблицу">Что входит в таблицу</a></li><li class="l2"><a href="#архив-серии">Архив серии</a></li></ul>
+    <h4>На этой странице</h4><ul class="toc"><li class="l2"><a href="#планшетка-и-cal-air4">Планшетка и cal-air4</a></li><li class="l2"><a href="#проверка-на-архиве-27-декабря">Проверка на архиве 27 декабря</a></li><li class="l3"><a href="#оба-опыта-по-местам">Оба опыта по местам</a></li><li class="l2"><a href="#предыдущая-схема-air2">Предыдущая схема air2</a></li><li class="l2"><a href="#что-входит-в-таблицу">Что входит в таблицу</a></li><li class="l2"><a href="#архив-серии">Архив серии</a></li></ul>
   </aside>
   <main class="doc">
 
-<h1>Первое колесо · раздельный учёт простых</h1>
+<h1>Окно 15° и раздельный учёт простых</h1>
+<h2 id="планшетка-и-cal-air4">Планшетка и cal-air4<a class="anc" href="#планшетка-и-cal-air4">#</a></h2>
+<p>Сборки <code>bmi-cal-air4</code> и <code>mpu-cal-air4</code> для всех шести плат соответствующего обода создаются командами <code>./tools/build_bmi_cal.ps1 -Air</code> и <code>./tools/build_bmi_cal.ps1 -Air -Mpu</code>. Сервер принимает также прежние архивы. Старый инструмент run_threshold_experiment.py предназначен для air2. Для секторной серии используйте <a href="tablet.html">пульт</a>.</p>
+<p>Команды BCEXP и BCRES содержат после флага смешанных простых начальную оценку периода в микросекундах. На этапе подготовки фазовой оценки нужны два полных периода. Внутри каждого периода прошивка аппроксимирует квадрат модуля первой гармоникой с постоянным членом по фактическим меткам чтения. Начальные сдвиги четырёх каналов измеряются индивидуально. Дальше медиана фазовых ошибок минимум трёх каналов уточняет фазу и период платы. Измерение не может изменить решение о своём собственном попадании. На разрыве более 40 мс или потере устойчивой оценки начинается повторная привязка. Синхронные радиоинтервалы 882 353 мкс не задают геометрическое положение.</p>
+<p>Основная выборка содержит все XYZ в секторе [−7,50°, +7,50°). К каждой строке bxyz добавлен восьмой элемент — угол в сотых градуса, 36000 означает неизвестную фазу. Страница содержит до 15 записей. Условие меньшего 0,15 g модуля вычисляется независимо по целым знаковым XYZ в масштабе 16 384 кода/g. Оно даёт дополнительную контрольную выборку при нахождении вне сектора или потере фазы. Без фазы и выше порога остаётся счётчик, восстановить XYZ из него нельзя.</p>
+<p>В signed-xyz.csv добавлены angle_deg, in_sector, below_015g, norm_g. При неизвестной фазе поля угла и принадлежности сектору пусты. Только строки сектора участвуют в счётчиках простых и в переизлучении, для контрольных строк selected равен 0. В sources.json у каждого места отдельные счётчики sector, both, above, outside и unknown. Массив unlocked содержит число всех замеров без оценки фазы на каждом канале. Индекс interval обозначает радиоинтервал, а не номер механического оборота. В windows.csv по-прежнему приведена диагностика по 0,15 g.</p>
+<h2 id="проверка-на-архиве-27-декабря">Проверка на архиве 27 декабря<a class="anc" href="#проверка-на-архиве-27-декабря">#</a></h2>
+<p>Сначала запустите <code>python tools/wheel1_dec27.py</code>, затем <code>python tools/replay_phase_dec27.py</code>. Для воспроизведения нужны локальные файлы, Python с NumPy, SciPy, pandas, matplotlib и компилятор C++17. Результаты в data/threshold-experiments/review-20261227/phase.html. В двух опытах 7 147 полных проходов. Получены 33 646 отсчётов в секторе, 22 902 также ниже порога, 5 173 ниже порога вне сектора. Всего 38 819 уникальных отсчётов. У №19 соответственно 1 411, 278, 98 и 1 509. Отдельный расчёт по общим часам 24 каналов даёт 33 608 в секторе. В реальной прошивке используется локальная поправка без дополнительных пакетов по сети. Числа по архиву представляют выборку меток времени по округлённым модулям, а не восстановленные сырые тройки или простые.</p>
+<h3 id="оба-опыта-по-местам">Оба опыта по местам<a class="anc" href="#оба-опыта-по-местам">#</a></h3>
+<p>Единица подсчёта — отсчёт одного датчика. Столбец «Пересечение» входит в обе выборки. Архив объединяет их без повторного счёта. На границе 0,15 g округление модуля до целого кода может изменить классификацию.</p>
+<div class="tw"><table><thead><tr><th class="r">Место</th><th class="r">Проходы с порогом</th><th class="r">С сектором</th><th class="r">Ниже 0,15 g</th><th class="r">В секторе</th><th class="r">Пересечение</th><th class="r">В архиве</th></tr></thead><tbody>
+<tr><td class="r">1</td><td class="r">298/298</td><td class="r">298/298</td><td class="r">1365</td><td class="r">1405</td><td class="r">1039</td><td class="r">1731</td></tr>
+<tr><td class="r">2</td><td class="r">298/298</td><td class="r">298/298</td><td class="r">899</td><td class="r">1409</td><td class="r">794</td><td class="r">1514</td></tr>
+<tr><td class="r">3</td><td class="r">298/298</td><td class="r">298/298</td><td class="r">1437</td><td class="r">1398</td><td class="r">1181</td><td class="r">1654</td></tr>
+<tr><td class="r">4</td><td class="r">298/298</td><td class="r">298/298</td><td class="r">1484</td><td class="r">1395</td><td class="r">1206</td><td class="r">1673</td></tr>
+<tr><td class="r">5</td><td class="r">297/297</td><td class="r">297/297</td><td class="r">1289</td><td class="r">1407</td><td class="r">1126</td><td class="r">1570</td></tr>
+<tr><td class="r">6</td><td class="r">297/297</td><td class="r">297/297</td><td class="r">1216</td><td class="r">1398</td><td class="r">1085</td><td class="r">1529</td></tr>
+<tr><td class="r">7</td><td class="r">298/298</td><td class="r">298/298</td><td class="r">1190</td><td class="r">1405</td><td class="r">1088</td><td class="r">1507</td></tr>
+<tr><td class="r">8</td><td class="r">298/298</td><td class="r">298/298</td><td class="r">1465</td><td class="r">1406</td><td class="r">1267</td><td class="r">1604</td></tr>
+<tr><td class="r">9</td><td class="r">297/297</td><td class="r">297/297</td><td class="r">1353</td><td class="r">1392</td><td class="r">1157</td><td class="r">1588</td></tr>
+<tr><td class="r">10</td><td class="r">297/297</td><td class="r">297/297</td><td class="r">1411</td><td class="r">1389</td><td class="r">1223</td><td class="r">1577</td></tr>
+<tr><td class="r">11</td><td class="r">297/297</td><td class="r">297/297</td><td class="r">1450</td><td class="r">1384</td><td class="r">1226</td><td class="r">1608</td></tr>
+<tr><td class="r">12</td><td class="r">295/298</td><td class="r">298/298</td><td class="r">888</td><td class="r">1398</td><td class="r">822</td><td class="r">1464</td></tr>
+<tr><td class="r">13</td><td class="r">298/298</td><td class="r">298/298</td><td class="r">1497</td><td class="r">1397</td><td class="r">1157</td><td class="r">1737</td></tr>
+<tr><td class="r">14</td><td class="r">298/298</td><td class="r">298/298</td><td class="r">774</td><td class="r">1411</td><td class="r">697</td><td class="r">1488</td></tr>
+<tr><td class="r">15</td><td class="r">298/298</td><td class="r">298/298</td><td class="r">1403</td><td class="r">1412</td><td class="r">1018</td><td class="r">1797</td></tr>
+<tr><td class="r">16</td><td class="r">294/298</td><td class="r">298/298</td><td class="r">816</td><td class="r">1392</td><td class="r">602</td><td class="r">1606</td></tr>
+<tr><td class="r">17</td><td class="r">298/298</td><td class="r">298/298</td><td class="r">1332</td><td class="r">1404</td><td class="r">963</td><td class="r">1773</td></tr>
+<tr><td class="r">18</td><td class="r">297/298</td><td class="r">298/298</td><td class="r">1026</td><td class="r">1404</td><td class="r">726</td><td class="r">1704</td></tr>
+<tr><td class="r">19</td><td class="r">235/298</td><td class="r">298/298</td><td class="r">376</td><td class="r">1411</td><td class="r">278</td><td class="r">1509</td></tr>
+<tr><td class="r">20</td><td class="r">287/298</td><td class="r">298/298</td><td class="r">792</td><td class="r">1392</td><td class="r">638</td><td class="r">1546</td></tr>
+<tr><td class="r">21</td><td class="r">298/298</td><td class="r">298/298</td><td class="r">1156</td><td class="r">1409</td><td class="r">913</td><td class="r">1652</td></tr>
+<tr><td class="r">22</td><td class="r">298/298</td><td class="r">298/298</td><td class="r">1442</td><td class="r">1415</td><td class="r">1143</td><td class="r">1714</td></tr>
+<tr><td class="r">23</td><td class="r">294/298</td><td class="r">298/298</td><td class="r">988</td><td class="r">1407</td><td class="r">770</td><td class="r">1625</td></tr>
+<tr><td class="r">24</td><td class="r">298/298</td><td class="r">298/298</td><td class="r">1026</td><td class="r">1406</td><td class="r">783</td><td class="r">1649</td></tr>
+</tbody></table></div>
+<h2 id="предыдущая-схема-air2">Предыдущая схема air2<a class="anc" href="#предыдущая-схема-air2">#</a></h2>
 <p>Профиль bmi-cal-air2 для XIAO ESP32-S3 и четырёх BMI160 на агенте. Сборка из корня проекта командой <code>./tools/build_bmi_cal.ps1 -Air</code>. Последовательность обновления — обновлённый сервер, все шесть плат первого колеса, проверка версии и свежих данных. Старые записи air1 читаются с прежним масштабом. Для новых серий скрипт требует air2 на всём ободе.</p>
 <h2 id="что-входит-в-таблицу">Что входит в таблицу<a class="anc" href="#что-входит-в-таблицу">#</a></h2>
 <p>В панели «В эфир» по умолчанию выбраны только прямые простые (direct). Режим mixed включает также соседей ±1. Поле source в запросе threshold принимает direct или mixed. У BCEXP последний аргумент равен 0 или 1 соответственно. Формат ESP-NOW и порядок чисел внутри пакета прежние. В обоих режимах соседние числа отдельно вычисляются и архивируются. В режиме direct они не попадают в общую таблицу и переизлучение. Для опыта без затрат на вычисление соседей понадобится иной профиль.</p>

@@ -90,7 +90,9 @@ A circle has no inherent top. Gravity defines the vertical. Calibration gives di
 
 At the top of a wheel rotating at constant speed, the acceleration towards the centre points down. When ω²r = g, an ideal accelerometer momentarily reads zero. At that instant the sensor needs no support force. Earth’s gravity remains. [The lift thought experiment](https://www.einstein-online.info/en/spotlight/equivalence_principle/) · [Circular motion](https://openstax.org/books/university-physics-volume-1/pages/4-4-uniform-and-nonuniform-circular-motion).
 
-**Limits of the analogy.** At 15° spacing, 18° windows overlap. The reading already reaches about 0.157 g at a window edge. In the ideal model, at least one of the 24 sensors reads at most 0.05 g for 38.2% of a turn. Recording can span the entire turn. The 0.05 g threshold is for comparison only. Every reading in a valid window counts.
+**Selection before measurement.** Distinguish angular position, predicted acceleration and measured XYZ. With ideal compensation at the top, the magnitude at ±7.5° is about 0.131 g. Position alone cannot establish compensation. In cal-air4 each board learns four offsets and updates its phase and period once per revolution from prior observations. The current reading cannot decide its own inclusion. An independent reference is needed to check the absolute angle.
+
+**Completeness.** Keep every sample in [−7.5°, +7.5°) for computation. Archive samples below 0.15 g outside the sector separately. When phase is unknown, only low readings are retained as controls, with a count of all unresolved samples. Distinguish missing data, unknown phase, a high reading and a valid empty prime list. In the two December 27 runs, position 19 met the threshold on 235 of 298 complete passes. The replay found samples in all 298 sectors. Archived magnitudes cannot recover missing signed coordinates.
 
 ## 8. Distinguishability
 
@@ -98,7 +100,7 @@ At the top of a wheel rotating at constant speed, the acceleration towards the c
 
 Which differences survive measurement? The XYZ triples `(9, 15, 21)` and `(7, 13, 23)` have the same sum of squares, 747. Testing the coordinates yields zero primes in the first and three in the second. All are odd, so the neighbour rule changes nothing here. Rotating the axes can change the table while preserving vector length.
 
-**Our convention.** BMI160 accelerometer, ±8 g, 1600 Hz, separate integer X, Y and Z codes. We use calibration to estimate angle. The arithmetic takes the original 16 bits of each coordinate without hashing. “Raw” refers to the chip’s output codes. Its internal analogue signal path is part of the measuring instrument.
+**Our convention.** The December 27 runs used ±8 g. The cal-air4 profiles for BMI160 and MPU6500 capture at 128 Hz and ±2 g. Preserve signed 16-bit X, Y and Z before taking absolute values. Calibration leaves these codes intact. Check each axis for clipping and analyse ranges separately.
 
 ## 9. Irreducibility and the selection rule
 
@@ -113,7 +115,7 @@ We can write 17 as 8 + 9. No two natural numbers greater than one multiply to 17
 | 2 | Two itself is prime. Its upper neighbour 3 is another hit |
 | 18 | The coordinate is composite. Both neighbours, 17 and 19, are prime |
 
-**Current mode.** For transmission we take the absolute value of each signed coordinate. For even numbers we also test the integers one below and one above, within range. We retain duplicates and send the numbers themselves. RAW keeps a separate comparison count. A reported 17 might come directly from 17 or from expanding the candidates for 16 or 18. The final table cannot recover the sign, axis or route to a hit. Hits per input coordinate and the share of primes among tested candidates have different denominators. [Counting code](../../firmware/prime_lab/bmi25_four.h).
+**Prime provenance.** Test the absolute value of each signed coordinate. Transmit direct primes by default. Mixed mode adds prime neighbours of even codes. Keep duplicates and distinguish a direct 17 from a 17 derived from 16 or 18. Specify the denominator when comparing yields. [Counting code](../../firmware/prime_lab/bmi_capture.h).
 
 The selection rule resembles a mode selector in just one respect. It retains values with a specified property. Finding two neighbouring primes from one even code increases the count and the volume of data sent. Both have the same source. The fraction selected tells us nothing by itself about physical coherence.
 
@@ -185,10 +187,10 @@ The server minimises the mean squared residual at all 24 top passages separately
 
 | Stage | Status and next step |
 |---|---|
-| Geometry | The first harness of 24 BMI160s passed bench checks. Corrections were tested in simulation. Calibrate on the rim and verify the top and all 24 transitions against a common timing mark |
-| Field | Map the new assembly’s field. Repeat radio checks after winding |
-| Computation and radio | Test bmi-air4 on six physical boards with bridge No. 10. Verify empty and populated lists. Compare N1 and U1 and measure the overhead of observation |
-| Reproducing the calculation | Provide selective recording of original XYZ values, processing rules and calculation timestamps. The server’s list log currently lacks some of this information |
+| Geometry | Replay completed for all 24 positions. Check the top and transitions against an independent angle mark |
+| Field | Verify the MLX90393 on D3/D10. Five-second sampling tracks slow changes. Repeat radio checks after winding |
+| Computation and radio | Test cal-air4 with bmi-bridge4 on No. 10. Compare direct and mixed lists and check empty tables and losses |
+| Reproducing the calculation | Compare archived signed XYZ, provenance masks and loss counters against each transmitted table on hardware |
 | Two wheels | Two separate maps are supported. Label the second wheel and verify its measurement format. The joint trigger, separate tables and raw clock observations passed simulation. Physical checks are pending |
 | Witness experiment | Implement replay of recorded lists in the new mode. Before the series, specify duration, number of pairs, alternation order, precision and exclusions. Check the radio schedule, current, temperature, speed and vibration |
 

@@ -16,7 +16,7 @@ def export(meta):
  info=json.loads(meta.read_text()); rev=info['revision'];a=info['capture_start'];b=info['capture_end'];day=datetime.datetime.fromtimestamp(a).strftime('%Y-%m-%d')
  folder=Path('data/threshold-experiments')/str(rev);folder.mkdir(exist_ok=True,parents=True)
  raw=Path('data/raw')/(day+'.jsonl')
- rr=analyse(raw,[dict(start=a,end=b,rpm=68)],.15)[0]
+ rr=analyse(raw,[dict(start=a,end=b,rpm=info.get('rpm',68))],.15,info.get('wheel',1))[0]
  (folder/'windows.json').write_text(json.dumps(rr,indent=1),encoding='utf8')
  with (folder/'windows.csv').open('w',encoding='utf-8-sig',newline='') as f:
   w=csv.writer(f);w.writerow(['Место','Агент','Канал','Попадания','Обороты','Полная запись'])
@@ -44,9 +44,11 @@ def export(meta):
   if b'threshold' not in line:continue
   p=json.loads(json.loads(line)['raw'])
   if p.get('run')==rev and p.get('radio',[0])[0]==rev:boards[p['id']]=p
- ch=rr['channels'];summary=dict(revision=rev,period_rpm=statistics.median(c['measured_rpm'] for c in ch),every=sum(c['complete'] and c['hits']==c['turns'] for c in ch),place19=ch[18]['hits'],turns19=ch[18]['turns'],tables=len(turns),complete=sum(r['complete'] for r in turns),primes=len(vals),distinct=len(set(vals)),radio={i:p['radio'] for i,p in boards.items()},bad={i:p['bad'] for i,p in boards.items()},static_samples=sum(p['n'] for p in rows),static_missing=gaps,prime_log=str(pr))
+ ch=rr['channels'];summary=dict(revision=rev,period_rpm=statistics.median(c['measured_rpm'] for c in ch if c.get('measured_rpm')),every=sum(c['complete'] and c['hits']==c['turns'] for c in ch),place19=ch[18]['hits'],turns19=ch[18]['turns'],tables=len(turns),complete=sum(r['complete'] for r in turns),primes=len(vals),distinct=len(set(vals)),radio={i:p['radio'] for i,p in boards.items()},bad={i:p['bad'] for i,p in boards.items()},static_samples=sum(p['n'] for p in rows),static_missing=gaps,prime_log=str(pr))
+ summary['shared']=sum(bool(r.get('shared6')) for r in turns if r['complete'])
+ summary['empty_lists']=sum(lst==[] for r in turns for lst in r['local'])
  summary['capture']=export_capture(folder,info,records)
- (folder/'summary.json').write_text(json.dumps(summary,indent=1),encoding='utf8');print(summary)
+ (folder/'summary.json').write_text(json.dumps(summary,indent=1),encoding='utf8');print(summary);return summary
 if __name__=='__main__':
  if '--sources-only' in sys.argv[2:]: print(export_sources(Path(sys.argv[1])))
  else: export(Path(sys.argv[1]))

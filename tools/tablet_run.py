@@ -1,0 +1,361 @@
+"""Tablet run worker. The HTTP server owns cancellation and supervises exit."""
+import datetime
+import math
+from pathlib import Path
+import socket
+import sys
+import time
+import urllib.request
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'server'))
+import tablet
+from bmi_cal import decode
+from bmi_top_scan import analyse
+from prime_watch import Observer
+from rim_series_speed import SeriesSpeed
+from threshold_report import export, export_sources
+
+ROOT = Path('data/threshold-experiments')
+PERIOD = .882353
+
+
+def api(path, data=None):
+    request=urllib.request.Request('http://127.0.0.1:8090/api/'+path,
+        data=json.dumps(data).encode() if data else None,headers={'Content-Type':'application/json'})
+    with urllib.request.urlopen(request,timeout=4) as response:
+        result=json.load(response)
+    if result.get('ok') is False:
+        raise ValueError(result.get('error','Ошибка сервера'))
+    return result
+
+
+def check(condition, message):
+    if not condition:
+        raise RuntimeError(message)
+
+
+def drive(w):
+    return 'a' if w==1 else 'b'
+
+
+def feedback(m,w):
+    return m.get('rim_feedback' if w==1 else 'rim_feedback2') or {}
+
+
+def controller(m):
+    a=next(a for a in m['agents'] if a['id']==10)
+    v=a['mot']
+    check(a['alive'] and a['age']<2.5 and a['temp']<60 and v['ok'] and not v['wdf'],'Проверьте №10')
+    check(m['pair']=='free' and not m['swap'] and not m['mod'] and not m['phase_on'] and m['wd']==5,
+          'На №10 нужен независимый режим и штатная привязка выходов')
+    return v
+
+
+class Trial:
+    def __init__(self,path):
+        self.path=Path(path)
+        self.config=tablet.load(path)
+        self.wheels=self.config['wheels']
+        self.ids={w:[a for a,c,p in self.config['layouts'][str(w)][::4]] for w in self.wheels}
+        self.allids=sum(self.ids.values(),[])
+        self.guards={w:SeriesSpeed(self.ids[w],ceiling_rpm=77.5) for w in self.wheels}
+        self.alerts=[]
+        self.notes=[]
+        self.targets={}
+        self.streams={}
+        self.sock=socket.socket(socket.AF_INET,socket.SOCK_DGRAM)
+        self.field=False
+        self.field_at=None
+        self.clock=False
+        self.started=False
+        self.armed={}
+        self.old=None
+
+    def check_cancel(self):
+        check(not self.path.with_suffix('.cancel').exists(),'Остановлено оператором')
+
+    def progress(self,phase,**extra):
+        tablet.save(self.path.with_suffix('.status'),dict(phase=phase,alerts=self.alerts,notes=self.notes,
+                    wheels=self.wheels,updated=time.time(),**extra))
+
+    def warn(self,text):
+        if text not in self.alerts:
+            self.alerts.append(text)
+
+    def send(self,ip,line):
+        self.sock.sendto(line.encode(),(ip,5007))
+
+    def start(self):
+        self.check_cancel()
+        self.progress('Проверка плат и датчиков')
+        fleet={a['id']:a for a in api('state')['agents']}
+        for w in self.wheels:
+            versions=set()
+            for a in self.ids[w]:
+                device=fleet.get(a,{})
+                check(device.get('age') is not None and device['age']<3 and device.get('fw') in ('bmi-cal-air4','mpu-cal-air4'),
+                      f'№{a} · нужна связь и прошивка cal-air4')
+                versions.add(device['fw'])
+            check(len(versions)==1,'Разные модели в одной группе')
+        if not self.config['prepare']:
+            check(fleet.get(8,{}).get('kind')=='S' and fleet[8].get('age') is not None and fleet[8]['age']<3,'Нет статики №8')
+        m=api('motors')
+        v=controller(m)
+        check(not any(v['a']+v['b']) and all(x['mode']=='off' for x in m['wheels'].values()),'Приводы заняты')
+        self.old=m['ramp']
+        coils=api('coils')
+        check(all(x['state']=='off' for x in coils['wheels'].values()),'Поле уже включено')
+        for key,level in self.config['fields'].items():
+            if level:self.coil_ready(coils,key)
+        self.check_cancel()
+        api('bmi-cal',dict(action='clock',agents=self.allids,seconds=540,leader=10))
+        self.clock=True
+        self.progress('Синхронизация с №10')
+        for _ in range(18):
+            time.sleep(1)
+            self.check_cancel()
+            m=api('motors')
+            fs=[feedback(m,w) for w in self.wheels]
+            groups={f.get('aligned',{}).get('group') for f in fs}
+            if len(groups)==1 and None not in groups and all(f.get('rpm')==0 and f.get('count')==6 for f in fs):
+                self.group=groups.pop()
+                self.faults={w:feedback(m,w)['fault'] for w in self.wheels}
+                return
+        raise ValueError('Нет общей метки или подтверждения покоя')
+
+    def coil_ready(self,coils,key):
+        a=coils['agents'].get(key,{})
+        for board in [a,*a.get('more',[])]:
+            check(board.get('alive') and board['age']<3 and (board.get('mot') or {}).get('ok'),
+                  f'Колесо {key} · нет подтверждения контроллера поля')
+
+    def set_speed(self,targets):
+        for w,rpm in targets.items():
+            self.check_cancel()
+            check(math.isfinite(rpm) and 0<rpm<80,'Предел задания 80 об/мин')
+            self.started=True
+            api('motors',dict(wheel=drive(w),mode='rpm',dir=1,rpm=rpm,flip=0,ramp=40))
+            self.targets[w]=rpm
+
+    def watch(self):
+        self.check_cancel()
+        m=api('motors')
+        v=controller(m)
+        for w in (1,2):
+            if w not in self.wheels:
+                check(not any(v[drive(w)]),'Незадействованный выход №10 активен')
+        rates={}
+        for w in self.wheels:
+            f=feedback(m,w)
+            command=m['wheels'][drive(w)]
+            check(command['mode']=='rpm' and abs(command['rpm']-self.targets[w])<.02,
+                  f"Колесо {w} · привод остановлен или задание изменилось · {m.get('rim_stop') or ''}")
+            check(f.get('fault')==self.faults[w] and f.get('aligned',{}).get('group')==self.group
+                  and f.get('rpm') is not None,f"Колесо {w} · потеря обратной связи · {f.get('reason')}")
+            check(max(f['rpm'],f['peak_rpm'])<80,'Достигнут предел 80 об/мин')
+            for a in f.get('missing',[]):
+                cause='охлаждение минимум 30 с' if a in f.get('cooling',[]) else 'пропуск связи'
+                self.warn(f'№{a} · {cause}')
+            self.guards[w].check(f)
+            rates[w]=f['rpm']
+        if self.field:
+            coils=api('coils')
+            for key,level in self.config['fields'].items():
+                if level:
+                    self.coil_ready(coils,key)
+                    setting=coils['wheels'][key]
+                    check(setting['state']==('+' if level>0 else '-') and not setting.get('ac')
+                          and setting['level']==abs(level)*10,'Изменилось задание поля')
+                    if time.monotonic()-self.field_at>4:
+                        first=coils['agents'][key]
+                        for board in [first,*first.get('more',[])]:
+                            mot=board['mot']
+                            check(not mot.get('wdf') and mot['a'][:2]==[level*10]*2,
+                                  f'Колесо {key} · контроллер не подтвердил ШИМ поля')
+        return rates
+
+    def hold(self,targets,seconds,phase):
+        self.set_speed(targets)
+        start=time.monotonic()
+        stable=None
+        samples=[]
+        while time.monotonic()-start<seconds+65:
+            time.sleep(.65)
+            rates=self.watch()
+            if any(abs(rates[w]-r)>2 for w,r in targets.items()):
+                stable=None
+            elif stable is None:
+                stable=time.monotonic()
+            elapsed=time.monotonic()-stable if stable else 0
+            self.progress(phase,rates=rates,remaining=max(0,math.ceil(10+seconds-elapsed)))
+            if elapsed<10:
+                samples=[]
+                continue
+            if not samples:begin=time.time()
+            samples.append(rates)
+            if elapsed>=10+seconds:
+                return begin,time.time(),samples
+        raise ValueError('Не удалось получить устойчивый участок')
+
+    def prepare(self):
+        w=self.wheels[0]
+        steps=[]
+        for target in (64,66,68,70,72):
+            begin,end,_=self.hold({w:target},18,f'Настройка колеса {w} · {target} об/мин')
+            steps.append(dict(start=begin,end=end,rpm=target))
+        return steps
+
+    def tune(self,steps):
+        w=self.wheels[0]
+        raw=rawfile(steps[0]['start'])
+        observations=analyse(raw,steps,.15,w)
+        scores=[]
+        for row in observations:
+            s=tablet.score(row['channels'])
+            s['target']=row['rpm']
+            scores.append(s)
+            self.notes.append(tablet.conclusion(w,s))
+        chosen=tablet.best(scores)
+        self.notes.insert(0,f"Лучшее измерение {chosen['rpm']} об/мин · уставка {chosen['target']} об/мин")
+        result=dict(layout=self.config['layouts'][str(w)],target=chosen['target'],steps=scores,
+                    observations=observations,updated=time.time())
+        tablet.save(self.path.with_suffix('.tuning'),result)
+        if chosen['every']>0 and not chosen['missing'] and all(c['complete'] for c in observations[scores.index(chosen)]['channels']):
+            tablet.save(ROOT/f'wheel-{w}.json',result)
+        else:
+            self.warn('Неполная калибровка · прежняя уставка сохранена')
+
+    def experiment(self):
+        targets={}
+        for w in self.wheels:
+            profile=tablet.load(ROOT/f'wheel-{w}.json')
+            targets[w]=profile['target'] if profile.get('layout')==self.config['layouts'][str(w)] else 68
+        self.hold(targets,4,'Выход на рабочие обороты')
+        self.check_cancel()
+        for key,level in self.config['fields'].items():
+            if level:
+                self.check_cancel()
+                self.field=True
+                api('coils',dict(wheel=key,state='+' if level>0 else '-',level=abs(level)*10,ac=None))
+        self.field_at=time.monotonic()
+        self.progress('Подготовка радиотаблиц')
+        fleet={a['id']:a for a in api('state')['agents']}
+        self.bridge=fleet[10]['ip']
+        duration=self.config['seconds']
+        turns=round(duration/PERIOD)
+        source=self.config['source']
+        base=int(time.time())
+        for lane,w in enumerate(self.wheels):
+            rev=base+lane
+            members=[fleet[i] for i in self.ids[w]]
+            observer=Observer()
+            profile=f"phase15-2g-{source}"
+            error=observer.start('data',rev,[(v['id'],v['ip'],'') for v in members],turns,profile,
+                                 'from_supply',mode='N1',bridge_ip=self.bridge,port=39724+lane)
+            check(not error,error)
+            self.streams[w]=(lane,rev,members,observer)
+            macs=' '.join(v['mac'].replace(':','') for v in members)
+            self.send(self.bridge,f'BWM{lane+1} {rev} {duration+45} E {macs}')
+        for _ in range(10):
+            time.sleep(.4)
+            self.watch()
+            ten=next(a for a in api('motors')['agents'] if a['id']==10)
+            if all((ten.get('bridge') or {}).get('bwr2' if i else 'bwr')==rev
+                   for i,rev,_,_ in self.streams.values()):break
+        else:raise RuntimeError('№10 не подтвердил приём таблиц')
+        fleet={a['id']:a for a in api('state')['agents']}
+        pkt=next(fleet[i]['p3'] for i in self.allids if (fleet[i].get('p3') or {}).get('bc') and fleet[i]['age'] is not None and fleet[i]['age']<2 and fleet[i]['p3']['bc'][3]==self.group)
+        _,_,frames=decode(pkt['bc'])
+        points,g,off=frames[-1]
+        check(g==self.group,'Смена группы времени')
+        begin=time.time()+6
+        epoch=round(points[0][0]+off+(begin-pkt['t'])*1e6)
+        resume={}
+        for w,(lane,rev,members,observer) in self.streams.items():
+            shift=lane*PERIOD/2 if self.config['timing']=='independent' else 0
+            a=begin+shift
+            b=a+turns*PERIOD
+            meta=Path('data/bmi-cal-runs')/f'{rev}-threshold-experiment.json'
+            tablet.save(meta,dict(revision=rev,wheel=w,capture_start=a,capture_end=b,source=source,gate="phase15",
+                                  layout=self.config['layouts'][str(w)],rpm=targets[w],settings=self.config))
+            self.armed[w]=(meta,b)
+            for _ in range(3):
+                self.check_cancel()
+                for slot,v in enumerate(members):
+                    resume[v['id']]=(v['ip'],f"BCRES {v['id']} {rev} {self.group} {slot} {turns} {epoch+round(shift*1e6)} {int(source=='mixed')} {round(60e6/targets[w])}")
+                    self.send(v['ip'],f"BCEXP {v['id']} {rev} {self.group} {slot} {turns} {epoch+round(shift*1e6)} {int(source=='mixed')} {round(60e6/targets[w])}")
+                time.sleep(.1)
+        finish=max(b for _,b in self.armed.values())
+        last_retry=begin
+        while time.time()<finish+2.5:
+            if last_retry+4<time.time()<finish-1:
+                self.check_cancel()
+                last_retry=time.time()
+                for ip,line in resume.values():self.send(ip,line)
+            rates=self.watch()
+            live=[]
+            for wheel,(_,_,_,obs) in self.streams.items():
+                snapshot=obs.snapshot()
+                if isinstance(snapshot,dict):
+                    live.append(f"Колесо {wheel} · полных таблиц {snapshot['complete']} из {snapshot['closed']}")
+            self.progress('Запись №8 и переизлучение' if time.time()>=begin else 'Ожидание общего старта',
+                          remaining=max(0,math.ceil(finish-time.time())),rates=rates,live=live)
+            time.sleep(.6)
+
+    def stop(self):
+        errors=[]
+        def attempt(fn):
+            try:fn()
+            except Exception as exc:errors.append(str(exc))
+        if self.started:attempt(lambda:api('motors',{'stop':True}))
+        if self.field:attempt(lambda:api('coils',{'off':True}))
+        for lane,rev,members,observer in self.streams.values():
+            for v in members:attempt(lambda:self.send(v['ip'],f"BCEXP {v['id']} 0 0 0 0 0"))
+            attempt(lambda:self.send(self.bridge,f'BWM{lane+1} 0'))
+            observer.stop()
+            if observer.worker:observer.worker.join(1)
+        if self.clock:attempt(lambda:api('bmi-cal',dict(action='clock-stop')))
+        if self.started:
+            for _ in range(10):
+                m=api('motors')
+                v=controller(m)
+                if not any(v['a']+v['b']) and all(x['mode']=='off' for x in m['wheels'].values()):
+                    api('motors',dict(ramp=self.old))
+                    break
+                time.sleep(.5)
+            else:errors.append('Нет подтверждения остановки №10')
+        self.sock.close()
+        check(not errors,' · '.join(errors))
+
+    def run(self):
+        try:
+            try:
+                self.start()
+                if self.config['prepare']:steps=self.prepare()
+                else:self.experiment()
+            finally:
+                self.stop()
+            self.progress('Обработка измерений')
+            if self.config['prepare']:self.tune(steps)
+            else:
+                for w,(path,_) in self.armed.items():
+                    summary=export(path)
+                    folder=ROOT/str(summary['revision'])
+                    self.notes.extend(tablet.report(w,folder,summary))
+            self.check_cancel()
+            self.progress('Настройка завершена' if self.config['prepare'] else 'Опыт завершён')
+        except Exception as exc:
+            self.warn(str(exc))
+            for path,_ in self.armed.values():
+                try:export_sources(path)
+                except Exception as e:self.warn(str(e))
+            self.progress('Серия прервана')
+            raise
+
+
+def rawfile(start):
+    return Path('data/raw')/(datetime.datetime.fromtimestamp(start).strftime('%Y-%m-%d')+'.jsonl')
+
+
+if __name__=='__main__':
+    Trial(sys.argv[1]).run()

@@ -32,6 +32,9 @@
 #include "mpu_dual_config.h"
 #endif
 
+#ifdef BMI_CAL_AIR
+#include "rim_phase.h"
+#endif
 namespace p3 {
 
 static const int SDA1_PIN = 5;
