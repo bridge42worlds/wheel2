@@ -212,6 +212,9 @@ uint32_t rate_errors();
 bool started();                                // group::begin уже звали
 #ifdef BMI_RADIO
 bool wheelReady();
+#ifdef BMI_CAL_AIR
+void isolateRim(const GenConfig&);
+#endif
 bool wheelSend(const uint8_t* data, int len);  // accepted into the shared radio scheduler
 uint32_t wheelTxFailures();                    // asynchronous failures after acceptance
 #endif

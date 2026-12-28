@@ -60,8 +60,15 @@ void begin(bool start_wire) {
     const int was = s_cnt;
     Wire1.begin(SDA2_PIN, SCL2_PIN, 400000);
     scan(Wire1, true);
-    if (s_cnt == was) Wire1.end();              // никого — выводы свободны
+#if !defined(COIL_BMI) && !defined(RIM_TACH)
+    if (s_cnt == was) Wire1.end();
+#else
+    (void)was;
+#endif              // никого — выводы свободны
   }
+#if defined(COIL_BMI) || defined(RIM_TACH)
+  else Wire1.begin(SDA2_PIN, SCL2_PIN, 400000);
+#endif
   if (s_cnt) xTaskCreatePinnedToCore(task, "bat", 3072, nullptr, 1, nullptr, 0);   // ядро связи, ниже протокола
 }
 

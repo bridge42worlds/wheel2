@@ -680,6 +680,9 @@ void clockTemperature(float temp,uint32_t at){bmi25::clockTemperature(temp,at);}
 #include "bmi_cal_air.h"
 #endif
 #include "bmi_cal.h"
+#ifdef BMI_STATIC4
+#include "static_four.h"
+#endif
 #ifdef BMI_CAL_FAST
 bool normPage(Out& o,unsigned page){return bcal::normPage(o,page);}
 #endif
@@ -691,7 +694,11 @@ void begin(bool bus1_taken) {
   SCL1_PIN = (id==22 || id==23) ? 2 : 6;
 #endif
 #ifdef BMI_CAL
+#ifdef BMI_STATIC4
+  staticFour::begin();s_present=0;return;
+#else
   bcal::begin();s_present=1;return;
+#endif
 #endif
 #ifdef BMI160_PROBE
   // Single dedicated diagnostic bus. No emulation or legacy IMU probes.

@@ -134,6 +134,9 @@ bool quiet();         // сейчас молчать: накачка или та
 bool air_ok();        // можно слать телеметрию: цикл выключен, время не поймано или идёт окно сервера
 #ifdef BMI_CAL
 uint32_t calClock(int64_t& offset);
+#ifdef BMI_STATIC4
+void staticSync(const uint8_t*,int,int64_t);
+#endif
 #endif
 uint32_t sync_age_ms();   // сколько мс назад пришла последняя метка ведущего (не было с настройки — 0xffffffff)
 // ---- задача связи ----

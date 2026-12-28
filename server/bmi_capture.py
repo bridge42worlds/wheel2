@@ -6,7 +6,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 SOURCES = ('direct', 'minus', 'plus')
-PHASE_FW = ('bmi-cal-air4','mpu-cal-air4')
+PHASE_FW = ('bmi-cal-air4','mpu-cal-air4','bmi-cal-air5','mpu-cal-air5')
 PRIMES = frozenset(n for n in range(2,32770) if all(n%d for d in range(2,math.isqrt(n)+1)))
 
 

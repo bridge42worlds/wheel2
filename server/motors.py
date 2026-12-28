@@ -75,6 +75,9 @@ class Motors:
         self.rim_clock = None
         self.rim_report = None
         self.rim_stop = None
+        self.tach_fn = lambda: []
+        self.frozen = {}
+        self.freeze_until = 0
         self.send_fn = send_fn                # (line, ip)
         self.rpm_fn = rpm_fn                  # (колесо "1"/"2") -> обороты с обода или None
         self.radius_fn = radius_fn or (lambda w: (None, None))   # (колесо) -> (радиус мм, k последнего оборота[, откуда радиус])
@@ -105,7 +108,12 @@ class Motors:
     def set(self, body):
         """POST /api/motors: {pair} и/или {wheel: a|b, mode, dir, pwm, rpm, flip}, {ramp, wd} или {stop: true}."""
         with self.lock:
+            if self.frozen and body.get("mode")=="off":
+                body={"stop":True}
+            if self.frozen and not body.get("stop"):
+                raise ValueError("Автономный опыт · доступна остановка")
             if body.get("stop"):
+                self.frozen.clear()
                 for s in self.st.values():
                     s["mode"], s["i"], s["flip"] = "off", 0.0, 0.0
                 self.log("[mot] стоп")
@@ -208,6 +216,36 @@ class Motors:
         d = -L["dir"] if w == "b" and (self.pair == "opposite") != bool(self.mirror_fn()) else L["dir"]
         return L["mode"], d, L["pwm"], L["rpm"], L["zg"]
 
+    @staticmethod
+    def tach_report(rows, agent):
+        matches = [r for r in rows if r["id"] == agent and not r["coil"]]
+        if len(matches) != 1:
+            return {"rpm": None, "reason": "tach absent"}
+        row = matches[0]
+        gyro, period = row["gyro"], row["period"]
+        if not row["ready"] or gyro is None or period is None or abs(gyro-period)>3:
+            return {"rpm": None, "reason": "tach stale or disagreement"}
+        return dict(rpm=period, peak_rpm=max(gyro,period), tach=agent)
+
+    def freeze(self, mapping, seconds):
+        rows = self.tach_fn()
+        with self.lock:
+            running = {w for w,s in self.st.items() if s["mode"]!="off"}
+            if self.frozen or not running or running != set(mapping) or self.wd != 5 or self.pair!="free":
+                raise ValueError("Привод не готов к фиксации")
+            pending = {}
+            for wheel, agent in mapping.items():
+                s = self.st[wheel]
+                feedback = self.tach_report(rows,agent)
+                rpm = feedback["rpm"]
+                guard = self.rim_guard if wheel=="a" else self.rim2_guard
+                if (not guard or s["mode"]!="rpm" or not s["fb"] or s["duty"]<=0 or rpm is None
+                        or abs(s["rpm"]-rpm)>2 or feedback["peak_rpm"]>=80):
+                    raise ValueError(f"Проверьте обороты агента №{agent}")
+                pending[wheel] = (agent,s["duty"])
+            self.frozen = pending
+            self.freeze_until = time.monotonic()+seconds
+
     def _check_rim(self, report, now, wheel="a"):
         if wheel=="a":
             self.rim_report=report
@@ -233,9 +271,9 @@ class Motors:
         reason=None
         if rpm is None or not math.isfinite(rpm):
             reason=(report or {}).get("reason") or "lost"
-        elif group!=clock:
+        elif wheel not in self.frozen and group!=clock:
             reason="clock"
-        elif generation!=report["fault"]:
+        elif wheel not in self.frozen and generation!=report["fault"]:
             reason="sensor"
         elif rpm>=80 or report.get("peak_rpm",rpm)>=80:
             reason="overspeed"
@@ -244,6 +282,7 @@ class Motors:
         elif now-started>4 and rpm<2 and abs(self.st[wheel]["duty"])>=100:
             reason="stall"
         if reason:
+            self.frozen.clear()
             self.rim_stop=reason
             self.rim_guard=self.rim2_guard=None
             for st in self.st.values():
@@ -266,8 +305,18 @@ class Motors:
         if report is not None:
             meas["a"] = report["rpm"]
             revm["a"] = None
+        tach_rows = self.tach_fn()
         pm = self.phase_fn()                  # замок сервера — до своего (порядок замков)
         with self.lock:
+            for wheel,(agent,_) in self.frozen.items():
+                reading=self.tach_report(tach_rows,agent)
+                if time.monotonic()>=self.freeze_until:
+                    reading=dict(rpm=None,reason="autonomous timeout")
+                meas[wheel]=reading["rpm"]
+                if wheel=="a":
+                    report=reading
+                else:
+                    other=reading
             self._check_rim(report, time.monotonic())
             if self.rim2_fn:
                 self._check_rim(other, time.monotonic(),"b")
@@ -304,6 +353,8 @@ class Motors:
                 s["hold"] = False
                 if mode == "off":
                     duty, s["fb"], s["target"] = 0.0, False, None
+                elif w in self.frozen:
+                    duty, s["fb"], s["hold"] = self.frozen[w][1], False, True
                 elif mode == "pwm":
                     duty, s["fb"], s["target"] = float(pwm), False, None
                     if self.mod:                                       # качание: синус, у обоих колёс в фазе; не выше 790 ‰
@@ -417,7 +468,7 @@ class Motors:
             lead = self.st[w] if self.pair == "free" else self.st["a"]
             out[w] = {**{k: v for k, v in s.items() if k != "t_flip"}, "wheel": WHEELS[w],
                       "flip_left": round(max(0.0, lead["flip"] * 60 - (now - lead["t_flip"])), 0) if lead["flip"] else None}
-        return {"rim_feedback2":self.rim2_report,"rim_feedback":self.rim_report, "rim_stop":self.rim_stop, "ramp": self.ramp, "wd": self.wd, "pair": self.pair, "rpm_full": RPM_FULL, "sent": self.sent, "mod": self.mod,
+        return {"frozen":dict(self.frozen),"rim_feedback2":self.rim2_report,"rim_feedback":self.rim_report, "rim_stop":self.rim_stop, "ramp": self.ramp, "wd": self.wd, "pair": self.pair, "rpm_full": RPM_FULL, "sent": self.sent, "mod": self.mod,
                 "phase": self.phase, "phase_on": self.phase_on, "phase_meas": self.phase_meas,
                 "swap": bool(self.swap_fn()), "mirror": bool(self.mirror_fn()),
                 "zerog_set": round(zero_g_rpm(float(self.rmm_fn() or 450.0)), 2), "wheels": out}

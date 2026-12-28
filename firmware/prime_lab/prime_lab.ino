@@ -60,6 +60,15 @@
 #define FW_SKETCH  "prime_lab"
 #endif
 
+#if defined(COIL_BMI) || defined(RIM_TACH)
+#include "coil_bmi.h"
+#undef FW_VERSION
+#ifdef RIM_TACH
+#define FW_VERSION "rim-tach1"
+#else
+#define FW_VERSION "coil-bmi1"
+#endif
+#endif
 #ifdef BMI_MOTOR_BRIDGE
 #undef FW_VERSION
 #define FW_VERSION "bmi-bridge4"
@@ -67,14 +76,16 @@
 #ifdef BMI160_PROBE
 #undef FW_VERSION
 #ifdef BMI_CAL
-#if defined(MPU_DUAL) && defined(BMI_CAL_AIR)
-#define FW_VERSION "mpu-cal-air4"
+#if defined(BMI_STATIC4)
+#define FW_VERSION "bmi-static4"
+#elif defined(MPU_DUAL) && defined(BMI_CAL_AIR)
+#define FW_VERSION "mpu-cal-air5"
 #elif defined(MPU_DUAL)
 #define FW_VERSION "mpu-cal1"
 #elif defined(BMI_BUS_DIAG)
 #define FW_VERSION "bmi-bus1"
 #elif defined(BMI_CAL_AIR)
-#define FW_VERSION "bmi-cal-air4"
+#define FW_VERSION "bmi-cal-air5"
 #elif defined(BMI_CAL_FAST)
 #define FW_VERSION "bmi-cal3"
 #else
@@ -944,6 +955,16 @@ static void build_tel(Out& o, const GenStats& g, const group::Stats& gs, uint32_
   const GenConfig& c = g.cfg;
   const PrimeStats& p = g.p;
   add_head(o, "tel", seq, now);
+#ifdef BMI_CAL_AIR
+  add(o,",\"iso\":%u",p3::isolationRevision());
+#endif
+#ifdef RIM_TACH
+  add(o,",\"cid\":%u,\"role\":0,\"run\":0,\"mode\":0,\"temp\":%s,\"rssi\":%d",c.cid,temp_json(temp),WiFi.RSSI());
+  coilBmi::telemetry(o);
+  bat::add_tel(o);
+  add(o,"}");
+  return;
+#endif
   add(o, ",\"rssi\":%d,\"temp\":%s,\"heap\":%lu,\"cpu0\":%.1f,\"cpu1\":%.1f,\"rf\":%d,\"st\":%d",
       WiFi.RSSI(), temp_json(temp), (unsigned long)ESP.getFreeHeap(), load.busy0, load.busy1,
       rf_state(), (int)g_selftest);
@@ -1223,6 +1244,9 @@ static void build_tel_static(Out& o, uint32_t seq, uint32_t now, float temp, con
   add(o, ",\"ota\":[%d,%d,\"%s\"]", ota::state(), ota::pending_verify() ? 1 : 0, ota::slot());
   if (g_boot_role == ROLE_M) {
     motor::add_tel(o);
+#ifdef COIL_BMI
+    coilBmi::telemetry(o);
+#endif
 #ifdef BMI_MOTOR_BRIDGE
     if (agent::device_id() == 10) {
       wheelBridge::telemetry(o);
@@ -1269,6 +1293,11 @@ static void apply_txp(uint8_t dbm) {
 }
 
 static void apply_config(const GenConfig& c) {
+#ifdef RIM_TACH
+  s_cur=c;
+  g_pub.cfg=c;
+  return;
+#endif
   if (c.cpu != getCpuFrequencyMhz()) {         // до счёта по новым настройкам: замеры времени — уже на новой частоте
     setCpuFrequencyMhz(c.cpu);
     Serial.printf("CPU %lu MHz\n", (unsigned long)getCpuFrequencyMhz());
@@ -1533,7 +1562,14 @@ static void handle_cmd(char* line, IPAddress from, WiFiUDP& udp) {
     Serial.printf("CMD rejected from %s (server %s): %.40s\n", from.toString().c_str(), g_srv_ip.toString().c_str(), line);
     return;
   }
+#ifdef BMI_STATIC4
+  if(g_srv_port && p3::staticAck(line))return;
+#endif
 #if defined(BMI_WINDOWS) || defined(BMI_CAL_AIR)
+#ifdef BMI_CAL_AIR
+  if(!strncmp(line,"BCISO ",6) && (!s_cur.has_gmac || !s_cur.run || s_cur.vl!=2 ||
+     (s_cur.ng!=6 && s_cur.ng!=12) || s_cur.vm!=(s_cur.grp[0]==agent::device_id())))return;
+#endif
   if(g_srv_port && p3::windowCommand(line,agent::device_id()))return;
 #endif
 #ifdef BMI_MOTOR_BRIDGE
@@ -1680,6 +1716,11 @@ static void handle_cmd(char* line, IPAddress from, WiFiUDP& udp) {
   char err[48];
   GenConfig c;
   bool ok = parse_config(line, s_cur, c, err, sizeof err);
+#if defined(BMI_STATIC4) || defined(RIM_TACH)
+  if(ok && (c.role!=ROLE_A || c.run || c.mode || c.vl || c.p3)){
+    ok=false;snprintf(err,sizeof err,"static witness only");
+  }
+#endif
 #ifdef WHEEL_TURNS
   if (ok && c.rb && c.run && c.cid==s_cur.cid && !same_work(c,s_cur)) {
     ok=false; snprintf(err,sizeof err,"turns: new cid required");
@@ -1733,6 +1774,29 @@ static void comms_task(void*) {
   uint32_t dbg_t = 0, dbg_n = 0;
 #endif
   for (;;) {
+#ifdef BMI_CAL_AIR
+    if(p3::isolationDue()){
+      static bool detached=false;
+      if(!detached){
+        group::isolateRim(s_cur);
+        uint8_t channel=WiFi.channel();
+        WiFi.setAutoReconnect(false);
+        esp_wifi_disconnect();
+        delay(60);
+        esp_wifi_set_channel(channel,WIFI_SECOND_CHAN_NONE);
+        detached=true;
+      }
+      const uint32_t tick=millis();
+      if(int32_t(tick-next_s)>=0){
+        next_s=tick+1000;
+        temp=agent::chip_temp();
+        p3::captureTemperature(temp,tick);
+        thermal::update(temp);
+      }
+      delay(5);
+      continue;
+    }
+#endif
 #ifdef DBG_HANG
     ++dbg_n;
     if (millis() - dbg_t > 2000) { dbg_t = millis(); Serial.printf("DBG comms alive n=%lu srv=%u heap=%u\n", (unsigned long)dbg_n, g_srv_port, ESP.getFreeHeap()); }
@@ -1864,6 +1928,17 @@ static void comms_task(void*) {
     if (!fixed) entropy_pump();
 
     uint32_t now = millis();
+#ifdef BMI_STATIC4
+    static uint32_t staticTick,staticSeq;
+    if(now-staticTick>=10 && g_srv_port && WiFi.status()==WL_CONNECTED && tl_now()!=TL_QUIET){
+      staticTick=now;
+      out.n=0;out.over=false;add_head(out,"s4xyz",staticSeq,now);
+      if(p3::staticPage(out,now)){
+        add(out,"}");
+        if(!out.over && send_out(udp,out))staticSeq++;
+      }
+    }
+#endif
 #ifdef BMI_CAL_AIR
     static uint32_t captureTick=0;
     static uint32_t mlxSeq=0;
@@ -2180,7 +2255,11 @@ void setup() {
   agent::serial_begin();
   delay(3000);
   agent::identity_init();
+#if defined(BMI_STATIC4) || defined(RIM_TACH)
+  g_boot_role = ROLE_A;
+#else
   g_boot_role = nvs_role();
+#endif
   Serial.printf("BOOT %s ver=%s mac=%s id=%d label=%s role=%u\n",
                 FW_SKETCH, FW_VERSION, agent::mac_str(), agent::device_id(), agent::device_label(), g_boot_role);
   g_boot_rst = (int)esp_reset_reason();
@@ -2235,12 +2314,22 @@ void setup() {
 #ifdef BMI_MOTOR_BRIDGE
       wheelBridge::clockBegin(agent::device_id() == 10);
 #endif
-      bat::begin(true);              // INA219 на D4/D5 — катушка, на D8/D9 — шина колеса (шины I2C запускает сам)
+      bat::begin(true);
+#ifdef COIL_BMI
+      coilBmi::begin();
+#endif              // INA219 на D4/D5 — катушка, на D8/D9 — шина колеса (шины I2C запускает сам)
     }
     apply_config(def);
     start_comms();
     return;
   }
+#ifdef RIM_TACH
+  bat::begin(true);
+  coilBmi::begin();
+  apply_config(def);
+  start_comms();
+  return;
+#endif
   entropy_init();
   group::begin();          // ESP-NOW и задача протокола группы (ядро 0)
 #ifdef BMI160_PROBE

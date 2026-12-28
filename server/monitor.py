@@ -49,6 +49,8 @@ import dual_clock
 import bmi_layout
 import bmi_capture
 import station
+import static_four
+four_recorder = static_four.Recorder()
 import tablet
 import radio_map
 import prime_profile
@@ -523,6 +525,13 @@ def ingest(t, ip, text, live=False):
         fw_new = p.get("fw", a["fw"])
         new_run = a["run_start"] is None or fw_new != a["fw"]
         a["fw"], a["sk"] = fw_new, p.get("sk", a["sk"])
+        if fw_new in ("rim-tach1","coil-bmi1"):
+            bat = p.get("bat") or {}
+            previous = a.get("tach_packet", {})
+            battery_at = t if new_run or bat.get("n") != previous.get("count") else previous.get("battery_at", 0)
+            a["tach_packet"] = dict(at=t, data=p.get("tach"), battery=bat, count=bat.get("n"), battery_at=battery_at)
+        else:
+            a.pop("tach_packet", None)
         if not a["registered"] and p.get("id"):
             a["id"] = p["id"]
         seq, up = p.get("seq"), p.get("up")
@@ -1240,6 +1249,20 @@ def _replay_task(upto):
 
 
 def handle_datagram(t, ip, text):
+    if '"type":"s4xyz"' in text[:40]:
+        p = json.loads(text)
+        mac = p["mac"].lower()
+        with lock:
+            refresh_registry()
+            if mac not in REG or REG[mac]["id"] != p["id"]:
+                return
+        ack = four_recorder.take(DATA,p,t)
+        cmd_sock.sendto(ack,(ip,CMD_PORT))
+        with lock:
+            stats["rx"] += 1
+            board=agent_entry(mac,REG)
+            board.update(last=t,ip=ip,fw=p["fw"])
+        return
     """Один пакет: от агента по UDP или от телефона (POST /api/ingest — те же пакеты строками)."""
     if '"type":"acc"' in text[:40]:                  # отсчёты статических — свои файлы и свой разбор
         ingest_acc(t, ip, text)
@@ -3389,6 +3412,12 @@ motors = Motors(motor_agents, lambda line, ip: send_line(line, ip), wheel_rpm, r
                 phase_fn=pass_phase, rim_fn=rim_feedback, rim2_fn=rim_feedback2)   # фаза колёс по отчёту ведущего «по попаданиям» (vl=2)
 
 
+def independent_tachs():
+    with lock:
+        return station.tachometers(agents, time.time())
+
+motors.tach_fn = independent_tachs
+
 def motors_state():
     st = motors.brief()
     now = time.time()
@@ -3987,6 +4016,20 @@ def station_state():
     with lock:
         boards = {m: dict(a) for m, a in agents.items()}
     out = station.snapshot(DATA, boards, static["sensors"], now)
+    master_mac=next((m for m,a in boards.items() if a.get("id")==8 and a.get("registered")),None)
+    out["tachometers"] = station.tachometers(boards, now)
+    out["primary_axes"]=static_four.primary(watch,master_mac,now)
+    out["static_four"]=four_recorder.snapshot(now,out["cells"])
+    for cell in out["static_four"]:
+        target=next((c for c in out["cells"] if c["kind"]=="bmi" and c["agent"]==cell["agent"]),None)
+        if target is None:
+            target=next((c for c in out["cells"] if c["kind"]=="bmi" and c["agent"] is None),None)
+            if target is None:
+                target=dict(kind="bmi",names=cell["names"])
+                out["cells"].append(target)
+            target["agent"]=cell["agent"]
+        cell["names"]=target["names"]
+        target["data"]=dict(mask=cell["mask"],g=[p["g"] if p else None for p in cell["plots"]])
     maps=bmi_layout.available_layouts()
     second=maps["2"].get("from_supply",[])
     if not threshold_status()["active"]:
@@ -3995,6 +4038,7 @@ def station_state():
     safety = safety_guard.brief()
     out["threshold"]=threshold_status()
     out["threshold"]["second"]=bool(second)
+    out["threshold"]["rim_clock"]=True
     out["threshold"]["tuned"]={}
     for w in ("1","2"):
         profile=tablet.load(os.path.join(DATA,"threshold-experiments",f"wheel-{w}.json"))
@@ -4165,7 +4209,7 @@ class Handler(BaseHTTPRequestHandler):
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
         if u.path in ("/", "/index.html", "/plan", "/plan.html", "/pult", "/pult.html"):
             return self.send_file(os.path.join(STATIC, "station.html"), "text/html; charset=utf-8")
-        if u.path in ("/station.css", "/station.js"):
+        if u.path in ("/station.css", "/station.js", "/static-four.js"):
             mime = "text/css" if u.path.endswith(".css") else "text/javascript"
             return self.send_file(os.path.join(STATIC, u.path[1:]), mime+"; charset=utf-8")
         if u.path == "/api/station":
@@ -4500,6 +4544,18 @@ class Handler(BaseHTTPRequestHandler):
                     coils.set(w, body.get("state", "off"), body.get("level"), src="вручную",
                               ac=body["ac"] if "ac" in body else False)
                 return self.send_json({"ok": True, **coils_state()})
+            if u.path == "/api/tablet-freeze":
+                if self.client_address[0] not in ("127.0.0.1","::1"):
+                    return self.send_error(403)
+                with _threshold_mutex:
+                    if (_threshold_process is None or _threshold_process.poll() is not None
+                            or os.path.exists(_threshold_cancel)):
+                        raise ValueError("Нет активного опыта")
+                    plan=tablet.load(_threshold_log[:-4]+".plan")
+                    if not plan.get("autonomous") or body.get("plan")!=os.path.basename(_threshold_log[:-4]+".plan"):
+                        raise ValueError("Проверьте план опыта")
+                    motors.freeze({("a" if k=="1" else "b"):v for k,v in plan["tach"].items()},plan["seconds"]+15)
+                return self.send_json({"ok":True})
             if u.path == "/api/motors":                 # моторы: {wheel, mode, dir, pwm, rpm, flip, ramp, wd} или {stop}
                 motors.set(body)
                 return self.send_json({"ok": True, **motors_state()})

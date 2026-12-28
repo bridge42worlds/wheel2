@@ -252,8 +252,10 @@ function witnesses(s){
   text('g',fmt(p.g,6)); text('delta',p.delta==null?'Δ —':'Δ '+fmt(p.delta,1)+' мкg');
   trend(p,s?.timestamp);
   text('mainText',p.live?p.text:'ADXL355 · главный датчик');
+  staticAxes(s);
   let html='';
   for(const cell of s?.cells||[]){
+    if(cell.kind==='bmi'&&(!cell.data||s.static_four?.some(c=>c.agent===cell.agent)))continue;
     const bmi=cell.kind==='bmi';
     const label=bmi?'BMI160 · |a|':'Статика · вертикаль';
     html+=`<div class="group">${label} · ${cell.agent?'№'+cell.agent:'плата не назначена'}${cell.agent&&!cell.data?' · нет данных':''}${bmi&&cell.data&&cell.data.mask!==15?' · проверьте шину':''}</div>`;
@@ -289,16 +291,27 @@ function render(s){
   wheel('first',as,w.a);wheel('second',second,w.b);
   $('card2').classList.toggle('pending',!second.length);
   tag('online2',second.length?live2+' / 6 на связи':'В сборке',live2===6?'good':live2?'warn':'');
+  const quiet=experiment?.active?experiment.progress?.isolated||[]:[];
+  for(const k of quiet)tag(k===1?'online':'online2','Автономно · без телеметрии','good');
   const model2=s?.wheel_models?.[2];
   const label2=['BMI160','MPU6500'].includes(model2)?'24 '+model2:model2==='mixed'?'Разные модели':'24 места';
   $('legend2').innerHTML=second.length?'<i class="a"></i>Шина A<i class="b"></i>Шина B<span>·</span>'+label2:'Карта после маркировки';
   tuning(1,!!as.length);tuning(2,!!second.length);
   drive(1,w.a,coils[1]);drive(2,w.b,coils[2]);
   measuredField(1,as);measuredField(2,second);
+  const meters=s?.tachometers||[];
+  $('tachometers').hidden=!meters.length;
+  $('tachometers').innerHTML=meters.map(m=>{
+    const rpm=v=>v==null?'—':fmt(v,2);
+    const power=m.volts==null?'INA219 · —':fmt(m.volts,2)+' В · '+fmt(m.current,1)+' мА · '+fmt(m.charge,1)+' мА·ч';
+    return '<div class="line"><b>№'+esc(String(m.id))+' · '+(m.coil?'Катушка':'Батарея обода')+'</b><span>'+power+'</span></div>'+
+      '<div class="line"><span>Гироскоп '+rpm(m.gyro)+' об/мин</span><span>По периоду '+rpm(m.period)+' об/мин</span>'+
+      '<small>'+(!m.live?'Нет связи':!m.ready?'Нет данных BMI160':'Ошибок чтения '+m.errors)+'</small></div>';
+  }).join('');
   run(s);witnesses(s);
   text('safety',!s?'Защита · нет данных':s.safety.on?'Защита включена':'Защита выключена');
   const temps=as.concat(second).map(a=>a.temp).filter(Number.isFinite);
-  text('heat',temps.length?'Макс. температура плат '+fmt(Math.max(...temps),1)+' °C':'');
+  text('heat',quiet.length?'Температура обода · местный контроль':temps.length?'Макс. температура плат '+fmt(Math.max(...temps),1)+' °C':'');
   if(s){
     const alarm=s.safety.latched?.length?s.safety.alarms.at(-1)?.text||'Сработала защита':'';
     warn(alarm,!s.safety.on&&'Защита выключена',s.static_error,s.program&&'Активна программа или сессия',
@@ -518,7 +531,7 @@ $('positions').onclick=()=>{
   modal('Точки статики',`<p class="desc">Центр закреплён за №8. Укажите номер неподвижного агента и положение каждого датчика относительно центра. Для будущей ячейки оставьте номер пустым.</p>
     <form id="locationForm"><div id="groups"></div>
     <div class="line"><button type="button" id="addBmi">+ 4 BMI160</button><button type="button" id="addSingle">+ Датчик S</button></div>
-    <small>BMI160 · поток bmi-cal2, средний модуль по пакету. Датчик S · вертикальная компонента. Изменения касаются только отображения.</small>
+    <small>bmi-static4 · автоматическое обнаружение. Подписи сохраняются в архиве следующих опытов. Датчик S · вертикальная компонента.</small>
     <button class="primary" id="savePoints">Сохранить точки</button></form>`,'positions');
   function add(kind,agent,names){
     const group=document.createElement('fieldset');group.dataset.kind=kind;
@@ -530,7 +543,7 @@ $('positions').onclick=()=>{
     $('groups').append(group);
   }
   state.cells.forEach(c=>add(c.kind,c.agent,c.names));
-  $('addBmi').onclick=()=>add('bmi',null,['Сверху','Справа','Снизу','Слева']);
+  $('addBmi').onclick=()=>add('bmi',null,['За объёмом','Внизу между колёсами','В плоскости колеса','Дальний контроль']);
   $('addSingle').onclick=()=>add('single',null,['Рядом с установкой']);
   $('locationForm').onsubmit=e=>{
     e.preventDefault();
@@ -569,9 +582,13 @@ function openTrial(prep){
   <div id="trialPreview"></div>
   ${prep?'<p>Пять ступеней от 64 до 72 об/мин с шагом 2. После стабилизации сравним окна всех 24 датчиков и сохраним лучшую уставку.</p>':`
   <label>Простые в эфире<select id="autoSource"><option value="direct">Только прямые</option><option value="mixed">Прямые и соседи чётных ±1</option></select></label>
+  <label>Режим<select id="autonomy"><option value="normal">С записью</option><option value="island">Автономный обод</option></select></label>
+  <div id="independentTach" hidden><small>После разгона ШИМ фиксируется. Обод отключается от Wi-Fi до конца интервала. Обороты с отдельных агентов. При досрочном стопе радиообмен группы продолжается до таймера.</small>
+  ${[1,2].map(w=>`<label id="tachRow${w}">Тахометр колеса ${w}<select id="tach${w}"><option value="">Выберите агента</option>${(state.tachometers||[]).filter(t=>!t.coil&&t.ready).map(t=>`<option value="${Number(t.id)}">№${Number(t.id)}</option>`).join('')}</select></label>`).join('')}</div>
+  <label id="clockRow">Источник меток<select id="autoClock" aria-describedby="autoClockHint"><option value="motor">Агент №10</option>${info.rim_clock?'<option value="rim">Первый агент обода · cal-air5</option>':''}</select><small id="autoClockHint">В режиме записи телеметрия и защита привода активны.</small></label>
   <label id="timingRow">Переизлучение<select id="autoTiming"><option value="independent">Раздельно · со сдвигом</option><option value="together">Вместе · общий старт</option></select>
   <small>Каждое колесо передаёт свою таблицу.</small></label>
-  ${field(1)}${field(2)}<small>От 0,25 до 5 минут записи после разгона. Статика №8 записывается автоматически.</small>`}
+  ${field(1)}${field(2)}<small id="recordNote">От 0,25 до 5 минут записи после разгона. Статика №8 записывается автоматически.</small>`}
   <small>Диапазон ±2 g · сектор ±7,5° · 0,15 g для сравнения · предел 80 об/мин</small>
   <button id="startTrial" class="primary">${prep?'Начать настройку':'Начать эксперимент'}</button></form>`);
   const selected=()=>[...$('autoWheel').value].map(Number);
@@ -581,6 +598,14 @@ function openTrial(prep){
     text('trialPreview',missing?'Для второго колеса сначала сохраните карту 24 датчиков.':prep?'Настройка без поля · около трёх минут':preview);
     $('startTrial').disabled=missing;
     if(prep)return;
+    const island=$('autonomy').value==='island';
+    $('independentTach').hidden=!island;
+    $('recordNote').hidden=$('clockRow').hidden=island;
+    for(const w of [1,2]){
+      const enabled=island&&wheels.includes(w);
+      $('tachRow'+w).hidden=!enabled;
+      $('tach'+w).required=enabled;
+    }
     $('timingRow').hidden=wheels.length===1;
     for(const w of [1,2]){
       const active=wheels.includes(w), on=active&&+$('field'+w).value!==0;
@@ -600,6 +625,9 @@ function openTrial(prep){
       if(!prep){
         body.seconds=Number($('autoMin').value)*60;
         body.source=$('autoSource').value;
+        body.autonomous=$('autonomy').value==='island';
+        body.clock_source=body.autonomous?'rim':$('autoClock').value;
+        if(body.autonomous)body.tach=Object.fromEntries(wheels.map(w=>[w,Number($('tach'+w).value)]));
         body.timing=wheels.length===2?$('autoTiming').value:'independent';
         for(const w of wheels){
           const sign=Number($('field'+w).value);

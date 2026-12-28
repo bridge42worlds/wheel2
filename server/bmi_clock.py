@@ -30,9 +30,12 @@ def selected(mac, desired):
     return desired
 
 def start(boards, control, ids, seconds, replay, leader=24, send=None):
-    if type(leader)!=int or leader not in (10,24):
-        raise ValueError("Ведущим может быть №10 или №24")
-    if replay or not isinstance(ids, list) or not (2 <= len(ids) <= 6 or (leader==10 and len(ids)==12)) or any(
+    rim_leader = isinstance(ids, list) and leader in ids and leader not in (10,24)
+    if type(leader)!=int or (leader not in (10,24) and not rim_leader):
+        raise ValueError("Выберите №10, №24 или участника обода")
+    if rim_leader and ids[0] != leader:
+        raise ValueError("Ведущий обода должен открывать список участников")
+    if replay or not isinstance(ids, list) or not (2 <= len(ids) <= 6 or ((leader==10 or rim_leader) and len(ids)==12)) or any(
             type(i) is not int or not 1 <= i <= 255 or i == 24 for i in ids) or len(set(ids)) != len(ids):
         raise ValueError("Нужны 2–6 разных агентов калибровки и прямая связь с установкой")
     if type(seconds) is not int or not 15 <= seconds <= 540:
@@ -78,10 +81,12 @@ def start(boards, control, ids, seconds, replay, leader=24, send=None):
             raise ValueError(f"Агент №{i} не готов. Проверьте версию прошивки, режим ожидания и завершение теста №24")
         targets.append(m)
     members = targets[:-1] if leader==24 else targets
+    if rim_leader and any(boards[m]["fw"] not in ("bmi-cal-air5","mpu-cal-air5") for m in members):
+        raise ValueError("Метки с обода требуют cal-air5 у всех участников")
     models = {CAL_MODELS[boards[m]["fw"]] for m in members}
     required = bmi_layout.required_model(ids, bmi_layout.wheel_id(ids))
     if len(ids)==12:
-        if board.get("fw")!="bmi-bridge4":
+        if not rim_leader and board.get("fw")!="bmi-bridge4":
             raise ValueError("Для двух колёс обновите №10 до bmi-bridge4")
         for w, part in enumerate((ids[:6],ids[6:]),1):
             if bmi_layout.wheel_id(part)!=w:
@@ -97,7 +102,7 @@ def start(boards, control, ids, seconds, replay, leader=24, send=None):
     for m in targets:
         c = desired[m]
         # pc suppresses window generation. vm selects the beacon sender, never change role.
-        new = dict(c,cid=cid,bits=256,p3=1,pc=1,vl=2,run=1,vm=int(m not in members),
+        new = dict(c,cid=cid,bits=256,p3=1,pc=1,vl=2,run=1,vm=int(m not in members or boards[m]["id"]==leader),
                    grp=list(ids),gm=members,dur=seconds,va=0,kn=0)
         active[m] = (dict(c),new,until)
     if legacy:
@@ -146,7 +151,7 @@ def status(boards, control):
         pulses = vl.get("ms" if cfg["vm"] else "syn") if (
             live and vl.get("on") and time.time()-vl.get("t",0)<2.5
             and bool(vl.get("m"))==bool(cfg["vm"])) else None
-        result.append(dict(beacons=pulses, id=24 if cfg["vm"] else cfg["grp"][cfg["gm"].index(m)], leader=bool(cfg["vm"]), group=group,
+        result.append(dict(beacons=pulses, id=b["id"] if b.get("id") is not None else 24 if cfg["vm"] else cfg["grp"][cfg["gm"].index(m)], leader=bool(cfg["vm"]), group=group,
                            offset_us=bc[4] if group else None, live=bool(live),
                            remaining=max(0,int(deadline-time.monotonic()))))
     return result

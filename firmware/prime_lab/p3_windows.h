@@ -19,10 +19,16 @@
 #include "jsonout.h"
 
 namespace p3 {
+#ifdef BMI_STATIC4
+bool staticPage(Out&,uint32_t);
+bool staticAck(const char*);
+#endif
 #if defined(BMI_WINDOWS) || defined(BMI_CAL_AIR)
 bool windowCommand(const char*,unsigned);
 #ifdef BMI_CAL_AIR
 void captureTemperature(float,unsigned);
+unsigned isolationRevision();
+bool isolationDue();
 bool capturePage(Out&,unsigned);
 void thresholdReport(Out&);
 #endif

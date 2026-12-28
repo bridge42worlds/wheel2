@@ -123,7 +123,7 @@ static int configure(unsigned i){
   if(id!=0xd1)return 2;
   if(!set(i,0x7e,0x11))return 3;
   if(!set(i,0x47,0))return 4;
-#ifdef BMI_CAL_AIR
+#if defined(BMI_CAL_AIR) || defined(BMI_STATIC4)
   if(!set(i,0x41,3))return 5;
   uint8_t range;
   if(!read(i,0x41,&range,1) || (range&15)!=3)return 5;

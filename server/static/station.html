@@ -3,6 +3,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Колесо · Пульт установки</title>
 <link rel="stylesheet" href="/station.css">
+<script src="/static-four.js" defer></script>
 <script src="/station.js" defer></script></head>
 <body>
 <header><div class="bar wrap">
@@ -40,6 +41,7 @@
 <div id="drive2" class="drive"></div>
 <div id="fieldRead2" class="fieldRead" hidden></div>
 <a id="tuning2" class="tuning" target="_blank" href="/bmi-cal?wheel=2#geometry" hidden>Расчёт по 24 датчикам ↗</a></article></section>
+<section class="run" id="tachometers" hidden></section>
 <section class="run">
 <div class="line"><h2>Серия <small id="seriesScope">· Колесо 1</small></h2><span class="tag" id="phase">Ожидание</span></div>
 <div id="metrics" class="metrics"></div>
@@ -57,6 +59,10 @@
 <div class="line sub"><span>По вертикали</span><span id="delta"></span></div>
 <div id="trend"></div><p id="mainText"></p>
 <div class="line points"><h3>Вокруг установки</h3><button class="link" id="positions">Настроить</button></div>
+<div class="line axesBar"><div id="axesModes"><button data-mode="fft" aria-pressed="true">Спектр</button><button data-mode="wave" aria-pressed="false">Сигнал</button></div><button class="link" id="axesAll">Сравнить ↗</button></div>
+<div id="axesStatus"></div>
+<div class="traceLine traceHead"><small id="axesScale"></small><b>X</b><b>Y</b><b>Z</b></div>
+<div id="axisRows"></div>
 <div id="points"></div>
 </section>
 </div>

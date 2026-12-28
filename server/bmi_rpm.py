@@ -134,7 +134,7 @@ class Rim:
     def take(self, agent, packet, now):
         if agent not in self.ids:
             return
-        modern=packet.get("fw") in ("bmi-cal-air3","mpu-cal-air3","bmi-cal-air4","mpu-cal-air4")
+        modern=packet.get("fw") in ("bmi-cal-air3","mpu-cal-air3","bmi-cal-air4","mpu-cal-air4","bmi-cal-air5","mpu-cal-air5")
         (self.modern.add if modern else self.modern.discard)(agent)
         data=packet.get("bc")
         restarting=modern and isinstance(data,list) and len(data)==6 and (
@@ -156,7 +156,7 @@ class Rim:
             self.history.pop(agent,None)
             self.clocks.pop(agent,None)
             prev=None
-        if packet.get("fw") not in (SOURCE, "bmi-cal3","bmi-cal-air1","bmi-cal-air2","bmi-cal-air3","mpu-cal-air3","bmi-cal-air4","mpu-cal-air4"):
+        if packet.get("fw") not in (SOURCE, "bmi-cal3","bmi-cal-air1","bmi-cal-air2","bmi-cal-air3","mpu-cal-air3","bmi-cal-air4","mpu-cal-air4","bmi-cal-air5","mpu-cal-air5"):
             self.history.pop(agent,None)
             self.clocks.pop(agent,None)
             if self.rows.pop(agent, None):

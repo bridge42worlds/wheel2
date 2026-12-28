@@ -1,5 +1,6 @@
 """Tablet run worker. The HTTP server owns cancellation and supervises exit."""
 import datetime
+import json
 import math
 from pathlib import Path
 import socket
@@ -9,6 +10,7 @@ import urllib.request
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'server'))
 import tablet
+import station
 from bmi_cal import decode
 from bmi_top_scan import analyse
 from prime_watch import Observer
@@ -69,6 +71,8 @@ class Trial:
         self.clock=False
         self.started=False
         self.armed={}
+        self.isolated = {}
+        self.autonomous = self.config.get("autonomous", False)
         self.old=None
 
     def check_cancel(self):
@@ -93,11 +97,21 @@ class Trial:
             versions=set()
             for a in self.ids[w]:
                 device=fleet.get(a,{})
-                check(device.get('age') is not None and device['age']<3 and device.get('fw') in ('bmi-cal-air4','mpu-cal-air4'),
+                check(device.get('age') is not None and device['age']<3 and device.get('fw') in ('bmi-cal-air4','mpu-cal-air4','bmi-cal-air5','mpu-cal-air5'),
                       f'№{a} · нужна связь и прошивка cal-air4')
                 versions.add(device['fw'])
             check(len(versions)==1,'Разные модели в одной группе')
-        if not self.config['prepare']:
+        if self.autonomous:
+            for agent in self.allids:
+                check("iso" in fleet[agent].get("values",{}),f"№{agent} · обновите cal-air5 с поддержкой изоляции")
+            for agent in self.config["tach"].values():
+                board=fleet.get(agent,{})
+                check(board.get("fw")=="rim-tach1" and board.get("registered") and
+                      board.get("age") is not None and board["age"]<3,f"Нет тахометра №{agent}")
+            meters=api("station")["tachometers"]
+            for agent in self.config["tach"].values():
+                check(sum(r["id"]==agent and r["ready"] for r in meters)==1,f"Проверьте BMI160 №{agent}")
+        elif not self.config['prepare']:
             check(fleet.get(8,{}).get('kind')=='S' and fleet[8].get('age') is not None and fleet[8]['age']<3,'Нет статики №8')
         m=api('motors')
         v=controller(m)
@@ -108,9 +122,10 @@ class Trial:
         for key,level in self.config['fields'].items():
             if level:self.coil_ready(coils,key)
         self.check_cancel()
-        api('bmi-cal',dict(action='clock',agents=self.allids,seconds=540,leader=10))
+        leader=self.allids[0] if self.config.get('clock_source')=='rim' else 10
+        api('bmi-cal',dict(action='clock',agents=self.allids,seconds=540,leader=leader))
         self.clock=True
-        self.progress('Синхронизация с №10')
+        self.progress(f'Синхронизация с №{leader}')
         for _ in range(18):
             time.sleep(1)
             self.check_cancel()
@@ -141,6 +156,9 @@ class Trial:
         self.check_cancel()
         m=api('motors')
         v=controller(m)
+        if self.autonomous:
+            bridge=next(a for a in m["agents"] if a["id"]==10).get("bridge") or {}
+            check(bridge.get("bwr")==0 and bridge.get("bwr2")==0, "Проверьте приём таблиц на №10")
         for w in (1,2):
             if w not in self.wheels:
                 check(not any(v[drive(w)]),'Незадействованный выход №10 активен')
@@ -150,6 +168,14 @@ class Trial:
             command=m['wheels'][drive(w)]
             check(command['mode']=='rpm' and abs(command['rpm']-self.targets[w])<.02,
                   f"Колесо {w} · привод остановлен или задание изменилось · {m.get('rim_stop') or ''}")
+            if drive(w) in m.get("frozen",{}):
+                check(self.autonomous and m["frozen"][drive(w)][0]==self.config["tach"][str(w)],
+                      "Смена тахометра")
+                if f.get("tach") is not None:
+                    check(f["tach"]==self.config["tach"][str(w)] and f["rpm"] is not None
+                          and max(f["rpm"],f["peak_rpm"])<77.5, f"Колесо {w} · проверьте тахометр")
+                    rates[w]=f["rpm"]
+                    continue
             check(f.get('fault')==self.faults[w] and f.get('aligned',{}).get('group')==self.group
                   and f.get('rpm') is not None,f"Колесо {w} · потеря обратной связи · {f.get('reason')}")
             check(max(f['rpm'],f['peak_rpm'])<80,'Достигнут предел 80 об/мин')
@@ -238,6 +264,8 @@ class Trial:
                 self.field=True
                 api('coils',dict(wheel=key,state='+' if level>0 else '-',level=abs(level)*10,ac=None))
         self.field_at=time.monotonic()
+        if self.autonomous:
+            return self.island_run(targets)
         self.progress('Подготовка радиотаблиц')
         fleet={a['id']:a for a in api('state')['agents']}
         self.bridge=fleet[10]['ip']
@@ -271,12 +299,15 @@ class Trial:
         begin=time.time()+6
         epoch=round(points[0][0]+off+(begin-pkt['t'])*1e6)
         resume={}
+        static_names={str(c['agent']):c['names'] for c in station.read_groups('data')
+                      if c['kind']=='bmi' and c['agent']}
         for w,(lane,rev,members,observer) in self.streams.items():
             shift=lane*PERIOD/2 if self.config['timing']=='independent' else 0
             a=begin+shift
             b=a+turns*PERIOD
             meta=Path('data/bmi-cal-runs')/f'{rev}-threshold-experiment.json'
             tablet.save(meta,dict(revision=rev,wheel=w,capture_start=a,capture_end=b,source=source,gate="phase15",
+                                  clock_group=self.group,epoch_us=epoch+round(shift*1e6),static_names=static_names,
                                   layout=self.config['layouts'][str(w)],rpm=targets[w],settings=self.config))
             self.armed[w]=(meta,b)
             for _ in range(3):
@@ -298,9 +329,64 @@ class Trial:
                 snapshot=obs.snapshot()
                 if isinstance(snapshot,dict):
                     live.append(f"Колесо {wheel} · полных таблиц {snapshot['complete']} из {snapshot['closed']}")
-            self.progress('Запись №8 и переизлучение' if time.time()>=begin else 'Ожидание общего старта',
+            self.progress('Запись статики и переизлучение' if time.time()>=begin else 'Ожидание общего старта',
                           remaining=max(0,math.ceil(finish-time.time())),rates=rates,live=live)
             time.sleep(.6)
+
+    def island_run(self,targets):
+        self.progress("Сверка тахометров с ободом")
+        fleet={a["id"]:a for a in api("state")["agents"]}
+        packet=fleet[self.allids[0]]["p3"]
+        _,_,frames=decode(packet["bc"])
+        points,group,offset=frames[-1]
+        check(group==self.group and offset==0 and time.time()-packet["t"]<2.5,
+              "Нет свежих меток ведущего на ободе")
+        turns=round(self.config["seconds"]/PERIOD)
+        begin=time.time()+10
+        epoch=round(points[0][0]+(begin-packet["t"])*1e6)
+        last_shift=0
+        for lane,w in enumerate(self.wheels):
+            revision=int(begin)+lane
+            last_shift=lane*PERIOD/2 if self.config["timing"]=="independent" else 0
+            for slot,agent in enumerate(self.ids[w]):
+                command=(f"BCISO {agent} {revision} {group} {slot} {turns} "
+                         f"{epoch+round(last_shift*1e6)} {int(self.config['source']=='mixed')} "
+                         f"{round(60e6/targets[w])}")
+                self.isolated[agent]=(fleet[agent]["ip"],revision,command)
+        self.check_cancel()
+        api("tablet-freeze",dict(plan=self.path.name))
+        pending=set(self.allids)
+        while pending and time.time()<begin-4:
+            self.watch()
+            for agent in pending:
+                ip,_,command=self.isolated[agent]
+                self.send(ip,command)
+            time.sleep(.45)
+            fleet={a["id"]:a for a in api("state")["agents"]}
+            pending={a for a in pending if fleet.get(a,{}).get("values",{}).get("iso")!=self.isolated[a][1]}
+        check(not pending, f"Нет подтверждения автономного старта {sorted(pending)}")
+        self.notes.append(f"Метки №{self.allids[0]} · подтверждено {len(self.allids)} плат")
+        end=begin+turns*PERIOD+last_shift
+        readings={w:[] for w in self.wheels}
+        while time.time()<end+1:
+            rates=self.watch()
+            now=time.time()
+            if now>=begin:
+                for w in rates:
+                    readings[w].append(rates[w])
+            if now>begin+1:
+                online=[a["id"] for a in api("state")["agents"]
+                        if a["id"] in self.isolated and a["age"] is not None and a["age"]<1.5]
+                check(not online,f"Внешняя телеметрия обода возобновилась {online}")
+            self.progress("Автономно · обод вне сети" if now>=begin else "Подтверждён старт",
+                          isolated=self.wheels if now>=begin else [],
+                          rates=rates,remaining=max(0,math.ceil(end-now)))
+            time.sleep(.6)
+        for w,values in readings.items():
+            if values:
+                self.notes.append(f"К{w} · тахометр №{self.config['tach'][str(w)]} · "
+                                  f"{min(values):.2f}–{max(values):.2f} об/мин")
+        self.notes.append("Результаты обмена и температура обода недоступны в автономном режиме")
 
     def stop(self):
         errors=[]
@@ -309,6 +395,8 @@ class Trial:
             except Exception as exc:errors.append(str(exc))
         if self.started:attempt(lambda:api('motors',{'stop':True}))
         if self.field:attempt(lambda:api('coils',{'off':True}))
+        for agent,(ip,_,_) in self.isolated.items():
+            attempt(lambda:self.send(ip,f"BCEXP {agent} 0 0 0 0 0"))
         for lane,rev,members,observer in self.streams.values():
             for v in members:attempt(lambda:self.send(v['ip'],f"BCEXP {v['id']} 0 0 0 0 0"))
             attempt(lambda:self.send(self.bridge,f'BWM{lane+1} 0'))

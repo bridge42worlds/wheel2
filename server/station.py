@@ -5,11 +5,12 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 import bmi_cal
+import static_four
 from bmi_layout import CHANNELS, WHEEL1, available_layouts, wheel_inventory
 
 PRIMARY = 8
 SEEN = 5
-DEFAULT = [{"kind": "bmi", "agent": None, "names": ["Сверху", "Справа", "Снизу", "Слева"]}]
+DEFAULT = [{"kind": "bmi", "agent": None, "names": list(static_four.NAMES)}]
 
 
 def validate(groups, *, reading=False):
@@ -209,3 +210,26 @@ def _wheel_agents(rows, sources, now):
                            places=[dict(place=place, channel=ch, name=CHANNELS[ch-1])
                                    for _, ch, place in rows[i:i+4]]))
     return agents
+
+def tachometers(boards, now):
+    """Show independent tachometers, including units awaiting a wheel assignment."""
+    rows = []
+    for board in boards.values():
+        packet = board.get("tach_packet")
+        if not packet or not board.get("registered"):
+            continue
+        live = 0 <= now - packet["at"] < 3
+        values = packet.get("data")
+        ready = (live and isinstance(values, list) and len(values) == 6
+                 and all(type(v) in (int, float) and math.isfinite(v) for v in values)
+                 and values[0] == 1 and 0 <= values[1] < 250 and values[2] >= 10)
+        bat = packet["battery"]
+        good = (live and bat.get("n") and now - packet["battery_at"] < 3
+                and all(type(bat.get(k)) in (int,float) and math.isfinite(bat[k]) for k in ("v","i","q")))
+        rows.append(dict(id=board["id"], live=live, ready=ready, coil=board.get("fw")=="coil-bmi1",
+                         gyro=values[4] if ready else None,
+                         period=values[5] if ready and values[5]>0 else None,
+                         errors=values[3] if ready else None,
+                         volts=bat["v"] if good else None, current=bat["i"] if good else None,
+                         charge=bat["q"] if good else None))
+    return sorted(rows, key=lambda r:r["id"])

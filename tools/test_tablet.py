@@ -73,6 +73,31 @@ class Tablet(unittest.TestCase):
         self.assertEqual(len(bmi_clock.active),12)
         self.assertIn(' 12 300',send.call_args.args[0])
 
+    def test_dual_clock_with_rim_leader(self):
+        self.addCleanup(bmi_clock.stop)
+        boards = {}
+        control = dict(next_cid=20, desired={})
+        for wheel, version in ((1, "bmi-cal-air5"), (2, "mpu-cal-air5")):
+            ids = IDS[(wheel-1)*6:wheel*6]
+            for agent in ids:
+                key = str(agent)
+                c = dict(cid=1, role=0, run=0, mode=0)
+                control["desired"][key] = c
+                boards[key] = dict(id=agent, fw=version, registered=True, ip="fake",
+                                   values=c, tel_t=runner.time.time())
+        send = Mock()
+        with patch.object(bmi_clock.bmi_layout, "_wheel_map",
+                          lambda d,w: (layout(d,w), "BMI160" if w==1 else "MPU6500")):
+            boards[str(IDS[-1])]["fw"] = "mpu-cal-air4"
+            with self.assertRaisesRegex(ValueError, "cal-air5"):
+                bmi_clock.start(boards, control, IDS, 60, False, IDS[0], send)
+            self.assertFalse(bmi_clock.active)
+            boards[str(IDS[-1])]["fw"] = "mpu-cal-air5"
+            bmi_clock.start(boards, control, IDS, 60, False, IDS[0], send)
+        self.assertEqual(len(bmi_clock.active), 12)
+        self.assertEqual([r["id"] for r in bmi_clock.status(boards, control) if r["leader"]], [IDS[0]])
+        send.assert_not_called()
+
     def test_prepare_profile(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(tablet,'wheel_layout',layout):
             path=Path(tmp)/'t.plan'
@@ -124,12 +149,19 @@ class Tablet(unittest.TestCase):
                 with self.subTest(wheels=wheels,mode=mode):
                     self.simulate(wheels,mode)
 
-    def simulate(self,wheels,mode):
+    def test_autonomous_worker(self):
+        for wheels in [[1],[2],[1,2]]:
+            for mode in ['independent','together']:
+                with self.subTest(wheels=wheels,mode=mode):
+                    self.simulate(wheels,mode,True)
+
+    def simulate(self,wheels,mode,island=False):
         tmp=tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         path=Path(tmp.name)/'p.plan'
         with patch.object(tablet,'wheel_layout',layout):
-            plan=tablet.plan(dict(seconds=15,wheels=wheels,timing=mode,
+            plan=tablet.plan(dict(seconds=15,wheels=wheels,timing=mode,autonomous=island,
+                                  tach={str(w):40+w for w in wheels} if island else {},
                                   fields={str(w):10*w for w in wheels},source='mixed'))
         tablet.save(path,plan)
         trial=runner.Trial(path)
@@ -138,13 +170,24 @@ class Tablet(unittest.TestCase):
         now=[100.]
         motors={k:dict(mode='off',rpm=0) for k in ('a','b')}
         coils={str(w):dict(state='off') for w in wheels}
-        bridge={}
+        bridge=dict(bwr=0,bwr2=0)
+        frozen={}
+        any_start=[float('inf')]
+        ack={}
         messages=[]
         def send(ip,line):
             messages.append(line)
+            if line.startswith('BCISO '):ack[int(ip)]=int(line.split()[2])
             if line.startswith('BWM'):bridge['bwr' if line[3]=='1' else 'bwr2']=int(line.split()[1])
         trial.send=send
         def api(route,data=None):
+            if route=='station':return dict(tachometers=[dict(id=40+w,ready=True) for w in wheels])
+            if route=='tablet-freeze':
+                any_start[0]=now[0]
+                frozen.update({runner.drive(w):[40+w,650] for w in wheels})
+                return {}
+            if route=='bmi-cal' and data['action']=='clock' and island:
+                self.assertEqual(data['leader'],trial.allids[0])
             if route=='motors':
                 if data and 'wheel' in data:motors[data['wheel']]=data
                 if data and data.get('stop'):
@@ -156,6 +199,9 @@ class Tablet(unittest.TestCase):
                     rpm=motors[runner.drive(w)]['rpm']
                     m['rim_feedback' if w==1 else 'rim_feedback2']=dict(count=6,rpm=rpm,peak_rpm=rpm,fault=0,
                       aligned=dict(state='matched',group=91,end_us=int(now[0]*1e6),rates={i:rpm for i in trial.ids[w]}))
+                    if frozen:
+                        m["frozen"]=frozen
+                        m['rim_feedback' if w==1 else 'rim_feedback2']=dict(rpm=rpm,peak_rpm=rpm,tach=40+w)
                 return m
             if route=='coils':
                 if data and 'wheel' in data:coils[data['wheel']]=data
@@ -163,6 +209,11 @@ class Tablet(unittest.TestCase):
                     for k in coils:coils[k]=dict(state='off')
                 return dict(wheels=coils,agents={str(w):dict(alive=True,age=0,mot=dict(ok=True,a=[100*w,100*w,2])) for w in wheels})
             if route=='state':
+                if island:
+                    if now[0]>any_start[0]+8:return dict(agents=[])
+                    return dict(agents=[dict(id=i,age=0,ip=str(i),fw='bmi-cal-air5',values=dict(iso=ack.get(i,0)),
+                         p3=dict(t=now[0],**frames(i,1))) for i in trial.allids]+
+                         [dict(id=40+w,age=0,fw='rim-tach1',registered=True) for w in wheels])
                 return dict(agents=[dict(id=i,age=0,ip=str(i),kind='S',mac=str(i),fw=frames(i,1)['fw'],
                     p3=dict(t=now[0],**frames(i,1))) for i in IDS+[8,10]])
             return {}
@@ -177,7 +228,11 @@ class Tablet(unittest.TestCase):
             trial.run()
         self.assertTrue(all(x['mode']=='off' for x in motors.values()))
         self.assertTrue(all(x['state']=='off' for x in coils.values()))
-        epochs={line.split()[6] for line in messages if line.startswith('BCEXP') and line.split()[2]!='0'}
+        if island:
+            observer.assert_not_called()
+            self.assertEqual(set(ack),set(trial.allids))
+            self.assertFalse(any(line.startswith('BWM') for line in messages))
+        epochs={line.split()[6] for line in messages if line.startswith('BCISO' if island else 'BCEXP') and line.split()[2]!='0'}
         self.assertEqual(len(epochs),1 if mode=='together' else len(wheels))
 
 if __name__=='__main__':unittest.main()

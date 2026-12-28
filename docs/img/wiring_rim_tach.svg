@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="675" viewBox="0 0 1000 675">
+<title>Колесо 1 · отдельный агент оборотов и тока шины</title>
+<rect width="1000" height="675" fill="#f3f6fa"/>
+<style>text{font-family:Arial;fill:#173450;font-size:16px}.title{font-size:25px;font-weight:bold}.head{font-size:19px;font-weight:bold}.sub{fill:#445d73;font-size:15px}</style>
+<text class="title" x="28" y="40">Колесо 1   /   Обороты и ток шины</text>
+<text class="sub" x="28" y="68">Отдельный XIAO ESP32-S3 на диске   •   BMI160 на радиусе ≈ 140 мм   •   Катушка питается отдельно</text>
+<rect x="26" y="95" width="278" height="315" rx="12" fill="white" stroke="#b4c9dc" stroke-width="1.6"/>
+<rect x="360" y="95" width="280" height="315" rx="12" fill="white" stroke="#b4c9dc" stroke-width="1.6"/>
+<rect x="696" y="95" width="278" height="315" rx="12" fill="white" stroke="#b4c9dc" stroke-width="1.6"/>
+<text class="head" x="46" y="130">INA219   ·   0x40</text>
+<text class="sub" x="46" y="157">Ток от аккумуляторов</text>
+<text class="head" x="391" y="130">Агент контроля</text>
+<text class="sub" x="391" y="157">XIAO ESP32-S3</text>
+<text class="head" x="716" y="130">BMI160   ·   0x68</text>
+<text class="sub" x="716" y="157">Обороты   /   ±4 g</text>
+<text class="" x="243" y="198">VCC</text>
+<text class="" x="380" y="198">3V3</text>
+<text class="" x="577" y="198">3V3</text>
+<text class="" x="717" y="198">VCC</text>
+<path d="M304 192 L360 192" fill="none" stroke="#ce4a37" stroke-width="3"/>
+<path d="M640 192 L696 192" fill="none" stroke="#ce4a37" stroke-width="3"/>
+<text class="" x="243" y="234">GND</text>
+<text class="" x="380" y="234">GND</text>
+<text class="" x="577" y="234">GND</text>
+<text class="" x="717" y="234">GND</text>
+<path d="M304 228 L360 228" fill="none" stroke="#293d51" stroke-width="3"/>
+<path d="M640 228 L696 228" fill="none" stroke="#293d51" stroke-width="3"/>
+<text class="" x="243" y="270">SDA</text>
+<text class="" x="380" y="270">D4</text>
+<text class="" x="577" y="270">D8</text>
+<text class="" x="717" y="270">SDA / SDI</text>
+<path d="M304 264 L360 264" fill="none" stroke="#007fa1" stroke-width="3"/>
+<path d="M640 264 L696 264" fill="none" stroke="#007fa1" stroke-width="3"/>
+<text class="" x="243" y="306">SCL</text>
+<text class="" x="380" y="306">D5</text>
+<text class="" x="577" y="306">D9</text>
+<text class="" x="717" y="306">SCL / SCK</text>
+<path d="M304 300 L360 300" fill="none" stroke="#7851b0" stroke-width="3"/>
+<path d="M640 300 L696 300" fill="none" stroke="#7851b0" stroke-width="3"/>
+<text class="" x="47" y="342">A0, A1 по умолчанию</text>
+<text class="sub" x="47" y="373">VIN+ и VIN− показаны ниже</text>
+<text class="" x="381" y="342">Питание от шины 3,3 В</text>
+<text class="sub" x="381" y="373">Общий GND с обоими модулями</text>
+<text class="" x="716" y="342">CS / CSB  →  3V3</text>
+<text class="" x="716" y="373">SDO / SA0  →  GND</text>
+<text class="head" x="28" y="451">Питание обода   /   измерение до преобразователя</text>
+<rect x="26" y="472" width="184" height="84" rx="12" fill="white" stroke="#b4c9dc" stroke-width="1.6"/>
+<text class="head" x="39" y="503">2 × 18650</text>
+<text class="sub" x="39" y="535">+ через выключатель</text>
+<rect x="270" y="472" width="180" height="84" rx="12" fill="white" stroke="#b4c9dc" stroke-width="1.6"/>
+<text class="head" x="283" y="503">INA219</text>
+<text class="sub" x="283" y="535">VIN+         VIN−</text>
+<rect x="512" y="472" width="190" height="84" rx="12" fill="white" stroke="#b4c9dc" stroke-width="1.6"/>
+<text class="head" x="525" y="503">DC-DC</text>
+<text class="sub" x="525" y="535">IN+        OUT+ 3,3 В</text>
+<rect x="762" y="472" width="212" height="84" rx="12" fill="white" stroke="#b4c9dc" stroke-width="1.6"/>
+<text class="head" x="775" y="503">Шина 3,3 В</text>
+<text class="sub" x="775" y="535">6 плат + агент контроля</text>
+<path d="M210 527 L270 527" fill="none" stroke="#ce4a37" stroke-width="3"/>
+<path fill="#ce4a37" d="M270 527 l-10 -6 v12Z"/>
+<path d="M450 527 L512 527" fill="none" stroke="#ce4a37" stroke-width="3"/>
+<path fill="#ce4a37" d="M512 527 l-10 -6 v12Z"/>
+<path d="M702 527 L762 527" fill="none" stroke="#ce4a37" stroke-width="3"/>
+<path fill="#ce4a37" d="M762 527 l-10 -6 v12Z"/>
+<path d="M86 556 L86 586" fill="none" stroke="#293d51" stroke-width="3"/>
+<path d="M581 556 L581 586" fill="none" stroke="#293d51" stroke-width="3"/>
+<path d="M659 556 L659 586" fill="none" stroke="#293d51" stroke-width="3"/>
+<path d="M867 556 L867 586" fill="none" stroke="#293d51" stroke-width="3"/>
+<path d="M86 586 L867 586" fill="none" stroke="#293d51" stroke-width="3"/>
+<text class="" x="882" y="592">GND</text>
+<text class="" x="28" y="628">Минус батареи, IN−, OUT− и GND электроники соединены. VIN− модуля INA219 идёт на IN+ DC-DC.</text>
+<text class="sub" x="28" y="654">Показания включают потребление агента контроля и потери DC-DC. Выводы показаны по именам.</text>
+</svg>

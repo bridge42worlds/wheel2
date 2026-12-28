@@ -605,6 +605,9 @@ static void c_emit_tick(int64_t now) {          // куски таблицы —
 }
 
 // ---------- ведущий ----------
+#ifdef BMI_CAL_AIR
+static void refreshCalClock(int64_t at, int64_t offset, uint32_t group);
+#endif
 static void m_send_sync(int64_t now) {
   Sync m = {};
   m.vid = s_c.vid;
@@ -619,6 +622,9 @@ static void m_send_sync(int64_t now) {
   m.len_ms = m_len_ms;
   m.pre_us = (uint16_t)m_pre;
   group::vl_send(M_SYNC, (uint8_t*)&m, sizeof m);
+#ifdef BMI_CAL_AIR
+  if (s_c.calBeacons && s_c.slot >= 0) refreshCalClock(now, 0, s_c.vid);
+#endif
   ++s_st.m_sync;
 }
 
@@ -1079,6 +1085,32 @@ static volatile int64_t s_sync_t = 0;           // когда пришла по�
 static portMUX_TYPE calMux=portMUX_INITIALIZER_UNLOCKED;
 static int64_t calAt,calOffset;
 static uint32_t calGroup;
+#ifdef BMI_CAL_AIR
+static void refreshCalClock(int64_t at, int64_t offset, uint32_t group) {
+  portENTER_CRITICAL(&calMux);
+  calAt=at; calOffset=offset; calGroup=group;
+  portEXIT_CRITICAL(&calMux);
+}
+#endif
+#ifdef BMI_STATIC4
+// Passive listener, outside the wheel slots. Called only for the registered #10.
+void staticSync(const uint8_t* data,int len,int64_t rx){
+  if(len!=sizeof(Sync))return;
+  Sync m;memcpy(&m,data,sizeof m);
+  if(!m.vid || m.pairs || m.nslots<2 || m.nslots>12 || m.t_tx<=0)return;
+  static int64_t offsets[4];
+  static uint32_t index,seq;
+  if(m.vid!=calGroup || rx-calAt>=1500000)index=0;
+  else if(m.cyc<=seq)return;
+  seq=m.cyc;
+  offsets[index++%4]=m.t_tx-rx;
+  int64_t best=offsets[0];
+  for(unsigned j=1;j<4 && j<index;j++)if(offsets[j]>best)best=offsets[j];
+  portENTER_CRITICAL(&calMux);
+  calAt=rx;calOffset=best;calGroup=m.vid;
+  portEXIT_CRITICAL(&calMux);
+}
+#endif
 uint32_t calClock(int64_t& offset){
   portENTER_CRITICAL(&calMux);
   offset=calOffset;
@@ -1590,6 +1622,9 @@ void configure(const GenConfig& c, int my_id) {
 #ifdef MPU_FAST_CLOCK
   n.calBeacons = c.vm && c.pc && c.vl==2 && c.p3 && !c.va && my_id==24;
 #endif
+#ifdef BMI_CAL_AIR
+  n.calBeacons = c.vm && c.pc && c.vl==2 && c.p3 && !c.va;
+#endif
   n.ve = c.ve;
   n.vn = c.vn;
   n.vr = c.vr;
@@ -1688,6 +1723,9 @@ void on_rx(uint8_t type, const uint8_t* d, size_t len, int8_t rssi, int64_t t_rx
     if (len < sizeof(Sync)) return;
     const Sync& m = *(const Sync*)d;
     if (m.vid != s_c.vid || s_c.slot < 0) return;
+#ifdef BMI_CAL_AIR
+    if (s_c.calBeacons && s_c.master) return;
+#endif
     a_on_sync(m, t_rx);
   } else if (type == M_VOL) {
     if (len < VOL_HDR || s_c.mode != 1) return;

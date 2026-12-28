@@ -352,6 +352,14 @@ static bool hasWheelV2() {
 // Both lanes are drained solely by the group task, with one send outstanding.
 struct WheelFrame { uint32_t at; uint16_t len; uint8_t data[bwt::frameLimit]; };
 static QueueHandle_t wheelQ;
+#ifdef BMI_CAL_AIR
+static uint8_t rimPeers[MAX_GROUP][6];
+static unsigned isolatedCount;
+void isolateRim(const GenConfig& config){
+  memcpy(rimPeers,config.gmac,sizeof rimPeers);
+  __atomic_store_n(&isolatedCount,unsigned(config.ng),__ATOMIC_RELEASE);
+}
+#endif
 static volatile bool wheelEnabled;
 static uint32_t wheelPending, wheelFailures;
 
@@ -2788,6 +2796,9 @@ static void task(void*) {
     { static uint32_t t = 0, n = 0; ++n; if (millis() - t > 2000) { t = millis(); Serial.printf("DBG group alive n=%lu\n", (unsigned long)n); } }
 #endif
     vl::tick(now_us());                // фаза 3: общее время и залп
+#ifdef BMI_CAL_AIR
+    if(!__atomic_load_n(&isolatedCount,__ATOMIC_ACQUIRE))
+#endif
     alive_tick();                      // пульс — в любом режиме
     ws_tick();                         // раздача шума колеса — в любом режиме
     tx_kick();                         // и очередь отправки живёт всегда, не только в группе
@@ -2822,6 +2833,16 @@ static void task(void*) {
 
 static void on_recv(const esp_now_recv_info_t* info, const uint8_t* data, int len) {   // задача Wi-Fi
   static Event ev;
+#ifdef BMI_CAL_AIR
+  const unsigned count=__atomic_load_n(&isolatedCount,__ATOMIC_ACQUIRE);
+  if(count){
+    if(!info || len<4)return;
+    unsigned index=0;
+    while(index<count && memcmp(info->src_addr,rimPeers[index],6))++index;
+    if(index==count)return;
+    if(!wheelFrame(data,len) && (index!=0 || data[2]!=vl::M_SYNC))return;
+  }
+#endif
 #ifdef BMI_MOTOR_BRIDGE
   if (len>=4 && !memcmp(data,"BDS2",4)) {
     if (info) wheelBridge::clockReceive(info->src_addr,data,len,micros());
@@ -2845,6 +2866,14 @@ static void on_recv(const esp_now_recv_info_t* info, const uint8_t* data, int le
   if (!s_evq) return;
 #endif
   if (len < (int)sizeof(Hdr) || len > (int)MSG_MAX || data[0] != 'W' || data[1] != VER) return;
+#ifdef BMI_STATIC4
+  if(data[2]==vl::M_SYNC){
+    uint8_t mac[6];
+    if(info && data[3]==10 && agent::device_mac(10,mac) && !memcmp(info->src_addr,mac,6))
+      vl::staticSync(data,len,esp_timer_get_time());
+    return;
+  }
+#endif
   ev.kind = EV_RX;
   ev.t = esp_timer_get_time();
   memcpy(ev.mac, info->src_addr, 6);

@@ -3,6 +3,7 @@ from pathlib import Path
 import numpy as np
 from bmi_top_scan import analyse
 from bmi_capture import export_capture
+import static_four
 
 def export_sources(meta):
  info=json.loads(meta.read_text())
@@ -48,6 +49,9 @@ def export(meta):
  summary['shared']=sum(bool(r.get('shared6')) for r in turns if r['complete'])
  summary['empty_lists']=sum(lst==[] for r in turns for lst in r['local'])
  summary['capture']=export_capture(folder,info,records)
+ summary['static_four']=static_four.export('data',folder,info)
+ summary['static_silent']=sorted(set(info.get('static_names',{}))-set(summary['static_four']))
+ summary['static_expected']=round((info['capture_end']-info['capture_start'])*static_four.HZ)
  (folder/'summary.json').write_text(json.dumps(summary,indent=1),encoding='utf8');print(summary);return summary
 if __name__=='__main__':
  if '--sources-only' in sys.argv[2:]: print(export_sources(Path(sys.argv[1])))

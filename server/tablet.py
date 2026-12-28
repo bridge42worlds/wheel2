@@ -17,6 +17,16 @@ def plan(body):
     if not prepare and (type(seconds)!=int or not 15<=seconds<=300):
         raise ValueError("Время от 0,25 до 5 минут")
     mode=body.get("timing","independent")
+    autonomous=body.get("autonomous",False)
+    tach=body.get("tach",{})
+    if type(autonomous)!=bool or not isinstance(tach,dict):
+        raise ValueError("Проверьте режим")
+    if autonomous and (prepare or set(tach)!=set(map(str,wheels)) or
+                       any(type(v)!=int or v<=0 for v in tach.values()) or len(set(tach.values()))!=len(wheels)):
+        raise ValueError("Нужен отдельный тахометр для каждого колеса")
+    clock_source="rim" if autonomous else body.get("clock_source","motor")
+    if clock_source not in ("motor","rim") or (prepare and clock_source=="rim"):
+        raise ValueError("Проверьте источник меток")
     source=body.get("source","direct")
     if source not in ("direct","mixed") or mode not in ("independent","together"):
         raise ValueError("Проверьте режим эксперимента")
@@ -30,8 +40,10 @@ def plan(body):
     ids=[a for rows in layouts.values() for a,c,pos in rows[::4]]
     if len(set(ids))!=6*len(wheels) or set(ids)&{8,10,24}:
         raise ValueError("Проверьте разметку и номера агентов")
-    return dict(prepare=prepare, wheels=wheels, fields=fields, seconds=seconds, source=source,
-                timing=mode, layouts=layouts)
+    if autonomous and set(tach.values()) & (set(ids)|{8,10}):
+        raise ValueError("Тахометр должен быть отдельным агентом")
+    return dict(autonomous=autonomous,tach=tach,prepare=prepare, wheels=wheels, fields=fields, seconds=seconds, source=source,
+                timing=mode, layouts=layouts, clock_source=clock_source)
 
 
 def save(path, obj):
@@ -107,6 +119,17 @@ def report(w,folder,summary):
         if failed:notes.append(f"Суммарно по платам неудачных циклов обмена · {failed}")
     if summary["static_missing"]:
         notes.append(f"№8 · пропущено {summary['static_missing']}")
+    for agent in summary.get("static_silent",[]):
+        notes.append(f"Статика №{agent} · за время записи нет кадров")
+    for agent,cell in summary.get("static_four",{}).items():
+        expected=summary.get("static_expected",0)
+        for i,n in enumerate(cell['samples']):
+            if n < .95*expected:
+                notes.append(f"№{agent} · {cell['names'][i]} · получено {n} из ≈{expected} XYZ")
+        samples=' / '.join(map(str,cell['samples']))
+        notes.append(f"Статика №{agent} · XYZ {samples} · по часам №10 {sum(cell['synced'])}/{sum(cell['samples'])}")
+        if cell['gaps'] or cell['restarts'] or any(cell['invalid']):
+            notes.append(f"№{agent} · потеряно кадров {cell['gaps']} · ошибок чтения {sum(cell['invalid'])} · перезапусков {cell['restarts']}")
     xyz=np.fromfile(folder/"static8.bin",dtype="<i2").reshape(-1,3)
     if len(xyz):
         index=json.loads((folder/"static8-index.json").read_text())

@@ -22,13 +22,13 @@ def analyse(raw, intervals, threshold_g=.15, wheel=1):
                 # Exclude snapshots overlapping the beginning of the dwell.
                 if step['start']+1.5 <= r['rx'] <= step['end']:
                     p=json.loads(r['raw'])
-                    if p.get('type')!='bnorm' or p.get('fw') not in ('bmi-cal3','bmi-cal-air1','bmi-cal-air2','bmi-cal-air3','mpu-cal-air3','bmi-cal-air4','mpu-cal-air4'):
+                    if p.get('type')!='bnorm' or p.get('fw') not in ('bmi-cal3','bmi-cal-air1','bmi-cal-air2','bmi-cal-air3','mpu-cal-air3','bmi-cal-air4','mpu-cal-air4','bmi-cal-air5','mpu-cal-air5'):
                         continue
                     buf=pages[step['start'],p['id']]
                     for row in struct.iter_unpack('>8H',bytes.fromhex(p['norm'])):
                         for ch in range(4):
                             ts=p['base']+row[2*ch]*8
-                            buf[ch,ts]=row[2*ch+1]/(16384 if p['fw'] in ('bmi-cal-air2','bmi-cal-air3','mpu-cal-air3','bmi-cal-air4','mpu-cal-air4') else 4096)
+                            buf[ch,ts]=row[2*ch+1]/(16384 if p['fw'] in ('bmi-cal-air2','bmi-cal-air3','mpu-cal-air3','bmi-cal-air4','mpu-cal-air4','bmi-cal-air5','mpu-cal-air5') else 4096)
                     break
     result=[]
     for step in intervals:

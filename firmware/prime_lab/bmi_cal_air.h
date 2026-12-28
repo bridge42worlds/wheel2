@@ -5,6 +5,8 @@ static portMUX_TYPE bwLock=portMUX_INITIALIZER_UNLOCKED;
 struct ThresholdCommand { unsigned revision,group,slot,turns; int64_t start; unsigned mixed,seed; };
 static rimphase::Clock phaseClock;
 static ThresholdCommand requested{};
+static unsigned isolatedRevision;
+static int64_t disconnectAt, reconnectAt;
 static unsigned cooldownStart;
 static bool cooling;
 static bool paused(){
@@ -95,14 +97,17 @@ bool windowCommand(const char* line,unsigned id){
       bmi25::capture::acknowledge(rev,end,last);
     return true;
   }
+  const bool isolated=!strncmp(line,"BCISO ",6);
   const bool resume=!strncmp(line,"BCRES ",6);
-  if(!resume && strncmp(line,"BCEXP ",6))return false;
+  if(!isolated && !resume && strncmp(line,"BCEXP ",6))return false;
   unsigned address,rev,grp,slot,turns,mixed=0,seed=882353;long long start;char extra;
   int fields=sscanf(line+6,"%u %u %u %u %u %lld %u %u %c",&address,&rev,&grp,&slot,&turns,&start,&mixed,&seed,&extra);
   if(fields<6 || fields>8 || seed<700000 || seed>1100000 || address!=id || mixed>1)return true;
   if(rev && (!bmi25::capture::rows||slot>=6||turns<1||turns>3000||!bmi25::nowReady()))return true;
   int64_t off;auto g=vl::calClock(off);auto lead=start-esp_timer_get_time()-off;
   if(rev && (grp!=g||!g||lead>15000000))return true;
+  if(bmi25::isolatedRevision && rev && (!isolated || bmi25::isolatedRevision!=rev))return true;
+  if(isolated && (!rev || turns>341 || lead<2000000))return true;
   if(resume){
     if(!rev || lead>0 || lead < -int64_t(turns-1)*bmi25::interval)return true;
     portENTER_CRITICAL(&bmi25::bwLock);
@@ -111,8 +116,20 @@ bool windowCommand(const char* line,unsigned id){
     return true;
   }
   if(rev && lead<100000)return true;
+  bmi25::isolatedRevision=isolated ? rev : 0;
+  if(isolated){
+    bmi25::disconnectAt=start-off-1500000;
+    bmi25::reconnectAt=start-off+int64_t(turns)*bmi25::interval+3000000;
+  }
   portENTER_CRITICAL(&bmi25::bwLock);bmi25::requested={rev,grp,slot,turns,start,mixed,seed};portEXIT_CRITICAL(&bmi25::bwLock);
   return true;
+}
+unsigned isolationRevision(){ return bmi25::isolatedRevision; }
+bool isolationDue(){
+  if(!bmi25::isolatedRevision)return false;
+  const int64_t now=esp_timer_get_time();
+  if(now>=bmi25::reconnectAt) ESP.restart();
+  return now>=bmi25::disconnectAt;
 }
 void captureTemperature(float temp,unsigned now){
   using namespace bmi25;
