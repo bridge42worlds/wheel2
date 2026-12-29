@@ -3,11 +3,12 @@
 #include "coil_speed.h"
 
 namespace coilBmi {
-constexpr uint8_t address = 0x68;
+static uint8_t address = 0x68;
 struct Reading {
   uint32_t at, samples, errors;
   float gyro, period;
   bool online;
+  uint8_t detected;
 };
 static Reading latest{};
 static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
@@ -27,7 +28,13 @@ static bool writeByte(uint8_t reg, uint8_t value) {
 }
 static bool configure() {
   uint8_t value;
-  if (!readBytes(0,&value,1) || value!=0xd1 || !writeByte(0x7e,0x11)) return false;
+  // Detect SDO high or low. Only configure a verified BMI160.
+  address=0x69;
+  if (!readBytes(0,&value,1) || value!=0xd1) {
+    address=0x68;
+    if (!readBytes(0,&value,1) || value!=0xd1) return false;
+  }
+  if (!writeByte(0x7e,0x11)) return false;
   delay(10);
   if (!writeByte(0x7e,0x15)) return false;
   delay(100);
@@ -48,6 +55,7 @@ static void task(void*) {
     if (r.online) {
       int16_t v[6];
       for (int i=0; i<6; ++i) v[i]=int16_t(raw[2*i] | uint16_t(raw[2*i+1])<<8);
+      r.detected = address;
       r.at = millis();
       meter.sample(v+3,v,r.at);
       r.gyro = meter.gyro;
@@ -70,6 +78,7 @@ static void telemetry(Out& o) {
   portENTER_CRITICAL(&mux);
   const Reading r = latest;
   portEXIT_CRITICAL(&mux);
+  add(o,",\"tach_addr\":%u",r.online ? unsigned(r.detected) : 0u);
   add(o,",\"tach\":[%u,%u,%u,%u,%.3f,%.3f]",unsigned(r.online),millis()-r.at,
       r.samples,r.errors,r.gyro,r.period);
 }

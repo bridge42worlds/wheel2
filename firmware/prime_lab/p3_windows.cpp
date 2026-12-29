@@ -1,5 +1,8 @@
 #include "esp_heap_caps.h"
 #include "p3_windows.h"
+#ifdef BMI_CAL_AIR
+#include <Preferences.h>
+#endif
 #include <Wire.h>
 #include <agent_common.h>
 #ifdef BMI_RADIO

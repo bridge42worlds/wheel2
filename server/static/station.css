@@ -96,6 +96,12 @@ dialog.wide{width:min(1120px,94vw)}dialog img{width:100%}.modalHead,.modalFoot{b
 #trialResults:not(:empty),#trialAlerts:not(:empty){margin-top:8px}
 #trialAlerts{color:#934100}
 #trialPreview{color:#115e5b;background:#eaf6f4;padding:12px 14px;border-radius:10px;font-weight:600}
+#trialReady{font-size:14px;color:#115e5b;line-height:1.5}
+#trialReady[data-warn=yes]{color:#96391c}
+#independentTach details{padding:12px 14px;background:#f3f6f8;border-radius:10px;font-size:14px;line-height:1.45}
+#independentTach summary{cursor:pointer;font-weight:600}
+#independentTach ol{padding-left:20px}
+#independentTach li+li{margin-top:6px}
 #autoForm label{display:grid;gap:6px}
 #autoForm small{line-height:1.45}
 #autoForm fieldset legend{font-weight:600}

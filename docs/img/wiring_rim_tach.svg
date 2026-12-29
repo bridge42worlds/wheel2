@@ -11,7 +11,7 @@
 <text class="sub" x="46" y="157">Ток от аккумуляторов</text>
 <text class="head" x="391" y="130">Агент контроля</text>
 <text class="sub" x="391" y="157">XIAO ESP32-S3</text>
-<text class="head" x="716" y="130">BMI160   ·   0x68</text>
+<text class="head" x="716" y="130">BMI160   ·   0x69</text>
 <text class="sub" x="716" y="157">Обороты   /   ±4 g</text>
 <text class="" x="243" y="198">VCC</text>
 <text class="" x="380" y="198">3V3</text>
@@ -42,7 +42,7 @@
 <text class="" x="381" y="342">Питание от шины 3,3 В</text>
 <text class="sub" x="381" y="373">Общий GND с обоими модулями</text>
 <text class="" x="716" y="342">CS / CSB  →  3V3</text>
-<text class="" x="716" y="373">SDO / SA0  →  GND</text>
+<text class="" x="716" y="373">SDO / AD0  →  3V3</text>
 <text class="head" x="28" y="451">Питание обода   /   измерение до преобразователя</text>
 <rect x="26" y="472" width="184" height="84" rx="12" fill="white" stroke="#b4c9dc" stroke-width="1.6"/>
 <text class="head" x="39" y="503">2 × 18650</text>

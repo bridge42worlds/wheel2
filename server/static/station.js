@@ -182,7 +182,7 @@ function run(s){
     single?['Передача','Свои']:['Простых в таблице',fmt(ex?.total)],
     [single?'В очереди 6 из 6':'Обмен 6 из 6',done==null?'—':fmt(done)+' / '+fmt(ex.sample)]];
   $('metrics').innerHTML=values.map(([k,v])=>`<div><small>${k}</small><strong>${v}</strong></div>`).join('');
-  let note=direction(as)||'18° · ±8 g · модуль и соседи';
+  let note=direction(as)||(same?'18° · ±8 g · модуль и соседи':'Автоматический опыт · сектор 15° · ±2 g');
   if(radio)note+=' · '+(radio[0]==='N'?'ESP-NOW':'UDP')+(single?' · без повторного залпа':' · общая таблица');
   if(same&&s.primes?.revision===packets[0].rev&&s.primes.via===10){
     const bridge=s.motors.agents.find(a=>a.id===10&&a.alive)?.bridge;
@@ -332,7 +332,7 @@ async function refresh(){
     connected=false; state=null; render(null);
     tag('connection','Офлайн','bad'); text('clock','—');
     warn('Сервер недоступен. Показания и состояние установки неизвестны.');
-  }finally{updating=false;}
+  }finally{updating=false;if(details.open)$('autoForm')?.refreshReady?.();}
 }
 function available(){
   if(connected&&state&&Date.now()-lastUpdate<6000)return true;
@@ -581,11 +581,17 @@ function openTrial(prep){
   ${prep?'':'<option value="12">Оба колеса</option>'}</select></label>
   ${prep?'':'<label>Время, мин<input id="autoMin" type="number" required min="0.25" step="0.25" max="5" value="1" inputmode="decimal"></label>'}</div>
   <div id="trialPreview"></div>
+  <div id="trialReady" hidden></div>
   ${prep?'<p>Для паспорта — 50 и 58 об/мин. Для выбора скорости — от 64 до 72 об/мин с шагом 2. После стабилизации сравним окна всех 24 датчиков и сохраним лучшую уставку.</p>':`
   <label>Простые в эфире<select id="autoSource"><option value="direct">Только прямые</option><option value="mixed">Прямые и соседи чётных ±1</option></select></label>
   <label>Режим<select id="autonomy"><option value="normal">С записью</option><option value="island">Автономный обод</option></select></label>
-  <div id="independentTach" hidden><small>После разгона ШИМ фиксируется. Обод отключается от Wi-Fi до конца интервала. Обороты с отдельных агентов. При досрочном стопе радиообмен группы продолжается до таймера.</small>
-  ${[1,2].map(w=>`<label id="tachRow${w}">Тахометр колеса ${w}<select id="tach${w}"><option value="">Выберите агента</option>${(state.tachometers||[]).filter(t=>!t.coil&&t.ready).map(t=>`<option value="${Number(t.id)}">№${Number(t.id)}</option>`).join('')}</select></label>`).join('')}</div>
+  <div id="independentTach" hidden><details open><summary>Как пройдёт автономный опыт</summary>
+  <ol><li>Проверьте крепление тахометра и выберите время. Для первого опыта — 1 минута, прямые простые, поле выключено.</li>
+  <li>Если паспорта нет, пульт сам настроит колесо без поля. Затем остановит его и снова разгонит до выбранных оборотов.</li>
+  <li>После сверки тахометра ШИМ фиксируется. Метки даёт обод. №10, тахометр и сервер остаются на связи.</li>
+  <li>По таймеру привод остановится. Дождитесь итогов со всех плат. При «Всё стоп» радиообмен обода может продолжаться до таймера.</li></ol>
+  <a href="/docs/tablet.html" target="_blank" rel="noopener">Полная инструкция ↗</a></details>
+  ${[1,2].map(w=>`<label id="tachRow${w}">Тахометр колеса ${w}<select id="tach${w}"><option value="">Выберите агента</option></select></label>`).join('')}</div>
   <label id="clockRow">Источник меток<select id="autoClock" aria-describedby="autoClockHint"><option value="motor">Агент №10</option>${info.rim_clock?'<option value="rim">Первый агент обода · cal-air5</option>':''}</select><small id="autoClockHint">В режиме записи телеметрия и защита привода активны.</small></label>
   <label id="timingRow">Переизлучение<select id="autoTiming"><option value="independent">Раздельно · со сдвигом</option><option value="together">Вместе · общий старт</option></select>
   <small>Каждое колесо передаёт свою таблицу.</small></label>
@@ -594,7 +600,8 @@ function openTrial(prep){
   <button id="startTrial" class="primary">${prep?'Начать настройку':'Начать эксперимент'}</button></form>`);
   const selected=()=>[...$('autoWheel').value].map(Number);
   function update(){
-    const wheels=selected(), missing=wheels.includes(2)&&!info.second;
+    const wheels=selected(), current=state?.threshold||info, missing=wheels.includes(2)&&!current.second;
+    $('trialReady').hidden=true;
     const preview=wheels.map(w=>'Колесо '+w+' · '+(info.tuned?.[w]||68)+' об/мин').join('   /   ');
     text('trialPreview',missing?'Для второго колеса сначала сохраните карту 24 датчиков.':prep?'Настройка без поля · около четырёх минут':preview);
     $('startTrial').disabled=missing;
@@ -607,6 +614,37 @@ function openTrial(prep){
       $('tachRow'+w).hidden=!enabled;
       $('tach'+w).required=enabled;
     }
+    if(island&&!missing){
+      const issues=[], used=new Set(), meters=(state?.tachometers||[]).filter(t=>!t.coil);
+      const motor=state?.motors?.agents?.find(a=>a.id===10);
+      if(!motor?.alive)issues.push('№10 вне сети');
+      else if(motor.bridge?.bwr!==0||motor.bridge?.bwr2!==0)issues.push('№10 · проверьте bmi-bridge4 и приём таблиц');
+      const plan=wheels.map(w=>{
+        const select=$('tach'+w), ids=meters.map(t=>t.id);
+        if(w===1&&!ids.includes(29))ids.unshift(29);
+        const signature=ids.join(',');
+        if(select.dataset.ids!==signature){
+          const last=select.value;
+          select.replaceChildren(new Option('Выберите агента',''),...ids.map(i=>new Option('№'+i,i)));
+          select.value=last&&ids.includes(+last)?last:w===1?'29':'';
+          select.dataset.ids=signature;
+        }
+        const id=+select.value, agents=(w===1?state?.agents:state?.agents2)||[];
+        const n=agents.filter(a=>a.live).length;
+        if(n!==6)issues.push('К'+w+' · обод '+n+'/6');
+        if(!id)issues.push('К'+w+' · выберите тахометр');
+        else if(!meters.some(t=>t.id===id&&t.ready))issues.push('Тахометр №'+id+' не готов');
+        else if(used.has(id))issues.push('Нужны разные тахометры');
+        used.add(id);
+        const geo=current.geometry?.[w], target=current.tuned?.[w];
+        return 'К'+w+' · '+(geo&&!geo.archive&&target&&geo.target===target?'паспорт · '+target+' об/мин':'автонастройка 50–72 об/мин, около 4 минут сверх опыта');
+      });
+      text('trialPreview',plan.join(' / '));
+      $('trialReady').hidden=false;
+      text('trialReady',issues.length?issues.join(' · '):'Связь есть. Полная проверка перед разгоном.');
+      $('trialReady').dataset.warn=issues.length?'yes':'no';
+      $('startTrial').disabled=!!issues.length||!!current.active;
+    }
     $('timingRow').hidden=wheels.length===1;
     for(const w of [1,2]){
       const active=wheels.includes(w), on=active&&+$('field'+w).value!==0;
@@ -616,6 +654,7 @@ function openTrial(prep){
       $('power'+w).required=on;
     }
   }
+  $('autoForm').refreshReady=()=>{if(!prep&&$('autonomy').value==='island'&&!$('autoForm').busy)update();};
   $('autoForm').onchange=update;
   update();
   $('autoForm').onsubmit=async e=>{
@@ -636,7 +675,11 @@ function openTrial(prep){
           body.fields[w]=sign?sign*Number($('power'+w).value):0;
         }
       }
-      await command($('startTrial'),'station',body,'Задание принято. Ход работы появится на панели.');
+      const form=$('autoForm');
+      if(form.busy)return;
+      form.busy=true;
+      try{await command($('startTrial'),'station',body,'Задание принято. Ход работы появится на панели.');}
+      finally{form.busy=false;if(details.open&&form===$('autoForm'))update();}
     }catch(err){error(err);}
   };
 }

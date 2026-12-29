@@ -9,10 +9,40 @@ static unsigned isolatedRevision;
 static int64_t disconnectAt, reconnectAt;
 static unsigned cooldownStart;
 static bool cooling;
+static unsigned seen,roundNumber, hits[4], samples[4], bad;
+static char previousLog[320]{};
+static unsigned pauses;
+static int maxDeciC=-1000;
+static void readLog(){
+  Preferences store;
+  if(store.begin("rim-log",true)){
+    store.getString("last",previousLog,sizeof previousLog);
+    store.end();
+  }
+}
+static void commitLog(){
+  portENTER_CRITICAL(&bwLock);
+  const auto m=stats;
+  const auto timing=radioTiming;
+  const auto cfg=requested;
+  portEXIT_CRITICAL(&bwLock);
+  // A cooling pause can clear the radio state. Missing counters remain explicit.
+  char line[320];
+  int count=snprintf(line,sizeof line,
+    "1,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%d,%u",
+    cfg.revision,cfg.group,cfg.turns,roundNumber,bad,hits[0],hits[1],hits[2],hits[3],
+    m.rev,m.rounds,m.formed,m.sent,m.confirmed,m.failed,m.errors,timing.missing,
+    timing.startGaps,maxDeciC,pauses);
+  if(count<=0 || count>=int(sizeof line))return;
+  Preferences store;
+  if(store.begin("rim-log",false)){
+    store.putString("last",line);
+    store.end();
+  }
+}
 static bool paused(){
   return __atomic_load_n(&cooling,__ATOMIC_ACQUIRE);
 }
-static unsigned seen,roundNumber, hits[4], samples[4], bad;
 static bool damaged;
 static uint32_t lastRun;
 static PrimeStats primeStats{};
@@ -22,6 +52,7 @@ static bool waiting;
 static int64_t publishAt;
 static constexpr int64_t interval=882353; // exchange cadence at nominal 68 rpm; detection is sample-driven
 static void initThresholdRadio(){
+  readLog();
   auto* storage=heap_caps_calloc(1,sizeof(RadioBuffers),MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
   if(!storage)return;
   buffers=new(storage) RadioBuffers{};
@@ -127,17 +158,22 @@ bool windowCommand(const char* line,unsigned id){
   portENTER_CRITICAL(&bmi25::bwLock);bmi25::requested={rev,grp,slot,turns,start,mixed,seed,{phase[0],phase[1],phase[2],phase[3]}};portEXIT_CRITICAL(&bmi25::bwLock);
   return true;
 }
+void isolationLog(Out& o){
+  if(bmi25::previousLog[0])add(o,",\"iso_log\":\"%s\"",bmi25::previousLog);
+}
 unsigned isolationRevision(){ return bmi25::isolatedRevision; }
 bool isolationDue(){
   if(!bmi25::isolatedRevision)return false;
   const int64_t now=esp_timer_get_time();
-  if(now>=bmi25::reconnectAt) ESP.restart();
+  if(now>=bmi25::reconnectAt){bmi25::commitLog();ESP.restart();}
   return now>=bmi25::disconnectAt;
 }
 void captureTemperature(float temp,unsigned now){
   using namespace bmi25;
   if(!isfinite(temp))return;
+  if(isolatedRevision && esp_timer_get_time()>=disconnectAt)maxDeciC=max(maxDeciC,int(lroundf(temp*10)));
   if(!paused() && temp>=70){
+    if(isolatedRevision)pauses++;
     cooldownStart=now;
     __atomic_store_n(&cooling,true,__ATOMIC_RELEASE);
   } else if(paused() && now-cooldownStart>=30000 && temp<=67){

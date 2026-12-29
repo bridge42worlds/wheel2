@@ -160,7 +160,14 @@ class Tablet(unittest.TestCase):
                 with self.subTest(wheels=wheels,mode=mode):
                     self.simulate(wheels,mode,True)
 
-    def simulate(self,wheels,mode,island=False):
+    def test_first_autonomous_run(self):
+        for wheels in [[1],[1,2]]:
+            self.simulate(wheels,'together',True,'new')
+
+    def test_incomplete_autocalibration(self):
+        self.simulate([1],'independent',True,'incomplete')
+
+    def simulate(self,wheels,mode,island=False,calibration=None):
         tmp=tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         path=Path(tmp.name)/'p.plan'
@@ -169,11 +176,18 @@ class Tablet(unittest.TestCase):
                                   tach={str(w):40+w for w in wheels} if island else {},
                                   fields={str(w):10*w for w in wheels},source='mixed'))
         tablet.save(path,plan)
+        profiles={}
         for w in wheels:
             mapped=plan["layouts"][str(w)]
             rows=[dict(agent=a,channel=c,place=p,applied=True,correction=.25*c) for a,c,p in mapped]
-            tablet.save(path.parent/f"wheel-{w}.json",dict(layout=mapped,target=68,
-                        passport=dict(wheel=w,version=1,rows=rows,layout=mapped)))
+            profiles[w]=dict(wheel=w,target=68,version=1,rows=rows,layout=mapped,mean=180)
+            if not calibration:
+                tablet.save(path.parent/f"wheel-{w}.json",dict(layout=mapped,target=68,passport=profiles[w]))
+        def samples(raw,steps,g,w):
+            self.assertEqual([s['rpm'] for s in steps],[50,58,64,66,68,70,72])
+            self.assertTrue(all(x['state']=='off' for x in coils.values()))
+            return [dict(rpm=s['rpm'],channels=[dict(place=i,turns=20,hits=20 if s['rpm']==68 else 19,
+                    measured_rpm=s['rpm'],complete=calibration!='incomplete' or i!=19) for i in range(1,25)]) for s in steps]
         trial=runner.Trial(path)
         trial.sock.close()
         trial.sock=Mock()
@@ -197,7 +211,7 @@ class Tablet(unittest.TestCase):
                 frozen.update({runner.drive(w):[40+w,650] for w in wheels})
                 return {}
             if route=='bmi-cal' and data['action']=='clock' and island:
-                self.assertEqual(data['leader'],trial.allids[0])
+                self.assertEqual(data['leader'],data['agents'][0])
             if route=='motors':
                 if data and 'wheel' in data:motors[data['wheel']]=data
                 if data and data.get('stop'):
@@ -220,8 +234,12 @@ class Tablet(unittest.TestCase):
                 return dict(wheels=coils,agents={str(w):dict(alive=True,age=0,mot=dict(ok=True,a=[100*w,100*w,2])) for w in wheels})
             if route=='state':
                 if island:
+                    if now[0]>any_start[0]+30:
+                        return dict(agents=[dict(id=i,age=0,values=dict(iso_log=
+                            f"1,{ack[i]},91,17,17,0,21,22,23,24,{ack[i]},17,17,17,17,0,0,0,0,530,0"))
+                            for i in trial.allids])
                     if now[0]>any_start[0]+8:return dict(agents=[])
-                    return dict(agents=[dict(id=i,age=0,ip=str(i),fw='bmi-cal-air5',values=dict(iso=ack.get(i,0),geo=1),
+                    return dict(agents=[dict(id=i,age=0,ip=str(i),fw='bmi-cal-air5',values=dict(iso=ack.get(i,0),geo=1,journal=1,run=0),
                          p3=dict(t=now[0],**frames(i,1))) for i in trial.allids]+
                          [dict(id=40+w,age=0,fw='rim-tach1',registered=True) for w in wheels])
                 return dict(agents=[dict(id=i,age=0,ip=str(i),kind='S',mac=str(i),fw=frames(i,1)['fw'].replace('air4','air5'),values=dict(geo=1),
@@ -232,14 +250,23 @@ class Tablet(unittest.TestCase):
         clock.sleep.side_effect=lambda n:now.__setitem__(0,now[0]+n)
         with (patch.object(runner,'api',api),patch.object(runner,'time',clock),
               patch.object(runner,'Observer') as observer,patch.object(runner,'ROOT',path.parent),
+              patch.object(runner,'analyse',side_effect=samples) as analysis,
+              patch.object(runner.rim_passport,'build',side_effect=lambda raw,steps,m,r,w,t:profiles[w]),
               patch.object(runner,'Path',lambda s:path.parent),
               patch.object(runner,'export',return_value=dict(revision=1)),patch.object(tablet,'report',return_value=[])):
             observer.return_value.start.return_value=None
+            if calibration=='incomplete':
+                with self.assertRaisesRegex(RuntimeError,'нет полного паспорта'):trial.run()
+                self.assertFalse(ack or frozen)
+                self.assertTrue(all(x['mode']=='off' for x in motors.values()))
+                return
             trial.run()
+            self.assertEqual(analysis.call_count,len(wheels) if calibration else 0)
         self.assertTrue(all(x['mode']=='off' for x in motors.values()))
         self.assertTrue(all(x['state']=='off' for x in coils.values()))
         if island:
             observer.assert_not_called()
+            self.assertEqual(len(tablet.load(path.with_suffix(".island.json"))["agents"]),len(trial.allids))
             self.assertEqual(set(ack),set(trial.allids))
             self.assertFalse(any(line.startswith('BWM') for line in messages))
         for line in messages:

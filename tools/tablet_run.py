@@ -46,7 +46,8 @@ def feedback(m,w):
 
 
 def controller(m):
-    a=next(a for a in m['agents'] if a['id']==10)
+    a=next((a for a in m['agents'] if a['id']==10),None)
+    check(a and a.get('alive') and a.get('mot'),'Нет связи с моторным контроллером №10')
     v=a['mot']
     check(a['alive'] and a['age']<2.5 and a['temp']<60 and v['ok'] and not v['wdf'],'Проверьте №10')
     check(m['pair']=='free' and not m['swap'] and not m['mod'] and not m['phase_on'] and m['wd']==5,
@@ -55,9 +56,11 @@ def controller(m):
 
 
 class Trial:
-    def __init__(self,path):
-        self.path=Path(path)
-        self.config=tablet.load(path)
+    def __init__(self,path,config=None):
+        self.path=Path(path) if config is None else path
+        self.config=tablet.load(path) if config is None else config
+        self.embedded=config is not None
+        self.calibrated={}
         self.wheels=self.config['wheels']
         self.ids={w:[a for a,c,p in self.config['layouts'][str(w)][::4]] for w in self.wheels}
         self.allids=sum(self.ids.values(),[])
@@ -92,7 +95,45 @@ class Trial:
     def send(self,ip,line):
         self.sock.sendto(line.encode(),(ip,5007))
 
-    def start(self):
+    def profile(self,w):
+        layout=self.config["layouts"][str(w)]
+        profile=tablet.load(ROOT/f"wheel-{w}.json")
+        if profile.get("layout")!=layout or profile.get("target") not in (64,66,68,70,72):
+            return {}
+        geo=profile.get("passport")
+        if not rim_passport.commands(geo,layout,w) or geo.get("target")!=profile["target"]:
+            return {}
+        return profile
+
+    def ensure_calibration(self):
+        missing=[w for w in self.wheels if not self.profile(w)]
+        if not missing:return
+        self.preflight()
+        for w in missing:
+            self.check_cancel()
+            cfg=dict(self.config,prepare=True,wheels=[w],fields={},tach={str(w):self.config["tach"][str(w)]})
+            stage=Trial(self.path,cfg)
+            stage.notes,stage.alerts=self.notes,self.alerts
+            try:
+                stage.start()
+                steps=stage.prepare()
+            finally:
+                stage.stop()
+            self.check_cancel()
+            stage.progress('Обработка измерений')
+            stage.tune(steps)
+            self.check_cancel()
+            stage.progress(f'К{w} · ожидание возврата плат после настройки')
+            for _ in range(15):
+                self.check_cancel()
+                fleet={a['id']:a for a in api('state')['agents']}
+                if all((fleet.get(i,{}).get('values') or {}).get('run')==0 for i in stage.allids):
+                    break
+                time.sleep(1)
+            else:raise ValueError(f'К{w} · платы не подтвердили завершение настройки')
+            check(self.profile(w),f'К{w} · нет полного паспорта после настройки. Опыт не начат')
+
+    def preflight(self):
         self.check_cancel()
         self.progress('Проверка плат и датчиков')
         fleet={a['id']:a for a in api('state')['agents']}
@@ -104,7 +145,12 @@ class Trial:
                       f'№{a} · нужна связь и прошивка cal-air4 или cal-air5')
                 versions.add(device['fw'])
             check(len(versions)==1,'Разные модели в одной группе')
-        if not self.config["prepare"]:
+        if self.autonomous:
+            for agent in self.allids:
+                flags=fleet[agent].get('values',{})
+                check(flags.get('iso')==0 and flags.get('journal')==1 and flags.get('geo')==1,
+                      f'№{agent} · проверьте готовность cal-air5 с журналом и геометрией')
+        if not self.config["prepare"] and not self.autonomous:
             for w in self.wheels:
                 layout=self.config["layouts"][str(w)]
                 profile=tablet.load(ROOT/f"wheel-{w}.json")
@@ -119,8 +165,6 @@ class Trial:
                     self.notes.append(f"К{w} · поправки {sum(r['applied'] for r in geo['rows'])}/24")
                 else:self.warn(f"К{w} · без паспорта, фаза по сигналу")
         if self.autonomous:
-            for agent in self.allids:
-                check("iso" in fleet[agent].get("values",{}),f"№{agent} · обновите cal-air5 с поддержкой изоляции")
             for agent in self.config["tach"].values():
                 board=fleet.get(agent,{})
                 check(board.get("fw")=="rim-tach1" and board.get("registered") and
@@ -133,12 +177,26 @@ class Trial:
         m=api('motors')
         v=controller(m)
         check(not any(v['a']+v['b']) and all(x['mode']=='off' for x in m['wheels'].values()),'Приводы заняты')
+        if self.autonomous:
+            bridge=next(a for a in m['agents'] if a['id']==10).get('bridge') or {}
+            check(bridge.get('bwr')==0 and bridge.get('bwr2')==0,'№10 · проверьте bmi-bridge4 и отключение приёма таблиц')
         self.old=m['ramp']
         coils=api('coils')
         check(all(x['state']=='off' for x in coils['wheels'].values()),'Поле уже включено')
         for key,level in self.config['fields'].items():
             if level:self.coil_ready(coils,key)
         self.check_cancel()
+
+    def start(self):
+        self.preflight()
+        if self.autonomous and not self.config['prepare']:
+            for w in self.wheels:
+                p=self.profile(w)
+                check(p,f'К{w} · отсутствует актуальный паспорт')
+                self.calibrated[w]=p['target']
+                self.geometry[w]=p['passport']
+                self.offsets.update(rim_passport.commands(p['passport'],p['layout'],w))
+                self.notes.append(f"К{w} · паспорт применён · {p['target']} об/мин")
         leader=self.allids[0] if self.config.get('clock_source')=='rim' else 10
         api('bmi-cal',dict(action='clock',agents=self.allids,seconds=540,leader=leader))
         self.clock=True
@@ -270,8 +328,12 @@ class Trial:
             self.notes.append(f"Радиус {geo['mean']} мм · поправки {sum(r['applied'] for r in geo['rows'])}/24")
         except (ValueError,OSError) as exc:
             self.warn(f"Паспорт не обновлён · {exc}")
-        tablet.save(self.path.with_suffix('.tuning'),result)
-        if 'passport' in result and chosen['every']>0 and not chosen['missing'] and all(c['complete'] for c in observations[2+scores.index(chosen)]['channels']):
+        tablet.save(self.path.with_suffix(f'.wheel-{w}.tuning' if self.embedded else '.tuning'),result)
+        channels=observations[2+scores.index(chosen)]['channels']
+        incomplete=sorted(set(range(1,25))-{c['place'] for c in channels if c['complete']} | set(chosen['missing']))
+        if incomplete:self.warn(f'К{w} · неполные данные на местах {incomplete}')
+        if not chosen['every']:self.warn(f'К{w} · ни одно место не подтвердило окно на каждом обороте')
+        if 'passport' in result and chosen['every']>0 and not incomplete:
             tablet.save(ROOT/f'wheel-{w}.json',result)
         else:
             self.warn('Неполная калибровка · прежняя уставка сохранена')
@@ -283,6 +345,9 @@ class Trial:
     def experiment(self):
         targets={}
         for w in self.wheels:
+            if self.autonomous:
+                targets[w]=self.calibrated[w]
+                continue
             profile=tablet.load(ROOT/f'wheel-{w}.json')
             targets[w]=profile['target'] if profile.get('layout')==self.config['layouts'][str(w)] else 68
         self.hold(targets,4,'Выход на рабочие обороты')
@@ -415,7 +480,44 @@ class Trial:
             if values:
                 self.notes.append(f"К{w} · тахометр №{self.config['tach'][str(w)]} · "
                                   f"{min(values):.2f}–{max(values):.2f} об/мин")
-        self.notes.append("Результаты обмена и температура обода недоступны в автономном режиме")
+        self.notes.append("Изоляция завершена · ожидание журналов после остановки")
+
+    def read_journals(self):
+        fields=("version rev group turns done bad a68 b68 a69 b69 radio_rev rounds formed "
+                "sent confirmed failed errors missing gaps deciC pauses").split()
+        logs={}
+        deadline=time.monotonic()+60
+        while time.monotonic()<deadline:
+            self.check_cancel()
+            for a in api("state")["agents"]:
+                i=a["id"]
+                if i not in self.isolated or a.get("age") is None or a["age"]>=3:continue
+                raw=a.get("values",{}).get("iso_log")
+                if not isinstance(raw,str):continue
+                try:values=list(map(int,raw.split(",")))
+                except ValueError:continue
+                if len(values)!=len(fields):continue
+                r=dict(zip(fields,values))
+                if (r["version"]==1 and r["rev"]==self.isolated[i][1] and r["group"]==self.group
+                    and r["turns"]==round(self.config["seconds"]/PERIOD)):
+                    logs[i]=r
+            self.progress(f"Журналы обода · {len(logs)}/{len(self.isolated)}")
+            if len(logs)==len(self.isolated):break
+            time.sleep(1)
+        missing=sorted(set(self.isolated)-set(logs))
+        tablet.save(self.path.with_suffix(".island.json"),dict(agents=logs,missing=missing))
+        if missing:self.warn(f"Не получены журналы {missing}")
+        for i,r in sorted(logs.items()):
+            if (r["rev"]!=r["radio_rev"] or r["done"]!=r["turns"] or r["confirmed"]!=r["turns"]
+                or r["bad"] or r["pauses"] or r["errors"]):
+                self.warn(f"№{i} · подтверждено {r['confirmed']}/{r['turns']} · пауз {r['pauses']}")
+        for w in self.wheels:
+            rows=[logs[i] for i in self.ids[w] if i in logs]
+            if rows:
+                peak=max(r["deciC"] for r in rows)
+                self.notes.append(f"К{w} · журналов {len(rows)}/6 · подтверждений плат "
+                                  f"{sum(r['confirmed'] for r in rows)}/{6*rows[0]['turns']} · "
+                                  + (f"до {peak/10:.1f} °C" if peak>-1000 else "нет температуры"))
 
     def stop(self):
         errors=[]
@@ -447,11 +549,13 @@ class Trial:
     def run(self):
         try:
             try:
+                if self.autonomous:self.ensure_calibration()
                 self.start()
                 if self.config['prepare']:steps=self.prepare()
                 else:self.experiment()
             finally:
                 self.stop()
+            if self.autonomous:self.read_journals()
             self.progress('Обработка измерений')
             if self.config['prepare']:self.tune(steps)
             else:

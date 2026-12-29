@@ -28,6 +28,7 @@ bool windowCommand(const char*,unsigned);
 #ifdef BMI_CAL_AIR
 void captureTemperature(float,unsigned);
 unsigned isolationRevision();
+void isolationLog(Out&);
 bool isolationDue();
 bool capturePage(Out&,unsigned);
 void thresholdReport(Out&);
