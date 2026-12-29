@@ -4219,6 +4219,10 @@ class Handler(BaseHTTPRequestHandler):
         if u.path in ("/station.css", "/station.js", "/static-four.js"):
             mime = "text/css" if u.path.endswith(".css") else "text/javascript"
             return self.send_file(os.path.join(STATIC, u.path[1:]), mime+"; charset=utf-8")
+        if u.path == "/api/experiments":
+            status=threshold_status()
+            active=status.get("log") if status["active"] else None
+            return self.send_json(tablet.history(DATA,q.get("id"),active))
         if u.path == "/api/station":
             return self.send_json(station_state())
         if u.path == "/api/bmi-primes":

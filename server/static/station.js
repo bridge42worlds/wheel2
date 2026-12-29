@@ -286,6 +286,11 @@ function measuredField(id,agents){
 function render(s){
   const experiment=s?.threshold;
   showTrial(experiment);
+  if(experiment){
+    if(lastExperiment && !experiment.active && experiment.log && !experiment.progress?.phase?.startsWith('Настройка'))
+      openJournal(experiment.log.split('.')[0]);
+    lastExperiment=!!experiment.active;
+  }
   const as=s?.agents||[],w=s?.motors.wheels||{},coils=s?.coils.wheels||{};
   const second=s?.agents2||[], live2=second.filter(a=>a.live).length;
   wheel('first',as,w.a);wheel('second',second,w.b);
@@ -553,6 +558,7 @@ $('positions').onclick=()=>{
     command($('savePoints'),'station',{action:'positions',groups},'Расположение датчиков сохранено.');
   };
 };
+let lastExperiment=false, journalRequest=0;
 refresh();
 setInterval(refresh,1800);
 
@@ -736,3 +742,76 @@ function showPassport(i,g){
   }
   select(1);
 }
+
+function journalTime(t){
+  return Number.isFinite(t)?new Date(t*1000).toLocaleString('ru-RU'):'—';
+}
+function journalDuration(v){
+  if(!Number.isFinite(v))return '—';
+  const n=Math.round(v);
+  return Math.floor(n/60)+':'+String(n%60).padStart(2,'0');
+}
+function journalMode(e){
+  return (e.wheels.length?'К'+e.wheels.join(' + К')+' · ':'')+
+    (e.autonomous?'Автономный обод':'С записью')+
+    ({mixed:' · смесь',direct:' · прямые'}[e.source]||'');
+}
+function journalReport(e){
+  const m=e.measurement, agents=e.journal.agents||{};
+  const data=(title,value)=>'<div><small>'+esc(title)+'</small><b>'+esc(value)+'</b></div>';
+  const rows=Object.entries(agents).map(([id,r])=>{
+    const a=e.reports.find(x=>x.agents[id])?.agents[id];
+    return '<tr>'+[id,fmt(a?.rows),fmt(a?.direct),fmt(r.confirmed)+' / '+fmt(r.turns),r.deciC>-1000?fmt(r.deciC/10,1):'—'].map(x=>'<td>'+esc(x)+'</td>').join('')+'</tr>';
+  });
+  const reports=e.reports.map(r=>{
+    const a=r.analysis;
+    if(!a.complete)return '<p class="jWarn">К'+esc(r.wheel)+' · '+esc(r.state==='complete'?'Сводка в результатах ниже':'Нет полного анализа XYZ')+' '+esc(r.issues.join(', '))+'</p>';
+    return '<h3>Колесо '+esc(r.wheel)+' · простые</h3><div class="jGrid">'+
+      data('Выбрано',fmt(a.selected))+data('Различных',fmt(a.distinct))+data('Максимум',fmt(r.maximum))+
+      data('Повторы',fmt(a.repeats)+' · '+fmt(a.repeat_pct,2)+'%')+
+      data('Прямые',fmt(r.totals.direct)+' · '+fmt(a.direct_pct,2)+'%')+
+      data('Соседи −1 / +1',fmt(r.totals.minus)+' / '+fmt(r.totals.plus))+'</div>'+
+      '<p>Чаще всего · '+esc(r.top.map(([v,n])=>v+' × '+n).join(', ')||'—')+'</p>'+
+      '<p>Интервалы с общим числом у шести плат · '+fmt(a.shared_intervals)+' · пустых '+fmt(a.empty_intervals)+'</p>'+
+      '<p>'+esc(a.outliers==null?'Недостаточно данных для оценки выбросов':a.outliers.length?'Выбросы частоты в интервалах '+a.outliers.join(', '):'Выбросов частоты по правилу 6 MAD нет')+'</p>';
+  });
+  const settings=e.wheels.map(w=>{
+    const field=e.plan.fields?.[w], tach=e.plan.tach?.[w];
+    return 'К'+w+' · поле '+(field==null?'—':field===0?'выкл.':field+'%')+(tach?' · тахометр №'+tach:'')+
+      (m.targets?.[w]?' · цель '+m.targets[w]+' об/мин':'')+(m.pwm?.[w]?' · ШИМ '+m.pwm[w]+'‰':'');
+  });
+  const lines=xs=>xs.map(x=>'<p>'+esc(x)+'</p>').join('');
+  return '<button id="journalBack">← Все опыты</button><h3>'+esc(journalTime(e.start))+' · '+esc(e.phase)+'</h3>'+
+    '<p>'+esc(journalMode(e))+'</p>'+lines(settings)+
+    '<div class="jGrid">'+data('Задано, мин:с',journalDuration(e.seconds))+data('Измерения, мин:с',journalDuration(e.elapsed))+
+    data('Весь цикл, мин:с',journalDuration(e.finished?e.finished-e.start:null))+'</div>'+
+    reports.join('')+(rows.length?'<h3>Журналы плат</h3><div class="jTable"><table><thead><tr><th>№</th><th>XYZ</th><th>Прямые</th><th>Подтв.</th><th>Макс. °C</th></tr></thead><tbody>'+rows.join('')+'</tbody></table></div>':'')+
+    (e.alerts.length?'<div class="jWarn">'+lines(e.alerts)+'</div>':'')+
+    '<h3>Ход опыта</h3>'+lines(e.notes)+
+    (e.original!==undefined&&e.original!==e.phase?'<p>Исходный статус · '+esc(e.original)+'</p>':'')+
+    '<details><summary>Все параметры и счётчики</summary><pre>'+esc(JSON.stringify({id:e.id,plan:e.plan,measurement:m,journal:e.journal},null,2))+'</pre></details>';
+}
+async function openJournal(id){
+  const ticket=++journalRequest;
+  $('journal').hidden=false;
+  $('journalButton').setAttribute('aria-expanded','true');
+  text('journalBody','Загрузка…');
+  try{
+    const d=await api('experiments'+(id?'?id='+encodeURIComponent(id):''));
+    if(ticket!==journalRequest)return;
+    if(id){
+      $('journalBody').innerHTML=journalReport(d);
+      $('journalBack').onclick=()=>openJournal();
+    }else{
+      $('journalBody').innerHTML=d.items.map(e=>'<button class="jEntry" data-run="'+esc(e.id)+'"><b>'+esc(journalTime(e.start))+'</b><span>'+esc(journalMode(e))+'</span><span>Замер '+journalDuration(e.elapsed)+' / план '+journalDuration(e.seconds)+'</span><strong>'+esc(e.running?'В работе':e.phase)+' ›</strong></button>').join('')||'Пока нет записей';
+      $('journalBody').querySelectorAll('[data-run]').forEach(b=>b.onclick=()=>openJournal(b.dataset.run));
+    }
+  }catch(err){if(ticket===journalRequest)text('journalBody',err.message);}
+}
+function closeJournal(){
+  journalRequest++;
+  $('journal').hidden=true;
+  $('journalButton').setAttribute('aria-expanded','false');
+}
+$('journalButton').onclick=()=>$('journal').hidden?openJournal():closeJournal();
+$('journalClose').onclick=closeJournal;

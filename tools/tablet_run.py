@@ -62,6 +62,7 @@ class Trial:
         self.config=tablet.load(path) if config is None else config
         self.embedded=config is not None
         self.calibrated={}
+        self.measurement={}
         self.wheels=self.config['wheels']
         self.ids={w:[a for a,c,p in self.config['layouts'][str(w)][::4]] for w in self.wheels}
         self.allids=sum(self.ids.values(),[])
@@ -88,7 +89,7 @@ class Trial:
 
     def progress(self,phase,**extra):
         tablet.save(self.path.with_suffix('.status'),dict(phase=phase,alerts=self.alerts,notes=self.notes,
-                    wheels=self.wheels,updated=time.time(),**extra))
+                    wheels=self.wheels,updated=time.time(),measurement=getattr(self,"measurement",{}),**extra))
 
     def warn(self,text):
         if text not in self.alerts:
@@ -256,6 +257,7 @@ class Trial:
             if drive(w) in m.get("frozen",{}):
                 check(self.autonomous and m["frozen"][drive(w)][0]==self.config["tach"][str(w)],
                       "Смена тахометра")
+                self.measurement.setdefault('pwm',{})[w]=m['frozen'][drive(w)][1]
                 if f.get("tach") is not None:
                     check(f["tach"]==self.config["tach"][str(w)] and f["rpm"] is not None
                           and max(f["rpm"],f["peak_rpm"])<77.5, f"Колесо {w} · проверьте тахометр")
@@ -361,6 +363,7 @@ class Trial:
                 continue
             profile=tablet.load(ROOT/f'wheel-{w}.json')
             targets[w]=profile['target'] if profile.get('layout')==self.config['layouts'][str(w)] else 68
+        self.measurement=dict(targets=targets,group=self.group)
         self.hold(targets,4,'Одна ступень · 68 об/мин · стабилизация и замер' if self.single68 else 'Выход на рабочие обороты')
         self.check_cancel()
         for key,level in self.config['fields'].items():
@@ -422,6 +425,7 @@ class Trial:
                     self.send(v['ip'],f"BCEXP {v['id']} {rev} {self.group} {slot} {turns} {epoch+round(shift*1e6)} {int(source=='mixed')} {round(60e6/targets[w])}"+self.correction(v["id"]))
                 time.sleep(.1)
         finish=max(b for _,b in self.armed.values())
+        self.measurement.update(start=begin,revisions={w:v[1] for w,v in self.streams.items()})
         last_retry=begin
         while time.time()<finish+2.5:
             if last_retry+4<time.time()<finish-1:
@@ -429,6 +433,7 @@ class Trial:
                 last_retry=time.time()
                 for ip,line in resume.values():self.send(ip,line)
             rates=self.watch()
+            self.measurement['elapsed']=max(0,min(duration,time.time()-begin))
             live=[]
             for wheel,(_,_,_,obs) in self.streams.items():
                 snapshot=obs.snapshot()
@@ -439,6 +444,7 @@ class Trial:
             time.sleep(.6)
 
     def island_run(self,targets):
+        self.measurement=dict(targets=targets,group=self.group)
         self.progress("Сверка тахометров с ободом")
         fleet={a["id"]:a for a in api("state")["agents"]}
         packet=fleet[self.allids[0]]["p3"]
@@ -471,12 +477,14 @@ class Trial:
             pending={a for a in pending if fleet.get(a,{}).get("values",{}).get("iso")!=self.isolated[a][1]}
         check(not pending, f"Нет подтверждения автономного старта {sorted(pending)}")
         self.notes.append(f"Метки №{self.allids[0]} · подтверждено {len(self.allids)} плат")
+        self.measurement.update(start=begin,revisions={w:self.isolated[self.ids[w][0]][1] for w in self.wheels})
         end=begin+turns*PERIOD+last_shift
         readings={w:[] for w in self.wheels}
         while time.time()<end+1:
             rates=self.watch()
             now=time.time()
             if now>=begin:
+                self.measurement['elapsed']=min(self.config['seconds'],now-begin)
                 for w in rates:
                     readings[w].append(rates[w])
             if now>begin+1:
@@ -498,8 +506,9 @@ class Trial:
                 "sent confirmed failed errors missing gaps deciC pauses").split()
         logs=self.island_logs={}
         deadline=time.monotonic()+145
+        # After confirmed shutdown only read telemetry and files. A stop
+        # request must never discard the results of a completed capture.
         while time.monotonic()<deadline:
-            self.check_cancel()
             for a in api("state")["agents"]:
                 i=a["id"]
                 if i not in self.isolated or a.get("age") is None or a["age"]>=3:continue
@@ -537,7 +546,6 @@ class Trial:
     def analyze_archives(self):
         self.progress('Обработка измерений')
         for w in self.wheels:
-            self.check_cancel()
             ids=self.ids[w]
             rev=self.isolated[ids[0]][1]
             folder=ROOT/str(rev)
@@ -609,6 +617,9 @@ class Trial:
             if self.autonomous:
                 self.read_journals()
                 self.analyze_archives()
+                if self.path.with_suffix('.cancel').exists():
+                    self.progress('Остановка после измерений · обработка завершена')
+                    return
             self.progress('Обработка измерений')
             if self.config['prepare']:self.tune(steps)
             else:

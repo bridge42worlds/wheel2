@@ -19,12 +19,16 @@
 <button id="manual"><svg viewBox="0 0 20 20"><path d="M2 5h5m4 0h7M2 15h9m4 0h3"/><circle cx="9" cy="5" r="2"/><circle cx="13" cy="15" r="2"/></svg>Вручную</button>
 <button id="setupWheel">Настроить колесо</button>
 <button class="primary" id="experimentStart">Провести эксперимент</button>
+<button id="journalButton" aria-controls="journal" aria-expanded="false">Журнал экспериментов</button>
 <button id="series"><svg viewBox="0 0 20 20"><path d="M5 3l11 7-11 7z"/></svg>Серия</button>
 </div></div>
 <div id="notice" role="alert" hidden></div><div id="warning" role="status" hidden></div>
 <section id="trial" hidden aria-live="polite">
 <div class="line"><h2 id="trialTitle"></h2><span class="tag" id="trialClock"></span></div>
 <div id="trialResults"></div><div id="trialAlerts"></div></section>
+<section id="journal" hidden>
+<div class="line"><h2>Журнал экспериментов</h2><button id="journalClose">Закрыть</button></div>
+<div id="journalBody"></div></section>
 <div class="board">
 <div class="left">
 <section class="pair">

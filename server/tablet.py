@@ -155,3 +155,72 @@ def report(w,folder,summary):
     else:
         notes.append("№8 · нет записи")
     return notes
+
+
+def history(data, key=None, active=None):
+    """Read persisted trials only. Never derive a path from a request string."""
+    root=Path(data)/'threshold-experiments'
+    entries=[]
+    for path in root.glob('*.plan'):
+        ident=path.stem
+        if not ident.isdecimal() or (key is not None and key!=ident):
+            continue
+        plan=load(path)
+        if not plan or plan.get('prepare'):
+            continue
+        status=load(path.with_suffix('.status'))
+        recovery=load(path.with_suffix('.recovered.json'))
+        measurement=recovery.get('measurement') or status.get('measurement',{})
+        start=int(ident)/1e9
+        phase=status.get('phase','Нет статуса')
+        running=active==ident+'.log'
+        completed=phase=='Опыт завершён' or phase.startswith('Остановка после измерений')
+        elapsed=measurement.get('elapsed',plan.get('seconds') if completed else None)
+        entry=dict(id=ident,start=start,wheels=plan.get('wheels',[]),seconds=plan.get('seconds'),
+                   elapsed=elapsed,autonomous=plan.get('autonomous'),source=plan.get('source'),
+                   phase='Отчёт восстановлен' if recovery else phase,running=running)
+        if key is None:
+            entries.append(entry)
+            continue
+        journal=load(path.with_suffix('.island.json')) or recovery.get('journal',{})
+        reports=[]
+        for wheel,rev in measurement.get('revisions',{}).items():
+            if type(rev)!=int or rev<=0:continue
+            folder=root/str(rev)
+            src=load(folder/'sources.json')
+            a=src.get('analysis',{})
+            freq=a.get('frequencies',[])
+            reports.append(dict(wheel=wheel,revision=rev,state=src.get('state','missing'),
+                issues=src.get('issues',[]),totals=src.get('totals',{}),agents=src.get('agents',{}),
+                top=freq[:10],maximum=max((v for v,n in freq),default=None),
+                analysis={k:v for k,v in a.items() if k not in ('frequencies','intervals')}))
+        return dict(**entry,plan=plan,measurement=measurement,finished=None if running else status.get('updated'),
+                    original=phase,notes=status.get('notes',[])+recovery.get('notes',[]),
+                    alerts=status.get('alerts',[])+recovery.get('alerts',[]),journal=journal,reports=reports)
+
+    # Pre-tablet experiments have their own metadata and sometimes a shorter partial recording.
+    for path in (Path(data)/'bmi-cal-runs').glob('*-threshold-experiment.json'):
+        if not path.name.split('-')[0].isdecimal():continue
+        meta=load(path)
+        rev=meta.get('revision')
+        if type(rev)!=int or 'start' not in meta or 'settings' in meta:continue
+        ident='legacy-'+str(rev)
+        if key is not None and key!=ident:continue
+        summary=load(root/str(rev)/'summary.json')
+        if summary.get('revision')!=rev:continue
+        partial=load(path.with_suffix('.partial.json'))
+        if partial.get('revision')!=rev:partial={}
+        def duration(d):
+            if 'capture_end' in d and 'capture_start' in d:
+                return round(d['capture_end']-d['capture_start'],2)
+        entry=dict(id=ident,start=meta['start'],wheels=[meta['wheel']] if meta.get('wheel') else [],
+                   seconds=duration(meta),elapsed=duration(partial or meta),autonomous=False,
+                   source=meta.get('source'),phase='Архив · неполная серия' if partial else 'Архив',running=False)
+        if key is None:
+            entries.append(entry)
+            continue
+        notes=[f"Полных таблиц {summary.get('complete')} из {summary.get('tables')} · {summary.get('period_rpm')} об/мин",
+               f"Вхождений простых {summary.get('primes')} · различных {summary.get('distinct')}"]
+        return dict(**entry,plan=meta,notes=notes,alerts=[],reports=[],journal={},measurement={})
+    if key is not None:return dict(ok=False,error='Запись не найдена')
+    return dict(items=sorted(entries,key=lambda e:e['start'],reverse=True))

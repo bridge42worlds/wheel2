@@ -174,6 +174,44 @@ class Tablet(unittest.TestCase):
             self.assertEqual(tablet.load(path),dict(n=2))
             self.assertEqual(list(path.parent.glob('*.tmp')),[])
 
+    def test_saved_history(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)/'threshold-experiments'
+            ident='1798556799795076000'
+            p=root/(ident+'.plan')
+            plan=dict(seconds=120,autonomous=True,wheels=[1],fields={'1':0})
+            tablet.save(p,plan)
+            tablet.save(root/'123.plan',dict(plan,prepare=True))
+            tablet.save(p.with_suffix('.status'),dict(phase='Серия прервана'))
+            self.assertIsNone(tablet.history(tmp)['items'][0]['elapsed'])
+            tablet.save(p.with_suffix('.recovered.json'),dict(measurement=dict(elapsed=120,revisions={'1':99})))
+            tablet.save(root/'99'/'sources.json',dict(state='complete',analysis=dict(complete=True,frequencies=[[3,5],[17,1]])))
+            self.assertEqual([x['id'] for x in tablet.history(tmp)['items']],[ident])
+            report=tablet.history(tmp,ident)
+            self.assertEqual(report['phase'],'Отчёт восстановлен')
+            self.assertEqual(report['original'],'Серия прервана')
+            self.assertEqual(report['reports'][0]['maximum'],17)
+            self.assertEqual(report['plan'],plan)
+            self.assertFalse(tablet.history(tmp,'../'+ident)['ok'])
+
+    def test_cancel_after_shutdown_preserves_report(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            job=runner.Trial.__new__(runner.Trial)
+            job.path=Path(tmp)/'1.plan'
+            job.config=dict(prepare=False)
+            job.autonomous=True
+            job.ensure_calibration=job.start=job.experiment=Mock()
+            job.stop=lambda:job.path.with_suffix('.cancel').touch()
+            job.progress=Mock()
+            job.isolated={}
+            job.wheels=[]
+            job.alerts=[]
+            job.notes=[]
+            with patch.object(runner,'api',return_value={'agents':[]}):
+                job.run()
+            self.assertTrue(job.path.with_suffix('.island.json').exists())
+            job.progress.assert_called_with('Остановка после измерений · обработка завершена')
+
     def test_first_autonomous_run(self):
         for wheels in [[1],[1,2]]:
             self.simulate(wheels,'together',True,'new')

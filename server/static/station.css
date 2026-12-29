@@ -133,3 +133,22 @@ dialog.wide{width:min(1120px,94vw)}dialog img{width:100%}.modalHead,.modalFoot{b
 .geoTable{position:relative;max-height:40vh;overflow:auto;margin-top:10px}
 .geoTable th{position:sticky;top:0;background:white}.geoTable td,.geoTable th{white-space:nowrap;padding:7px;font-size:13px}
 @media(max-width:780px){.geoMap{grid-template-columns:1fr;gap:10px}.geoMap svg{max-height:43vh}}
+
+#journal{background:white;border:1px solid var(--line);border-radius:16px;padding:16px;margin-bottom:18px;overflow-wrap:anywhere}
+#journalBody{margin-top:12px}
+#journal h3,#journal details{margin:16px 0 8px}
+#journal p{margin:6px 0;line-height:1.4}
+#journal summary{cursor:pointer;color:var(--teal);font-weight:600}
+#journal pre{max-height:320px;overflow:auto;background:var(--bg);padding:10px}
+.jEntry{width:100%;display:grid;grid-template-columns:1fr 1.5fr 1fr 1.2fr;text-align:left;font-size:14px;margin-top:6px;font-weight:400}
+.jEntry strong{color:var(--teal)}
+.jGrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0}
+.jGrid>div{background:#eff7f6;border-radius:10px;padding:10px}
+.jGrid b{display:block;font-size:18px;margin-top:4px}
+.jGrid small{color:var(--dim)}
+.jTable{overflow-x:auto}
+.jTable table{width:100%;text-align:left;border-collapse:collapse}
+.jTable td,.jTable th{padding:7px;border-bottom:1px solid var(--line)}
+.jWarn{color:#874309;background:#fff6e9;border-radius:9px;margin-top:12px;padding:8px 12px}
+@media(max-width:850px){.jEntry,.jGrid{grid-template-columns:1fr 1fr}.jGrid b{font-size:16px}.jTable{font-size:13px}}
+@media(max-width:730px){.toolbar .actions #series{grid-column:auto}}
