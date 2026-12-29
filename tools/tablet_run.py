@@ -10,6 +10,7 @@ import urllib.request
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'server'))
 import tablet
+import bmi_capture
 import rim_passport
 import station
 from bmi_cal import decode
@@ -495,8 +496,8 @@ class Trial:
     def read_journals(self):
         fields=("version rev group turns done bad a68 b68 a69 b69 radio_rev rounds formed "
                 "sent confirmed failed errors missing gaps deciC pauses").split()
-        logs={}
-        deadline=time.monotonic()+60
+        logs=self.island_logs={}
+        deadline=time.monotonic()+145
         while time.monotonic()<deadline:
             self.check_cancel()
             for a in api("state")["agents"]:
@@ -511,7 +512,7 @@ class Trial:
                 if (r["version"]==1 and r["rev"]==self.isolated[i][1] and r["group"]==self.group
                     and r["turns"]==round(self.config["seconds"]/PERIOD)):
                     logs[i]=r
-            self.progress(f"Журналы обода · {len(logs)}/{len(self.isolated)}")
+            self.progress(f"Выгрузка XYZ · журналов {len(logs)}/{len(self.isolated)}")
             if len(logs)==len(self.isolated):break
             time.sleep(1)
         missing=sorted(set(self.isolated)-set(logs))
@@ -532,6 +533,38 @@ class Trial:
                 self.notes.append(f"К{w} · журналов {len(rows)}/6 · подтверждений плат "
                                   f"{sum(r['confirmed'] for r in rows)}/{6*rows[0]['turns']} · "
                                   + (f"до {peak/10:.1f} °C" if peak>-1000 else "нет температуры"))
+
+    def analyze_archives(self):
+        self.progress('Обработка измерений')
+        for w in self.wheels:
+            self.check_cancel()
+            ids=self.ids[w]
+            rev=self.isolated[ids[0]][1]
+            folder=ROOT/str(rev)
+            info=dict(revision=rev,layout=self.config['layouts'][str(w)],gate='phase15',
+                      source=self.config['source'],wheel=w,group=self.group,
+                      journal_hits={str(i):[self.island_logs[i][k] for k in ('a68','b68','a69','b69')]
+                                    for i in ids if i in self.island_logs})
+            records=[dict(type='series',agents=ids,turns=round(self.config['seconds']/PERIOD))]
+            result=bmi_capture.export_capture(folder,info,records,autonomous=True)
+            if result['state']=='missing':
+                self.warn(f'К{w} · нет архива XYZ. Статистика простых недоступна')
+                continue
+            tablet.save(folder/'island-info.json',dict(info,series=records[0]))
+            a=result['analysis']
+            if not a['complete']:
+                self.warn(f'К{w} · неполный архив XYZ · '+', '.join(result['issues'][:6]))
+                continue
+            t=result['totals']
+            self.notes.append(f"К{w} · прямые {t['direct']} из {3*a['sector']} координат ({a['direct_pct']}%) · соседи −1 {t['minus']} / +1 {t['plus']}")
+            pct='—' if a['repeat_pct'] is None else str(a['repeat_pct'])+'%'
+            self.notes.append(f"Выбрано {a['selected']} · различных {a['distinct']} · повторов {a['repeats']} ({pct})")
+            self.notes.append(f"Общие у шести в {a['shared_intervals']} интервалах · пустых {a['empty_intervals']}")
+            if a['frequencies']:
+                self.notes.append('Частые простые · '+', '.join(f'{v} × {n}' for v,n in a['frequencies'][:5]))
+            if a['outliers'] is None:self.notes.append('Недостаточно вариации для оценки выбросов')
+            elif a['outliers']:self.warn(f"К{w} · проверьте интервалы {a['outliers']}")
+            else:self.notes.append('Выбросов частоты простых по правилу 6 MAD не обнаружено')
 
     def stop(self):
         errors=[]
@@ -573,7 +606,9 @@ class Trial:
                 else:self.experiment()
             finally:
                 self.stop()
-            if self.autonomous:self.read_journals()
+            if self.autonomous:
+                self.read_journals()
+                self.analyze_archives()
             self.progress('Обработка измерений')
             if self.config['prepare']:self.tune(steps)
             else:

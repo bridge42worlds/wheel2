@@ -2,7 +2,7 @@
 // Producer: acquisition core. Consumer: telemetry loop. Only ACK frees rows.
 namespace capture {
 struct Row { int64_t us; unsigned turn, channel; int16_t xyz[3]; unsigned mask; int angle; };
-constexpr unsigned capacity=8192, page=15;
+constexpr unsigned capacity=32768, page=15;
 static Row* rows;
 static unsigned segment, mixed, revision, written, acked, lost, totals[3], faults;
 static unsigned clipped[4],unlocked[4];

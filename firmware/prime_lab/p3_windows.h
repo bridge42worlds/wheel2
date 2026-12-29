@@ -30,6 +30,8 @@ void captureTemperature(float,unsigned);
 unsigned isolationRevision();
 void isolationLog(Out&);
 bool isolationDue();
+void beginUpload();
+bool uploadDone();
 bool capturePage(Out&,unsigned);
 void thresholdReport(Out&);
 #endif

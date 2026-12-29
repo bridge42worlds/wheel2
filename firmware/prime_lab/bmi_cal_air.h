@@ -165,8 +165,23 @@ unsigned isolationRevision(){ return bmi25::isolatedRevision; }
 bool isolationDue(){
   if(!bmi25::isolatedRevision)return false;
   const int64_t now=esp_timer_get_time();
-  if(now>=bmi25::reconnectAt){bmi25::commitLog();ESP.restart();}
+  if(now>=bmi25::reconnectAt)return false;
   return now>=bmi25::disconnectAt;
+}
+void beginUpload(){
+  bmi25::commitLog();
+  portENTER_CRITICAL(&bmi25::bwLock);
+  if(!bmi25::capture::finished){
+    bmi25::capture::finished=true;
+    bmi25::capture::faults=bmi25::bad+1;
+  }
+  portEXIT_CRITICAL(&bmi25::bwLock);
+}
+bool uploadDone(){
+  portENTER_CRITICAL(&bmi25::bwLock);
+  bool done=bmi25::capture::sealed;
+  portEXIT_CRITICAL(&bmi25::bwLock);
+  return done;
 }
 void captureTemperature(float temp,unsigned now){
   using namespace bmi25;

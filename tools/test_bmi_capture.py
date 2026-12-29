@@ -78,6 +78,60 @@ class Capture(unittest.TestCase):
         self.assertEqual(rows[0]['X'],'-3001')
         self.assertEqual(rows[0]['angle_deg'],'-7.5')
 
+    def test_autonomous_archive(self):
+        info=dict(source='direct',gate='phase15',layout=self.layout,revision=123)
+        records=[dict(type='series',agents=self.ids,turns=2)]
+        for i in self.ids:
+            p=dict(self.packet,id=i,fw="bmi-cal-air5",unlocked=[0]*4,sources=[1,1,1],
+                   rows=[[10,1,1,-487,65,-270,385,0]]+[[20,2,ch,0,0,0,0,0] for ch in (2,3,4)])
+            for _ in range(2):receive(self.root,p,{'ab':{'id':i}})
+        result=export_capture(self.folder,info,records,autonomous=True)
+        a=result['analysis']
+        self.assertTrue(a['complete'])
+        self.assertEqual((a['selected'],a['distinct'],a['repeats']),(6,1,5))
+        self.assertEqual(a['intervals'][0]['common'],[487])
+        self.assertEqual(a['empty_intervals'],1)
+        self.assertEqual(a['repeat_pct'],83.33)
+        self.assertEqual(a['direct_pct'],8.33)
+        wrong=dict(info,journal_hits={str(i):[1,1,1,2]})
+        self.assertIn(f'{i} sector count differs from journal',
+                      export_capture(self.folder,wrong,records,autonomous=True)['issues'])
+        self.assertEqual(result['radio_check'],'unobserved')
+        receive(self.root,dict(p,lost=1),{'ab':{'id':i}})
+        partial=export_capture(self.folder,info,records,autonomous=True)['analysis']
+        self.assertFalse(partial['complete'])
+        self.assertIsNone(partial['shared_intervals'])
+
+    def test_two_minute_island_report(self):
+        import tablet_run
+        trial=tablet_run.Trial.__new__(tablet_run.Trial)
+        trial.wheels=[1]
+        trial.ids={1:self.ids}
+        trial.group=2
+        trial.isolated={i:('test',123,'') for i in self.ids}
+        trial.config=dict(layouts={'1':self.layout},source='direct',seconds=120)
+        trial.path=self.root/'trial.json'
+        trial.notes,trial.alerts=[],[]
+        trial.island_logs={}
+        turns=136
+        rows=[[t*882353+j,t+1,j%4+1,-487,65,-270,385,0]
+              for t in range(turns) for j in range(68)]
+        for i in self.ids:
+            trial.island_logs[i]=dict.fromkeys(('a68','b68','a69','b69'),17*turns)
+            for first in range(0,len(rows),15):
+                last=int(first+15>=len(rows))
+                p=dict(self.packet,id=i,fw="bmi-cal-air5",unlocked=[0]*4,
+                       first=first,last=last,sources=[len(rows)]*3,rows=rows[first:first+15])
+                ack=receive(self.root,p,{'ab':{'id':i}})
+                self.assertEqual(ack,f"BCACK {i} 123 {first+len(p['rows'])+1} {last}".encode())
+        with patch.object(tablet_run,'ROOT',self.folder.parent):
+            trial.analyze_archives()
+        self.assertFalse(trial.alerts,trial.alerts)
+        report=json.loads((self.folder/'sources.json').read_text(encoding='utf8'))
+        self.assertEqual(report['analysis']['shared_intervals'],turns)
+        self.assertEqual(report['analysis']['selected'],6*len(rows))
+        self.assertIn(str(6*len(rows)), ' '.join(trial.notes))
+
     def test_unlocked_phase(self):
         p=dict(self.packet,fw="mpu-cal-air4",mixed=1,unlocked=[10,0,0,0],sources=[0,0,0],
                rows=[[10,1,1,13,0,0,1,36000]])

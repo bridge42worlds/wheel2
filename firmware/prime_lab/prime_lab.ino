@@ -956,7 +956,7 @@ static void build_tel(Out& o, const GenStats& g, const group::Stats& gs, uint32_
   const PrimeStats& p = g.p;
   add_head(o, "tel", seq, now);
 #ifdef BMI_CAL_AIR
-  add(o,",\"geo\":1,\"journal\":1,\"iso\":%u",p3::isolationRevision());
+  add(o,",\"geo\":1,\"journal\":1,\"archive\":1,\"iso\":%u",p3::isolationRevision());
   if(!c.run)p3::isolationLog(o);
 #endif
 #ifdef RIM_TACH
@@ -1777,8 +1777,9 @@ static void comms_task(void*) {
 #endif
   for (;;) {
 #ifdef BMI_CAL_AIR
+    static bool detached=false;
+    static uint32_t drainStart=0,drainTick=0,rejoinTick=0;
     if(p3::isolationDue()){
-      static bool detached=false;
       if(!detached){
         group::isolateRim(s_cur);
         uint8_t channel=WiFi.channel();
@@ -1796,6 +1797,36 @@ static void comms_task(void*) {
         thermal::update(temp);
       }
       delay(5);
+      continue;
+    }
+    // Stay silent through the final radio deadline. After it, retain PSRAM
+    // and service only the archive protocol until the last page is ACKed.
+    if(detached){
+      const uint32_t tick=millis();
+      if(!drainStart){
+        p3::beginUpload();
+        drainStart=rejoinTick=tick;
+        WiFi.setAutoReconnect(true);
+        esp_wifi_connect();
+      }
+      if(p3::uploadDone() || tick-drainStart>=120000){ESP.restart();continue;}
+      if(WiFi.status()!=WL_CONNECTED){
+        if(tick-rejoinTick>=5000){rejoinTick=tick;esp_wifi_connect();}
+      }else if(g_srv_port){
+        if(cmd.parsePacket()>0){
+          char ack[96]={};
+          cmd.read((uint8_t*)ack,sizeof ack-1);
+          if(cmd.remoteIP()==g_srv_ip && !strncmp(ack,"BCACK ",6))
+            p3::windowCommand(ack,agent::device_id());
+        }
+        if(tick-drainTick>=20){
+          drainTick=tick;
+          out.n=0;out.over=false;
+          add_head(out,"bxyz",seq,tick);
+          if(p3::capturePage(out,tick)){add(out,"}");if(!out.over)send_out(udp,out);}
+        }
+      }
+      delay(2);
       continue;
     }
 #endif

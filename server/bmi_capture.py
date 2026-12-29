@@ -71,7 +71,7 @@ def receive(data, packet, registry):
     return f"BCACK {agent} {rev} {end} {packet['last']}".encode()
 
 
-def export_capture(folder, info, records):
+def export_capture(folder, info, records, *, autonomous=False):
     path = folder/'capture.jsonl'
     if not path.exists():
         return {'state':'missing' if 'source' in info else 'legacy'}
@@ -168,7 +168,58 @@ def export_capture(folder, info, records):
                   source=info['source'],lsb=16384,range_g=2,agents=counts,issues=sorted(problems),
                   totals={k:sum(c[k] for c in counts.values()) for k in ('rows',*SOURCES)},
                   checked=checked,expected=expected,radio_missing=radio_missing,mismatches=mismatches)
+    if autonomous:
+        turns=records[0]['turns']
+        for a in agents:
+            if any(not 1<=r[1]<=turns for r in samples[a].values()):
+                problems.add(f'{a} interval outside plan')
+            hits=[by_place[places[a,ch]]['sector'] for ch in range(1,5)]
+            if not all(hits):problems.add(f'{a} missing sector data')
+            expected_hits=info.get('journal_hits',{}).get(str(a))
+            if expected_hits is not None and hits!=expected_hits:
+                problems.add(f'{a} sector count differs from journal')
+        result.update(state='partial' if problems else 'complete',issues=sorted(problems),
+                      checked=None,expected=None,radio_check='unobserved')
+        analysis=result['analysis']=island_statistics(samples,emitted,agents,turns,not problems)
+        axes=3*analysis['sector']
+        analysis['direct_pct']=round(100*result['totals']['direct']/axes,2) if axes and not problems else None
     if phase:
         result.update(gate='phase15',places=dict(by_place),unlocked=unlocked)
     (folder/'sources.json').write_text(json.dumps(result,indent=2),encoding='utf8')
+    return result
+
+
+def island_statistics(samples,emitted,agents,turns,complete):
+    """Count original agent contributions once, never the six retransmissions."""
+    from statistics import median
+    by_turn=Counter()
+    for a in agents:
+        for row in samples[a].values():
+            if -750<=row[7]<750:by_turn[row[1]]+=1
+    counts=Counter()
+    intervals=[]
+    for turn in range(1,turns+1):
+        groups=[emitted.get((turn,a),[]) for a in agents]
+        current=Counter(v for group in groups for v in group)
+        counts.update(current)
+        shared=Counter(v for group in groups for v in set(group))
+        intervals.append(dict(interval=turn,sector=by_turn[turn],selected=sum(current.values()),
+                              distinct=len(current),participants=sum(bool(g) for g in groups),
+                              common=sorted(v for v,n in shared.items() if n==len(agents)),
+                              repeated_across_agents=sum(n>=2 for n in shared.values())))
+    total=sum(counts.values())
+    result=dict(selected=total,distinct=len(counts),repeats=total-len(counts),
+                repeat_pct=round(100*(total-len(counts))/total,2) if total else None,
+                frequencies=counts.most_common(),intervals=intervals,sector=sum(by_turn.values()),
+                complete=complete,shared_intervals=None,empty_intervals=None,outliers=None)
+    if complete:
+        result.update(shared_intervals=sum(bool(r['common']) for r in intervals),
+                      empty_intervals=sum(r['selected']==0 for r in intervals))
+        # Descriptive flag only. Normalize for the number of in-sector samples.
+        rates={r['interval']:r['selected']/r['sector'] for r in intervals if r['sector']}
+        if len(rates)>=10:
+            mid=median(rates.values())
+            mad=median(abs(x-mid) for x in rates.values())
+            if mad>0:
+                result['outliers']=[k for k,v in rates.items() if abs(v-mid)>6*1.4826*mad]
     return result
