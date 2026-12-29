@@ -77,6 +77,7 @@ class Trial:
         self.armed={}
         self.isolated = {}
         self.autonomous = self.config.get("autonomous", False)
+        self.single68=self.autonomous and self.wheels==[1] and not self.config["prepare"]
         self.old=None
         self.geometry={}
         self.offsets={}
@@ -106,6 +107,7 @@ class Trial:
         return profile
 
     def ensure_calibration(self):
+        if self.single68:return
         missing=[w for w in self.wheels if not self.profile(w)]
         if not missing:return
         self.preflight()
@@ -192,6 +194,11 @@ class Trial:
         if self.autonomous and not self.config['prepare']:
             for w in self.wheels:
                 p=self.profile(w)
+                if self.single68:
+                    self.calibrated[w]=68
+                    if not p or p['target']!=68:
+                        self.notes.append('К1 · 68 об/мин · фаза по сигналу без поправок паспорта')
+                        continue
                 check(p,f'К{w} · отсутствует актуальный паспорт')
                 self.calibrated[w]=p['target']
                 self.geometry[w]=p['passport']
@@ -224,7 +231,9 @@ class Trial:
             self.check_cancel()
             check(math.isfinite(rpm) and 0<rpm<80,'Предел задания 80 об/мин')
             self.started=True
-            api('motors',dict(wheel=drive(w),mode='rpm',dir=1,rpm=rpm,flip=0,ramp=40))
+            command=dict(wheel=drive(w),mode='rpm',dir=1,rpm=rpm,flip=0,ramp=40)
+            if self.autonomous and w not in self.targets:command['trial_plan']=self.path.name
+            api('motors',command)
             self.targets[w]=rpm
 
     def watch(self):
@@ -256,6 +265,7 @@ class Trial:
             check(max(f['rpm'],f['peak_rpm'])<80,'Достигнут предел 80 об/мин')
             for a in f.get('missing',[]):
                 cause='охлаждение минимум 30 с' if a in f.get('cooling',[]) else 'пропуск связи'
+                if a in f.get('disagreeing',[]):cause='расхождение каналов · скорость по 20 датчикам'
                 self.warn(f'№{a} · {cause}')
             self.guards[w].check(f)
             rates[w]=f['rpm']
@@ -350,7 +360,7 @@ class Trial:
                 continue
             profile=tablet.load(ROOT/f'wheel-{w}.json')
             targets[w]=profile['target'] if profile.get('layout')==self.config['layouts'][str(w)] else 68
-        self.hold(targets,4,'Выход на рабочие обороты')
+        self.hold(targets,4,'Одна ступень · 68 об/мин · стабилизация и замер' if self.single68 else 'Выход на рабочие обороты')
         self.check_cancel()
         for key,level in self.config['fields'].items():
             if level:
@@ -479,7 +489,7 @@ class Trial:
         for w,values in readings.items():
             if values:
                 self.notes.append(f"К{w} · тахометр №{self.config['tach'][str(w)]} · "
-                                  f"{min(values):.2f}–{max(values):.2f} об/мин")
+                                  f"среднее {sum(values)/len(values):.2f} об/мин · {min(values):.2f}–{max(values):.2f} об/мин")
         self.notes.append("Изоляция завершена · ожидание журналов после остановки")
 
     def read_journals(self):
@@ -514,6 +524,10 @@ class Trial:
         for w in self.wheels:
             rows=[logs[i] for i in self.ids[w] if i in logs]
             if rows:
+                hits=sum(r[k] for r in rows for k in ("a68","b68","a69","b69"))
+                self.notes.append(f"К{w} · по полученным журналам · отсчётов в секторе {hits} · "
+                                  f"таблиц собрано {sum(r['formed'] for r in rows)} · "
+                                  f"отправлено {sum(r['sent'] for r in rows)}")
                 peak=max(r["deciC"] for r in rows)
                 self.notes.append(f"К{w} · журналов {len(rows)}/6 · подтверждений плат "
                                   f"{sum(r['confirmed'] for r in rows)}/{6*rows[0]['turns']} · "
@@ -535,7 +549,11 @@ class Trial:
             if observer.worker:observer.worker.join(1)
         if self.clock:attempt(lambda:api('bmi-cal',dict(action='clock-stop')))
         if self.started:
-            for _ in range(10):
+            # At 50 permille/s a full ramp down can take 20 s, plus telemetry.
+            pending=sys.exc_info()[1]
+            if pending is not None:self.warn(str(pending))
+            for _ in range(48):
+                self.progress('Ожидание остановки №10')
                 m=api('motors')
                 v=controller(m)
                 if not any(v['a']+v['b']) and all(x['mode']=='off' for x in m['wheels'].values()):

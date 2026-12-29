@@ -168,6 +168,77 @@ class TestRim(unittest.TestCase):
         self.m.tick()
         self.stopped()
 
+    def test_startup_tach(self):
+        import time
+        for case in ('moving','zero','expired','wrong','stale','lost','repeat','overspeed'):
+            with self.subTest(case=case):
+                self.setUp()
+                self.feed(0)
+                self.m.set(dict(wheel="a",mode="rpm",rpm=50,_trial_tach=29))
+                self.m.tick()
+                fault,start=self.m.rim_guard
+                self.m.rim_guard=(fault,start-(11 if case=='expired' else 5))
+                row=dict(id=30 if case=='wrong' else 29,ready=True,gyro=0.14 if case=='zero' else 7.412,
+                         at=time.time()-(3 if case=='stale' else 0))
+                self.m.tach_fn=lambda:[row]
+                self.feed(81 if case=='overspeed' else 0)
+                if case=='lost':self.now+=10
+                self.m.tick()
+                if case in ('moving','repeat'):
+                    self.assertEqual(self.m.st['a']['mode'],'rpm')
+                    self.feed(0 if case=='repeat' else 10)
+                    self.m.tick()
+                    if case=='moving':
+                        self.assertFalse(self.m.start_tach)
+                        self.assertEqual(self.m.st['a']['mode'],'rpm')
+                        continue
+                self.stopped()
+
+    def test_ramp_residuals(self):
+        from unittest.mock import patch
+        values=[[10,11,12,13,14,18,19,20,21,22] for _ in range(4)]
+        def agrees(rows):
+            with patch.object(bmi_rpm,'chord_rate',side_effect=sum(rows,[])):
+                return bmi_rpm.ramp_agreement([list(range(13))]*4,2)
+        self.assertTrue(agrees(values))
+        self.assertFalse(agrees(values[:3]+[[x+4 for x in values[3]]]))
+        self.assertFalse(agrees(values[:3]+[[13]*10]))
+
+    def test_isolate_single_disagreement(self):
+        def frame(n,broken=False):
+            p=packet(14,n*1000000)
+            p['fw']='bmi-cal-air5'
+            p['bc'][3]=91
+            if broken:
+                raw=bytearray.fromhex(p['bc'][5])
+                high=bytes.fromhex(packet(82,n*1000000)['bc'][5])
+                for k in range(0,len(raw),4*FRAME.size):
+                    raw[k:k+FRAME.size]=high[k:k+FRAME.size]
+                p['bc'][5]=raw.hex()
+            return p
+        for n in range(1,4):
+            for i in bmi_rpm.WHEEL1:self.rim.take(i,frame(n,i==28 and n==3),n)
+        r=self.rim.read(3)
+        self.assertEqual(r['count'],5)
+        self.assertEqual(r['disagreeing'],[28])
+        self.assertAlmostEqual(r['rpm'],14,places=1)
+        self.assertGreater(r['peak_rpm'],80)
+        self.assertEqual(r['fault'],0)
+        for n in range(4,10):
+            for i in bmi_rpm.WHEEL1:self.rim.take(i,frame(n,i==28),n)
+            r=self.rim.read(n)
+            self.assertEqual((r["count"],r["fault"]),(5,0))
+            self.assertAlmostEqual(r["rpm"],14,places=1)
+            self.assertGreater(r["peak_rpm"],80)
+        for i in bmi_rpm.WHEEL1:self.rim.take(i,frame(10),10)
+        r=self.rim.read(10)
+        self.assertEqual((r["count"],r["fault"]),(6,0))
+        self.assertAlmostEqual(r["rpm"],14,places=1)
+        self.rim.take(28,frame(11,True),11)
+        self.rim.take(27,frame(11,True),11)
+        self.assertIsNone(self.rim.read(11)["rpm"])
+        self.assertGreater(self.rim.fault,0)
+
     def test_stall(self):
         self.spin()
         self.m.rim_guard=(0,-100)

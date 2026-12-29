@@ -40,7 +40,18 @@ def channel_rates(points, isolated=None):
     return rates
 
 
-def channels(packet, isolated=None):
+def ramp_agreement(points, limit):
+    """Compare simultaneous residuals only if all channels show a rising trend."""
+    rows=[[chord_rate(a,b) for a,b in zip(q,q[LAG:])] for q in points]
+    if any(statistics.median(row[-5:])-statistics.median(row[:5])<=3 for row in rows):
+        return False
+    common=[statistics.median(column) for column in zip(*rows)]
+    offsets=[statistics.median(x-y for x,y in zip(row,common)) for row in rows]
+    means=[statistics.mean(row) for row in rows]
+    return max(offsets)-min(offsets)<=limit and max(means)-min(means)<=limit
+
+
+def channels(packet, isolated=None, suspect=None):
     mask, errors, frames = bmi_cal.decode(packet)
     if mask != 15 or len(frames) < 13:
         raise ValueError("incomplete")
@@ -56,8 +67,10 @@ def channels(packet, isolated=None):
         points.append(q)
     rates = channel_rates(points, isolated)
     rpm = statistics.median(rates)
-    if max(rates)-min(rates) > max(2.0, rpm*.12):
-        raise ValueError("disagreement")
+    limit=max(2.0,rpm*.12)
+    if max(rates)-min(rates)>limit and not ramp_agreement(points,limit):
+        if suspect is None:raise ValueError("disagreement")
+        suspect.append(max(rates))
     return rpm, errors, frames[-1][0][0][0]
 
 
@@ -72,6 +85,7 @@ class Rim:
         self.history = {}
         self.clocks = {}
         self.last_isolated = {}
+        self.suspect = {}
 
     def _sync(self, agent, bc):
         _, _, frames = bmi_cal.decode(bc)
@@ -164,13 +178,24 @@ class Rim:
             return
         try:
             isolated = []
-            rpm, errors, stamp = channels(packet.get("bc"), isolated)
+            suspect=[]
+            rpm, errors, stamp = channels(data, isolated, suspect if modern else None)
             if prev and stamp == prev[1]:
                 return  # replay cannot refresh the watchdog
             if prev and (stamp < prev[1] or errors != prev[2] or now-prev[0] > MAX_AGE):
                 self.fault += 1
                 self.history.pop(agent,None)
             self._sync(agent,packet["bc"])
+            if suspect:
+                # Repeated disagreement on one board still leaves the same five
+                # witnesses. Latch a second concurrent failure even between ticks.
+                if not prev or not data[3] or any(
+                        i!=agent and i in self.rows and now-self.rows[i][0]<=MAX_AGE
+                        for i in self.suspect):
+                    raise ValueError("multiple or unsynchronized disagreements")
+                self.suspect[agent]=suspect[0]
+            else:
+                self.suspect.pop(agent,None)
             if isolated:
                 self.last_isolated[agent] = isolated[0]
             self.rows[agent] = (now,stamp,errors,rpm)
@@ -185,7 +210,8 @@ class Rim:
             return None
         now = time.monotonic() if now is None else now
         fresh={i:v for i,(t,_,_,v) in self.rows.items() if v is not None and 0 <= now-t <= MAX_AGE}
-        ids=set(fresh)
+        excluded=set(fresh).intersection(self.suspect)
+        ids=set(fresh)-excluded
         if len(ids)==6 and self.modern==self.ids and all(self.history.get(i) for i in ids):
             ends={i:max(self.history[i])+self.clocks[i][1] for i in ids}
             slow={i for i in ids if max(ends.values())-ends[i]>1250000}
@@ -196,6 +222,7 @@ class Rim:
         result["last_isolated"] = self.last_isolated.copy()
         result.update(missing=sorted(self.ids-ids),cooling=sorted(self.cooling))
         degraded=len(ids)==5 and len(self.ids)==6 and self.modern==self.ids
+        if excluded:result["disagreeing"]=sorted(excluded)
         if not degraded and len(rates) != len(self.ids):
             result['reason'] = 'incomplete'
             return result
@@ -203,7 +230,7 @@ class Rim:
         # Keep the most recent estimates for overspeed and for the regulator.
         # Only the between-board residual is evaluated on a shared time interval.
         rpm = statistics.median(rates)
-        result['peak_rpm'] = max(fresh.values())
+        result['peak_rpm'] = max([*fresh.values(),*(self.suspect[i] for i in excluded)])
         result['board_rpm'] = {i: round(row[3],3) for i,row in self.rows.items() if i in ids}
         result['raw_spread'] = round(max(rates)-min(rates), 3)
         if aligned["state"] == "matched":

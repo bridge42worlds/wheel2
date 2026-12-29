@@ -55,6 +55,19 @@ class Layout(unittest.TestCase):
                 finally:
                     client.close()
 
+            with patch.object(monitor.motors, "freeze") as freeze:
+                self.assertFalse(api("/api/tablet-freeze",400,plan="x.plan")["ok"])
+                prefix=Path(tmp.name)/"trial"
+                monitor.tablet.save(prefix.with_suffix(".plan"),dict(autonomous=True,tach={"1":29},seconds=60))
+                with patch.multiple(monitor,_threshold_log=str(prefix)+".log",
+                                    _threshold_cancel=str(prefix)+".cancel"), patch.object(
+                                    monitor,"_threshold_process") as process:
+                    process.poll.return_value=None
+                    self.assertFalse(api("/api/tablet-freeze",400,plan="other.plan")["ok"])
+                    freeze.assert_not_called()
+                    self.assertTrue(api("/api/tablet-freeze",plan="trial.plan")["ok"])
+                    freeze.assert_called_once_with({"a":29},75)
+
             def check_doc(path, mime=None):
                 client = http.client.HTTPConnection(*server.server_address, timeout=10)
                 try:

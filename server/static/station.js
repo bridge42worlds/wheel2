@@ -587,7 +587,7 @@ function openTrial(prep){
   <label>Режим<select id="autonomy"><option value="normal">С записью</option><option value="island">Автономный обод</option></select></label>
   <div id="independentTach" hidden><details open><summary>Как пройдёт автономный опыт</summary>
   <ol><li>Проверьте крепление тахометра и выберите время. Для первого опыта — 1 минута, прямые простые, поле выключено.</li>
-  <li>Если паспорта нет, пульт сам настроит колесо без поля. Затем остановит его и снова разгонит до выбранных оборотов.</li>
+  <li>Для колеса 1 отдельно — одна ступень 68 об/мин, 10 секунд стабильного вращения и 4 секунды замера. Полный паспорт доступен через «Настроить колесо».</li>
   <li>После сверки тахометра ШИМ фиксируется. Метки даёт обод. №10, тахометр и сервер остаются на связи.</li>
   <li>По таймеру привод остановится. Дождитесь итогов со всех плат. При «Всё стоп» радиообмен обода может продолжаться до таймера.</li></ol>
   <a href="/docs/tablet.html" target="_blank" rel="noopener">Полная инструкция ↗</a></details>
@@ -637,6 +637,7 @@ function openTrial(prep){
         else if(used.has(id))issues.push('Нужны разные тахометры');
         used.add(id);
         const geo=current.geometry?.[w], target=current.tuned?.[w];
+        if(w===1&&wheels.length===1)return 'К1 · одна ступень 68 об/мин · '+(geo&&!geo.archive&&geo.target===68&&target===68?'с паспортом':'фаза по сигналу');
         return 'К'+w+' · '+(geo&&!geo.archive&&target&&geo.target===target?'паспорт · '+target+' об/мин':'автонастройка 50–72 об/мин, около 4 минут сверх опыта');
       });
       text('trialPreview',plan.join(' / '));

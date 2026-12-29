@@ -226,7 +226,7 @@ def tachometers(boards, now):
         bat = packet["battery"]
         good = (live and bat.get("n") and now - packet["battery_at"] < 3
                 and all(type(bat.get(k)) in (int,float) and math.isfinite(bat[k]) for k in ("v","i","q")))
-        rows.append(dict(id=board["id"], live=live, ready=ready, coil=board.get("fw")=="coil-bmi1",
+        rows.append(dict(id=board["id"], at=packet["at"], live=live, ready=ready, coil=board.get("fw")=="coil-bmi1",
                          gyro=values[4] if ready else None,
                          period=values[5] if ready and values[5]>0 else None,
                          errors=values[3] if ready else None,

@@ -4449,7 +4449,7 @@ class Handler(BaseHTTPRequestHandler):
                           "/api/static/baseline", "/api/ota",
                           "/api/usb", "/api/rest_rot", "/api/telemetry", "/api/ident", "/api/reboot", "/api/cmd", "/api/motors", "/api/coils",
                           "/api/battery", "/api/rig", "/api/fleet", "/api/clientlog", "/api/rimcal", "/api/safety",
-                          "/api/p3cal", "/api/bmi-cal", "/api/station"):
+                          "/api/p3cal", "/api/bmi-cal", "/api/station", "/api/tablet-freeze"):
             return self.send_error(404)
         try:
             n = int(self.headers.get("Content-Length", 0))
@@ -4564,7 +4564,21 @@ class Handler(BaseHTTPRequestHandler):
                     motors.freeze({("a" if k=="1" else "b"):v for k,v in plan["tach"].items()},plan["seconds"]+15)
                 return self.send_json({"ok":True})
             if u.path == "/api/motors":                 # моторы: {wheel, mode, dir, pwm, rpm, flip, ramp, wd} или {stop}
-                motors.set(body)
+                body.pop("_trial_tach",None)
+                if "trial_plan" in body:
+                    with _threshold_mutex:
+                        if (self.client_address[0] not in ("127.0.0.1","::1") or _threshold_process is None
+                                or _threshold_process.poll() is not None or os.path.exists(_threshold_cancel)
+                                or body["trial_plan"]!=os.path.basename(_threshold_log[:-4]+".plan")):
+                            raise ValueError("Нет активного плана разгона")
+                        plan=tablet.load(_threshold_log[:-4]+".plan")
+                        key={"a":"1","b":"2"}.get(body.get("wheel"))
+                        if not plan.get("autonomous") or key not in plan["tach"]:
+                            raise ValueError("Нет тахометра для разгона")
+                        body["_trial_tach"]=plan["tach"][key]
+                        motors.set(body)
+                else:
+                    motors.set(body)
                 return self.send_json({"ok": True, **motors_state()})
             if u.path == "/api/ota":
                 return self.send_json({"ok": True, **ota_start(body.get("targets", "all"), bool(body.get("force")))})

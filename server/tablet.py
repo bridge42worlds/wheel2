@@ -4,6 +4,8 @@ import math
 import os
 from pathlib import Path
 import statistics
+import tempfile
+import time
 from bmi_layout import wheel_layout
 
 
@@ -49,9 +51,20 @@ def plan(body):
 def save(path, obj):
     path=Path(path)
     path.parent.mkdir(exist_ok=True,parents=True)
-    temp=path.with_suffix('.tmp')
-    temp.write_text(json.dumps(obj,ensure_ascii=False,allow_nan=False),encoding='utf8')
-    os.replace(temp,path)
+    payload=json.dumps(obj,ensure_ascii=False,allow_nan=False)
+    with tempfile.NamedTemporaryFile(dir=path.parent,prefix=path.name+'.',suffix='.tmp',delete=False) as f:
+        temp=Path(f.name)
+    try:
+        temp.write_text(payload,encoding='utf8')
+        for attempt in range(10):
+            try:
+                os.replace(temp,path)
+                return
+            except PermissionError:
+                if attempt==9:raise
+                time.sleep(min(.005*2**attempt,.05))
+    finally:
+        temp.unlink(missing_ok=True)
 
 
 def load(path):

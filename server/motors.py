@@ -75,6 +75,7 @@ class Motors:
         self.rim_clock = None
         self.rim_report = None
         self.rim_stop = None
+        self.start_tach = {}
         self.tach_fn = lambda: []
         self.frozen = {}
         self.freeze_until = 0
@@ -113,6 +114,7 @@ class Motors:
             if self.frozen and not body.get("stop"):
                 raise ValueError("Автономный опыт · доступна остановка")
             if body.get("stop"):
+                self.start_tach.clear()
                 self.frozen.clear()
                 for s in self.st.values():
                     s["mode"], s["i"], s["flip"] = "off", 0.0, 0.0
@@ -158,6 +160,9 @@ class Motors:
                 if w not in self.st:
                     raise ValueError("wheel: a (колесо 1) или b (колесо 2)")
                 s = self.st[w]
+                self.start_tach.pop(w,None)
+                if s["mode"]=="off" and body.get("mode")=="rpm" and body.get("_trial_tach"):
+                    self.start_tach[w]=(body["_trial_tach"],time.time())
                 if "mode" in body:
                     if body["mode"] not in MODES:
                         raise ValueError("mode: off, pwm, rpm или zerog")
@@ -246,7 +251,7 @@ class Motors:
             self.frozen = pending
             self.freeze_until = time.monotonic()+seconds
 
-    def _check_rim(self, report, now, wheel="a"):
+    def _check_rim(self, report, now, wheel="a", tach_rows=()):
         if wheel=="a":
             self.rim_report=report
             guard,group=self.rim_guard,self.rim_clock
@@ -269,6 +274,20 @@ class Motors:
         generation, started=guard
         rpm=report.get("rpm") if report else None
         reason=None
+        # Only bridge initial rim latency with a new, independent motion sample.
+        moving=False
+        if wheel in self.start_tach:
+            agent,last=self.start_tach[wheel]
+            rows=[r for r in tach_rows if r["id"]==agent and r.get("ready") and not r.get("coil")]
+            if now-started>=10 or mode!="rpm" or (rpm is not None and rpm>=2):
+                self.start_tach.pop(wheel,None)
+            elif len(rows)==1:
+                row=rows[0]
+                at=row.get("at",0)
+                gyro=row.get("gyro")
+                if at>last and 0<=time.time()-at<1.5 and gyro is not None and math.isfinite(gyro):
+                    self.start_tach[wheel]=(agent,at)
+                    moving=2<=gyro<min(77.5,requested+max(3.,requested*.15))
         if rpm is None or not math.isfinite(rpm):
             reason=(report or {}).get("reason") or "lost"
         elif wheel not in self.frozen and group!=clock:
@@ -279,7 +298,7 @@ class Motors:
             reason="overspeed"
         elif mode=="rpm" and report.get("peak_rpm",rpm)>requested+max(3.,requested*.15):
             reason="overspeed"
-        elif now-started>4 and rpm<2 and abs(self.st[wheel]["duty"])>=100:
+        elif now-started>4 and rpm<2 and abs(self.st[wheel]["duty"])>=100 and not moving:
             reason="stall"
         if reason:
             self.frozen.clear()
@@ -317,9 +336,9 @@ class Motors:
                     report=reading
                 else:
                     other=reading
-            self._check_rim(report, time.monotonic())
+            self._check_rim(report, time.monotonic(),tach_rows=tach_rows)
             if self.rim2_fn:
-                self._check_rim(other, time.monotonic(),"b")
+                self._check_rim(other, time.monotonic(),"b",tach_rows)
             self.phase_meas = pm
             leaders = list(self.st) if self.pair == "free" else ["a"]
             for w in leaders:                                  # смена направления по таймеру

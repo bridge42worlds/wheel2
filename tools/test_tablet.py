@@ -160,12 +160,26 @@ class Tablet(unittest.TestCase):
                 with self.subTest(wheels=wheels,mode=mode):
                     self.simulate(wheels,mode,True)
 
+    def test_status_sharing_violation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/'trial.status'
+            tablet.save(path,dict(n=1))
+            replace=tablet.os.replace
+            attempts=[]
+            def transient(src,dst):
+                attempts.append(1)
+                if len(attempts)<3:raise PermissionError()
+                replace(src,dst)
+            with patch.object(tablet.os,'replace',side_effect=transient):tablet.save(path,dict(n=2))
+            self.assertEqual(tablet.load(path),dict(n=2))
+            self.assertEqual(list(path.parent.glob('*.tmp')),[])
+
     def test_first_autonomous_run(self):
         for wheels in [[1],[1,2]]:
             self.simulate(wheels,'together',True,'new')
 
     def test_incomplete_autocalibration(self):
-        self.simulate([1],'independent',True,'incomplete')
+        self.simulate([2],'independent',True,'incomplete')
 
     def simulate(self,wheels,mode,island=False,calibration=None):
         tmp=tempfile.TemporaryDirectory()
@@ -261,17 +275,18 @@ class Tablet(unittest.TestCase):
                 self.assertTrue(all(x['mode']=='off' for x in motors.values()))
                 return
             trial.run()
-            self.assertEqual(analysis.call_count,len(wheels) if calibration else 0)
+            self.assertEqual(analysis.call_count,len(wheels) if calibration and wheels!=[1] else 0)
         self.assertTrue(all(x['mode']=='off' for x in motors.values()))
         self.assertTrue(all(x['state']=='off' for x in coils.values()))
         if island:
             observer.assert_not_called()
             self.assertEqual(len(tablet.load(path.with_suffix(".island.json"))["agents"]),len(trial.allids))
             self.assertEqual(set(ack),set(trial.allids))
+            self.assertTrue(any("отсчётов в секторе 540" in n and "отправлено 102" in n for n in trial.notes))
             self.assertFalse(any(line.startswith('BWM') for line in messages))
         for line in messages:
             if line.startswith(('BCISO ','BCEXP ','BCRES ')) and line.split()[2]!='0':
-                self.assertEqual(line.split()[9:],['25','50','75','100'])
+                self.assertEqual(line.split()[9:],[] if calibration and wheels==[1] else ['25','50','75','100'])
         epochs={line.split()[6] for line in messages if line.startswith('BCISO' if island else 'BCEXP') and line.split()[2]!='0'}
         self.assertEqual(len(epochs),1 if mode=='together' else len(wheels))
 
