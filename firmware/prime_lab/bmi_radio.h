@@ -31,7 +31,7 @@ struct NowInbox {
     memcpy(&f.packet,data,len);
     __atomic_store_n(&writeAt,next,__ATOMIC_RELEASE);
   }
-  void drain(wheel::Radio& r){
+  template<class R> void drain(R& r){
     for(unsigned j=0;j<depth-1;j++){
       unsigned pos=__atomic_load_n(&readAt,__ATOMIC_RELAXED);
       if(pos==__atomic_load_n(&writeAt,__ATOMIC_ACQUIRE))return;
@@ -59,6 +59,12 @@ struct RadioBuffers {
   wheel::Packet pkt;
   wheel::Batch tx,rx;
   NowInbox queue;
+#ifdef BMI_CAL_AIR
+  wheel::PulseCapture collector;
+  wheel::PulseRadio pulse;
+  wheel::PulseLog history[wheel::pulseLimit];
+  unsigned traceRev=0,traceCount=0;
+#endif
 };
 static RadioBuffers* buffers;
 static unsigned requestedSlot=6;
@@ -122,9 +128,33 @@ static void radioTask(void*){
   uint32_t due=0;
 #endif
   WheelLink link;
+#ifdef BMI_CAL_AIR
+  auto& pr=buffers->pulse;
+  bool burst=false;
+  int64_t epochLocal=0;
+#endif
   __atomic_store_n(&inbox,&buffers->queue,__ATOMIC_RELEASE);
   for(;;){
+#ifdef BMI_CAL_AIR
+    // A pending list never preempts an active burst. A reset always does.
+    if((!pr.busy || (xQueuePeek(mailbox,&b,0)&&!b.rev)) && xQueueReceive(mailbox,&b,0)){
+      burst=b.rev&&b.pulse.span;
+      if(burst){
+        if(pr.rev!=b.rev){
+          portENTER_CRITICAL(&bwLock);
+          buffers->traceRev=b.rev;buffers->traceCount=0;
+          portEXIT_CRITICAL(&bwLock);
+        }
+        pr.feed(b);
+        int64_t off=0;
+        vl::calClock(off);
+        epochLocal=b.epoch-off;
+        buffers->queue.selectMode(b);
+      }else{
+        pr.busy=false;pr.rev=0;
+#else
     if(xQueueReceive(mailbox,&b,0)){
+#endif
       if(b.rev!=r.rev){
         memset(&r,0,sizeof r);
       }
@@ -135,7 +165,33 @@ static void radioTask(void*){
       pending=b.rev && b.turn>1;
       due=b.at+((5-b.slot)*b.period+3000)/6000+15;
 #endif
+#ifdef BMI_CAL_AIR
+      }
+#endif
     }
+#ifdef BMI_CAL_AIR
+    if(burst){
+      if(pr.busy){
+        int64_t off=0;
+        if(vl::calClock(off)==pr.group && !pr.base)epochLocal=pr.epoch-off;
+        unsigned ms=unsigned(max(int64_t(0),esp_timer_get_time()-epochLocal)/1000);
+        pr.now=ms;
+        buffers->queue.drain(pr);
+        if(pr.poll(ms,pkt))pr.result(pkt,group::wheelSend((const uint8_t*)&pkt,pkt.size()));
+        if(!pr.busy){
+          portENTER_CRITICAL(&bwLock);
+          if(pr.seq<=wheel::pulseLimit){
+            buffers->history[pr.seq-1]=pr.log;
+            buffers->traceCount=pr.seq;
+          }
+          radioTiming.missing=pr.missing;
+          stats={pr.rev,pr.seq,pr.formed,pr.sent,pr.failed,0,0,pr.errors,pr.confirmed,pr.total,pr.hash,pr.ready!=0};
+          portEXIT_CRITICAL(&bwLock);
+        }
+      }
+      delay(1);continue;
+    }
+#endif
 #ifdef BMI_SIM
     if(pending && int32_t(millis()-due)>=0){
       r.begin(b.turn-1,due);pending=false;

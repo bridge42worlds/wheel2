@@ -8,6 +8,9 @@
 #ifdef BMI_RADIO
 #include <WiFiUdp.h>
 #include "bmi_wheel.h"
+#ifdef BMI_CAL_AIR
+#include "bmi_pulse.h"
+#endif
 #endif
 #ifdef BMI_CAL
 #include "volley.h"

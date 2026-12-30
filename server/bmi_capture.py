@@ -27,7 +27,21 @@ def classify(xyz):
     return mask, values
 
 
+TRACE = 1 << 30
+
 def validate(p):
+    if 'trace' in p:
+        if (p['type']!='bxyz' or p['fw'] not in PHASE_FW or p['last']!=0 or
+                any(type(p[k])!=int or p[k]<0 for k in ('id','run','first','mixed')) or not p['run']
+                or not isinstance(p['trace'],list) or not 1<=len(p['trace'])<=12
+                or not TRACE<=p['first']<=TRACE+512-len(p['trace'])
+                or any(not isinstance(row,list) or len(row)!=6 or
+                       any(type(x)!=int or not 0<=x<2**32 for x in row) for row in p['trace'])):
+            raise ValueError('pulse trace')
+        return
+    if 'pulse' in p and (not isinstance(p['pulse'],list) or len(p['pulse'])!=5
+                         or any(type(v)!=int or not 0<=v<=512 for v in p['pulse'])):
+        raise ValueError('pulse settings')
     phase = p['fw'] in PHASE_FW
     if (p['type']!='bxyz' or p['fw'] not in ('bmi-cal-air2','bmi-cal-air3','mpu-cal-air3',*PHASE_FW) or p['lsb']!=16384 or p['range_g']!=2
             or not isinstance(p['rows'],list) or len(p['rows'])>20
@@ -51,7 +65,7 @@ def validate(p):
         us,turn,ch,*xyz,mask = row[:7]
         if phase and not (-18000<=row[7]<=18000 or row[7]==36000):
             raise ValueError('angle')
-        if (not 1<=ch<=4 or not 1<=turn<=3000 or abs(us)>3_000_000_000
+        if (not 1<=ch<=4 or not (0 if "pulse" in p else 1)<=turn<=3000 or abs(us)>3_000_000_000
                 or any(not -32768<=x<=32767 for x in xyz)
                 or (not below(xyz) and not (phase and -750<=row[7]<750)) or classify(xyz)[0]!=mask):
             raise ValueError('capture data')
@@ -67,7 +81,7 @@ def receive(data, packet, registry):
     folder.mkdir(parents=True, exist_ok=True)
     with (folder/'capture.jsonl').open('a', encoding='utf8') as f:
         f.write(json.dumps(packet,separators=(',',':'))+'\n')
-    end = packet['first']+len(packet['rows'])+1
+    end = packet['first']+len(packet.get('trace',packet.get('rows')))+1
     return f"BCACK {agent} {rev} {end} {packet['last']}".encode()
 
 
@@ -83,6 +97,8 @@ def export_capture(folder, info, records, *, autonomous=False):
     unlocked={}
     phase=info.get('gate')=='phase15'
     mixed = info['source']=='mixed'
+    pulse=info.get('pulse')
+    trace,closed={},{}
     with path.open(encoding='utf8') as f:
         for line in f:
             try:
@@ -95,6 +111,15 @@ def export_capture(folder, info, records, *, autonomous=False):
             if p['run']!=info['revision'] or a not in agents or p['mixed']!=mixed or (p['fw'] in PHASE_FW)!=phase:
                 problems.add('unexpected run, agent or mode')
                 continue
+            if 'trace' in p:
+                for i,row in enumerate(p['trace'],p['first']-TRACE+1):
+                    if not pulse or trace.setdefault((i,a),row)!=row:problems.add(f'{a} conflicting trace')
+                continue
+            if pulse:
+                if p.get('pulse',[])[:4]!=[pulse['span'],pulse['passes'],int(pulse['unique']),pulse['step']]:
+                    problems.add(f'{a} pulse mismatch')
+                elif p['last']:closed[a]=p['pulse'][4]
+            elif 'pulse' in p:problems.add('unexpected pulse')
             stream=segments[a].setdefault(p.get("segment",0),len(segments[a]))
             if stream:problems.add(f'{a} restarted')
             for index,row in enumerate(p['rows'], p['first']):
@@ -108,6 +133,8 @@ def export_capture(folder, info, records, *, autonomous=False):
                 final = (p['first']+len(p['rows']),p['sources'],p['lost'],p['bad'],p['clipped'])
                 if finals.setdefault(a,final)!=final:
                     problems.add(f'{a} conflicting end')
+    cycles=min((closed.get(a,0) for a in agents),default=0) if pulse else records[0]['turns']
+    if pulse and not cycles:problems.add('no complete pulse cycle')
     emitted = defaultdict(list)
     counts = {}
     with ((folder/'signed-xyz.csv').open('w', newline='',encoding='utf-8-sig') as raw,
@@ -159,19 +186,21 @@ def export_capture(folder, info, records, *, autonomous=False):
             key = (r['turn'],a)
             if local is None:
                 radio_missing.append(key)
-            elif local!=emitted[key]:
+            elif local!=(list(dict.fromkeys(emitted[key])) if pulse and pulse['unique'] else emitted[key]):
                 mismatches.append(key)
             else:
                 checked+=1
-    expected = records[0]['turns']*len(agents)
+    expected = cycles*len(agents)
     result = dict(state='partial' if problems or mismatches or checked!=expected else 'complete',
                   source=info['source'],lsb=16384,range_g=2,agents=counts,issues=sorted(problems),
                   totals={k:sum(c[k] for c in counts.values()) for k in ('rows',*SOURCES)},
                   checked=checked,expected=expected,radio_missing=radio_missing,mismatches=mismatches)
+    if pulse:
+        result['pulse_report']=pulse_report(folder,agents,pulse,cycles,closed,trace,emitted)
     if autonomous:
         turns=records[0]['turns']
         for a in agents:
-            if any(not 1<=r[1]<=turns for r in samples[a].values()):
+            if not pulse and any(not 1<=r[1]<=turns for r in samples[a].values()):
                 problems.add(f'{a} interval outside plan')
             hits=[by_place[places[a,ch]]['sector'] for ch in range(1,5)]
             if not all(hits):problems.add(f'{a} missing sector data')
@@ -180,6 +209,18 @@ def export_capture(folder, info, records, *, autonomous=False):
                 problems.add(f'{a} sector count differs from journal')
         result.update(state='partial' if problems else 'complete',issues=sorted(problems),
                       checked=None,expected=None,radio_check='unobserved')
+        if pulse:
+            # Keep statistical bins comparable with historical runs. Include
+            # edge passages and all multiplicities, independently of AIR policy.
+            bins=defaultdict(dict)
+            values=defaultdict(list)
+            for a in agents:
+                for idx,row in samples[a].items():
+                    k=max(1,min(turns,1+row[0]//882353))
+                    bins[a][idx]=[row[0],k,*row[2:]]
+                    if -750<=row[7]<750:
+                        values[k,a].extend(v for _,s,v in classify(row[3:6])[1] if mixed or s=='direct')
+            samples,emitted=bins,values
         analysis=result['analysis']=island_statistics(samples,emitted,agents,turns,not problems)
         axes=3*analysis['sector']
         analysis['direct_pct']=round(100*result['totals']['direct']/axes,2) if axes and not problems else None
@@ -223,3 +264,43 @@ def island_statistics(samples,emitted,agents,turns,complete):
             if mad>0:
                 result['outliers']=[k for k,v in rates.items() if abs(v-mid)>6*1.4826*mad]
     return result
+
+def pulse_report(folder,agents,config,cycles,closed,trace,emitted):
+    """Queue timestamps, not antenna timestamps. Only complete passes count."""
+    passes=config['passes']
+    spans=[]
+    delays=[]
+    queued=heard=full=attempts=entries=0
+    with (folder/'pulse.csv').open('w',newline='',encoding='utf-8-sig') as f:
+        out=csv.writer(f)
+        out.writerow(['cycle','agent','closed_ms','first_queue_ms','values','passes_queued',
+                      'passes_heard_all','flags','expected_values'])
+        for k in range(1,max(closed.values(),default=0)+1):
+            values=[n for a in agents for n in emitted[k,a]]
+            size=len(set(values)) if config['unique'] else len(values)
+            times=[]
+            ends=[]
+            good=k<=cycles
+            if good:entries+=size
+            for a in agents:
+                row=trace.get((k,a))
+                out.writerow([k,a,*(row or ['']*6),size if k<=cycles else ''])
+                if not row:
+                    good=False
+                    continue
+                end,first,n,q,h,flags=row
+                if k>cycles:continue
+                attempts+=1
+                queued+=q
+                heard+=h
+                if first:
+                    times.append(first)
+                    ends.append(end)
+                good &= bool(first and n==size and q==passes and h==passes and not flags)
+            if good:full+=1
+            if len(times)==len(agents):
+                spans.append(max(times)-min(times))
+                delays.append(min(times)-max(ends))
+    return dict(cycles=cycles,closed=closed,complete=full,records=attempts,
+                entries=entries,expected=passes*cycles*len(agents),queued=queued,heard=heard,
+                max_skew_ms=max(spans,default=None),delay_ms=[min(delays),max(delays)] if delays else None)

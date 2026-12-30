@@ -205,7 +205,7 @@ def _wheel_agents(rows, sources, now):
         if mag:
             age = max(0, now-mag["t"])
             mag = dict(mag, age=round(age, 1), fresh=age < 15)
-        agents.append(dict(agent=agent, live=live, fw=fw, temp=temp, bc=bc, magnetometer=mag,
+        agents.append(dict(agent=agent, live=live, fw=fw, pulse=(a.get("values") or {}).get("pulse")==1, temp=temp, bc=bc, magnetometer=mag,
                            sensor_model=bmi_cal.FW_MODELS.get(fw),
                            bw=bw if isinstance(bw, dict) else None,
                            places=[dict(place=place, channel=ch, name=CHANNELS[ch-1])

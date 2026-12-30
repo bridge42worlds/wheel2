@@ -147,6 +147,9 @@ class Trial:
                 device=fleet.get(a,{})
                 check(device.get('age') is not None and device['age']<3 and device.get('fw') in ('bmi-cal-air4','mpu-cal-air4','bmi-cal-air5','mpu-cal-air5'),
                       f'№{a} · нужна связь и прошивка cal-air4 или cal-air5')
+                if self.config.get('pulse') and not self.config['prepare']:
+                    check((device.get('values') or {}).get('pulse')==1,
+                          f'№{a} · обновите cal-air5 с импульсным режимом или выберите прежний таймер')
                 versions.add(device['fw'])
             check(len(versions)==1,'Разные модели в одной группе')
         if self.autonomous:
@@ -353,6 +356,10 @@ class Trial:
 
     def correction(self,agent):
         values=getattr(self,"offsets",{}).get(agent)
+        p=self.config.get("pulse")
+        if p:
+            offsets=" ".join(map(str,values or [0]*4))
+            return f" {offsets} P{p['span']} {p['passes']} {int(p['unique'])} {p['step']}"
         return " "+" ".join(map(str,values)) if values else ""
 
     def experiment(self):
@@ -364,6 +371,10 @@ class Trial:
             profile=tablet.load(ROOT/f'wheel-{w}.json')
             targets[w]=profile['target'] if profile.get('layout')==self.config['layouts'][str(w)] else 68
         self.measurement=dict(targets=targets,group=self.group)
+        pulse=self.config.get('pulse')
+        if pulse:
+            unit='с' if pulse['span']>=30 else 'об.'
+            self.notes.append(f"Импульсы · {pulse['span']} {unit} · {pulse['passes']} проходов · шаг {pulse['step']} мс")
         self.hold(targets,4,'Одна ступень · 68 об/мин · стабилизация и замер' if self.single68 else 'Выход на рабочие обороты')
         self.check_cancel()
         for key,level in self.config['fields'].items():
@@ -385,8 +396,8 @@ class Trial:
             rev=base+lane
             members=[fleet[i] for i in self.ids[w]]
             observer=Observer()
-            profile=f"phase15-2g-{source}"
-            error=observer.start('data',rev,[(v['id'],v['ip'],'') for v in members],turns,profile,
+            profile=("pulse-" if pulse else "")+f"phase15-2g-{source}"
+            error=observer.start('data',rev,[(v['id'],v['ip'],'') for v in members],512 if pulse else turns,profile,
                                  'from_supply',mode='N1',bridge_ip=self.bridge,port=39724+lane)
             check(not error,error)
             self.streams[w]=(lane,rev,members,observer)
@@ -414,7 +425,7 @@ class Trial:
             a=begin+shift
             b=a+turns*PERIOD
             meta=Path('data/bmi-cal-runs')/f'{rev}-threshold-experiment.json'
-            tablet.save(meta,dict(revision=rev,wheel=w,capture_start=a,capture_end=b,source=source,gate="phase15",
+            tablet.save(meta,dict(revision=rev,wheel=w,capture_start=a,capture_end=b,source=source,pulse=pulse,gate="phase15",
                                   passport=self.geometry.get(w),clock_group=self.group,epoch_us=epoch+round(shift*1e6),static_names=static_names,
                                   layout=self.config['layouts'][str(w)],rpm=targets[w],settings=self.config))
             self.armed[w]=(meta,b)
@@ -425,10 +436,11 @@ class Trial:
                     self.send(v['ip'],f"BCEXP {v['id']} {rev} {self.group} {slot} {turns} {epoch+round(shift*1e6)} {int(source=='mixed')} {round(60e6/targets[w])}"+self.correction(v["id"]))
                 time.sleep(.1)
         finish=max(b for _,b in self.armed.values())
+        if pulse:self.pulse_end=finish
         self.measurement.update(start=begin,revisions={w:v[1] for w,v in self.streams.items()})
         last_retry=begin
         while time.time()<finish+2.5:
-            if last_retry+4<time.time()<finish-1:
+            if not pulse and last_retry+4<time.time()<finish-1:
                 self.check_cancel()
                 last_retry=time.time()
                 for ip,line in resume.values():self.send(ip,line)
@@ -527,10 +539,11 @@ class Trial:
         missing=sorted(set(self.isolated)-set(logs))
         tablet.save(self.path.with_suffix(".island.json"),dict(agents=logs,missing=missing))
         if missing:self.warn(f"Не получены журналы {missing}")
+        burst=self.config.get("pulse")
         for i,r in sorted(logs.items()):
-            if (r["rev"]!=r["radio_rev"] or r["done"]!=r["turns"] or r["confirmed"]!=r["turns"]
+            if (r["rev"]!=r["radio_rev"] or r["done"]!=r["turns"] or r["confirmed"]!=(r["rounds"] if burst else r["turns"]) or not r["rounds"]
                 or r["bad"] or r["pauses"] or r["errors"]):
-                self.warn(f"№{i} · подтверждено {r['confirmed']}/{r['turns']} · пауз {r['pauses']}")
+                self.warn(f"№{i} · подтверждено {r['confirmed']}/{r['rounds'] if burst else r['turns']} · пауз {r['pauses']}")
         for w in self.wheels:
             rows=[logs[i] for i in self.ids[w] if i in logs]
             if rows:
@@ -540,7 +553,7 @@ class Trial:
                                   f"отправлено {sum(r['sent'] for r in rows)}")
                 peak=max(r["deciC"] for r in rows)
                 self.notes.append(f"К{w} · журналов {len(rows)}/6 · подтверждений плат "
-                                  f"{sum(r['confirmed'] for r in rows)}/{6*rows[0]['turns']} · "
+                                  f"{sum(r['confirmed'] for r in rows)}/{sum(r['rounds'] for r in rows) if burst else 6*rows[0]['turns']} · "
                                   + (f"до {peak/10:.1f} °C" if peak>-1000 else "нет температуры"))
 
     def analyze_archives(self):
@@ -550,7 +563,7 @@ class Trial:
             rev=self.isolated[ids[0]][1]
             folder=ROOT/str(rev)
             info=dict(revision=rev,layout=self.config['layouts'][str(w)],gate='phase15',
-                      source=self.config['source'],wheel=w,group=self.group,
+                      source=self.config['source'],pulse=self.config.get("pulse"),wheel=w,group=self.group,
                       journal_hits={str(i):[self.island_logs[i][k] for k in ('a68','b68','a69','b69')]
                                     for i in ids if i in self.island_logs})
             records=[dict(type='series',agents=ids,turns=round(self.config['seconds']/PERIOD))]
@@ -559,6 +572,7 @@ class Trial:
                 self.warn(f'К{w} · нет архива XYZ. Статистика простых недоступна')
                 continue
             tablet.save(folder/'island-info.json',dict(info,series=records[0]))
+            self.notes.extend(tablet.pulse_notes(result))
             a=result['analysis']
             if not a['complete']:
                 self.warn(f'К{w} · неполный архив XYZ · '+', '.join(result['issues'][:6]))
@@ -581,6 +595,15 @@ class Trial:
             except Exception as exc:errors.append(str(exc))
         if self.started:attempt(lambda:api('motors',{'stop':True}))
         if self.field:attempt(lambda:api('coils',{'off':True}))
+        # The drive and fields have already been commanded off. Do not cancel
+        # the tail of a multi-fragment burst on a normal completion.
+        if getattr(self,'pulse_end',0) and sys.exc_info()[1] is None and not errors:
+            tail=15 if self.config['pulse']['span']>=5 else 3
+            deadline=time.monotonic()+min(tail,max(0,self.pulse_end+tail-time.time()))
+            while not errors and time.monotonic()<deadline:
+                if self.path.with_suffix('.cancel').exists():break
+                attempt(lambda:self.progress('Завершение импульсов и выгрузка журналов'))
+                time.sleep(.2)
         for agent,(ip,_,_) in self.isolated.items():
             attempt(lambda:self.send(ip,f"BCEXP {agent} 0 0 0 0 0"))
         for lane,rev,members,observer in self.streams.values():

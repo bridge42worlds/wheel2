@@ -593,6 +593,18 @@ function openTrial(prep){
   <div id="trialReady" hidden></div>
   ${prep?'<p>Для паспорта — 50 и 58 об/мин. Для выбора скорости — от 64 до 72 об/мин с шагом 2. После стабилизации сравним окна всех 24 датчиков и сохраним лучшую уставку.</p>':`
   <label>Простые в эфире<select id="autoSource"><option value="direct">Только прямые</option><option value="mixed">Прямые и соседи чётных ±1</option></select></label>
+  <fieldset><legend>Передача таблиц</legend>
+  <label>Цикл<select id="pulseMode"><option value="pulse">Основной · 1 оборот × 16</option><option value="control">Контроль · 1 оборот × 1</option><option value="long">Длинная накачка · 5 оборотов × 16</option><option value="manual">Свои параметры</option><option value="timer">Прежний таймер · 882 мс</option></select></label>
+  <div id="pulseOptions">
+  <small id="pulseHint"></small>
+  <details id="pulseDetails"><summary>Дополнительные параметры</summary>
+  <div class="cols"><label>Накопление<select id="pulseSpan">
+  <option value="1">1 оборот · 24 места</option><option value="2">2 оборота</option><option value="5">5 оборотов</option><option value="10">10 оборотов</option>
+  <option value="30">30 секунд</option><option value="60">60 секунд</option></select></label>
+  <label>Состав таблицы<select id="pulseValues"><option value="all">Все вхождения</option><option value="unique">Только различные</option></select></label></div>
+  <div class="cols"><label>Проходов каждой платы<input type="number" id="pulsePasses" min="1" max="20" step="1" value="16" required inputmode="numeric"></label>
+  <label>Шаг пакетов<select id="pulseStep"><option value="12">12 мс</option><option value="16">16 мс</option><option value="24" selected>24 мс</option><option value="32">32 мс</option></select></label></div>
+  </details><small id="pulseReady" role="status"></small></div></fieldset>
   <label>Режим<select id="autonomy"><option value="normal">С записью</option><option value="island">Автономный обод</option></select></label>
   <div id="independentTach" hidden><details open><summary>Как пройдёт автономный опыт</summary>
   <ol><li>Проверьте крепление тахометра и выберите время. Для первого опыта — 1 минута, прямые простые, поле выключено.</li>
@@ -602,8 +614,8 @@ function openTrial(prep){
   <a href="/docs/tablet.html" target="_blank" rel="noopener">Полная инструкция ↗</a></details>
   ${[1,2].map(w=>`<label id="tachRow${w}">Тахометр колеса ${w}<select id="tach${w}"><option value="">Выберите агента</option></select></label>`).join('')}</div>
   <label id="clockRow">Источник меток<select id="autoClock" aria-describedby="autoClockHint"><option value="motor">Агент №10</option>${info.rim_clock?'<option value="rim">Первый агент обода · cal-air5</option>':''}</select><small id="autoClockHint">В режиме записи телеметрия и защита привода активны.</small></label>
-  <label id="timingRow">Переизлучение<select id="autoTiming"><option value="independent">Раздельно · со сдвигом</option><option value="together">Вместе · общий старт</option></select>
-  <small>Каждое колесо передаёт свою таблицу.</small></label>
+  <label id="timingRow">Начало накопления на двух колёсах<select id="autoTiming"><option value="independent">Раздельно · со сдвигом</option><option value="together">Вместе · общий старт</option></select>
+  <small>Каждое колесо передаёт свою таблицу. В импульсном режиме момент готовности у каждого колеса свой.</small></label>
   ${field(1)}${field(2)}<small id="recordNote">От 0,25 до 5 минут записи после разгона. Статика №8 записывается автоматически.</small>`}
   <small>Диапазон ±2 g · сектор ±7,5° · 0,15 g для сравнения · предел 80 об/мин</small>
   <button id="startTrial" class="primary">${prep?'Начать настройку':'Начать эксперимент'}</button></form>`);
@@ -655,6 +667,25 @@ function openTrial(prep){
       $('trialReady').dataset.warn=issues.length?'yes':'no';
       $('startTrial').disabled=!!issues.length||!!current.active;
     }
+    const pulse=$('pulseMode').value!=='timer', span=+$('pulseSpan').value;
+    $('pulseOptions').hidden=!pulse;
+    $('pulsePasses').disabled=!pulse;
+    if(pulse){
+      const n=+$('pulsePasses').value, step=+$('pulseStep').value, wait=(n-1)*step;
+      const problems=[];
+      if(span===1&&wait>456)problems.push('Сократите число проходов или шаг пакетов.');
+      if(span>=30&&+$('autoMin').value*60<span)problems.push('Время опыта меньше периода накопления.');
+      for(const w of wheels){
+        const list=(w===1?state?.agents:state?.agents2)||[];
+        const ready=list.filter(a=>a.live&&a.pulse).length;
+        if(ready!==6)problems.push('К'+w+' · импульсы поддерживают '+ready+'/6 плат на связи. Нужна сборка с pulse=1.');
+      }
+      text('pulseHint',(span<30?'Ждём полные проходы всех 24 мест. ':'Сбор по общим часам. ')+
+        'Выдача по очереди. Общий старт шести плат · '+n+' × 6 передач таблицы. '+
+        (n>1?'Шаг '+step+' мс · серия '+wait+' мс при одном пакете. ':'')+'Следующая таблица собирается параллельно.');
+      text('pulseReady',problems.join(' '));
+      if(problems.length)$('startTrial').disabled=true;
+    }
     $('timingRow').hidden=wheels.length===1;
     for(const w of [1,2]){
       const active=wheels.includes(w), on=active&&+$('field'+w).value!==0;
@@ -664,7 +695,19 @@ function openTrial(prep){
       $('power'+w).required=on;
     }
   }
-  $('autoForm').refreshReady=()=>{if(!prep&&$('autonomy').value==='island'&&!$('autoForm').busy)update();};
+  $('autoForm').refreshReady=()=>{if(!prep&&($('autonomy').value==='island'||$('pulseMode').value!=='timer')&&!$('autoForm').busy)update();};
+  if(!prep){
+    $('pulseMode').onchange=()=>{
+      const m=$('pulseMode').value;
+      $('pulseDetails').open=m==='manual';
+      if(m==='manual'||m==='timer')return;
+      $('pulseSpan').value=m==='long'?'5':'1';
+      $('pulseValues').value='all';
+      $('pulsePasses').value=m==='control'?'1':'16';
+      $('pulseStep').value='24';
+    };
+    $('pulseDetails').onchange=()=>{$('pulseMode').value='manual';};
+  }
   $('autoForm').onchange=update;
   update();
   $('autoForm').onsubmit=async e=>{
@@ -675,6 +718,8 @@ function openTrial(prep){
       if(!prep){
         body.seconds=Number($('autoMin').value)*60;
         body.source=$('autoSource').value;
+        if($('pulseMode').value!=='timer')body.pulse={span:+$('pulseSpan').value,passes:+$('pulsePasses').value,
+          step:+$('pulseStep').value,unique:$('pulseValues').value==='unique'};
         body.autonomous=$('autonomy').value==='island';
         body.clock_source=body.autonomous?'rim':$('autoClock').value;
         if(body.autonomous)body.tach=Object.fromEntries(wheels.map(w=>[w,Number($('tach'+w).value)]));
@@ -764,7 +809,7 @@ function journalReport(e){
   const data=(title,value)=>'<div><small>'+esc(title)+'</small><b>'+esc(value)+'</b></div>';
   const rows=Object.entries(agents).map(([id,r])=>{
     const a=e.reports.find(x=>x.agents[id])?.agents[id];
-    return '<tr>'+[id,fmt(a?.rows),fmt(a?.direct),fmt(r.confirmed)+' / '+fmt(r.turns),r.deciC>-1000?fmt(r.deciC/10,1):'—'].map(x=>'<td>'+esc(x)+'</td>').join('')+'</tr>';
+    return '<tr>'+[id,fmt(a?.rows),fmt(a?.direct),fmt(r.confirmed)+' / '+fmt(e.plan.pulse?r.rounds:r.turns),r.deciC>-1000?fmt(r.deciC/10,1):'—'].map(x=>'<td>'+esc(x)+'</td>').join('')+'</tr>';
   });
   const reports=e.reports.map(r=>{
     const a=r.analysis;
@@ -783,6 +828,8 @@ function journalReport(e){
     return 'К'+w+' · поле '+(field==null?'—':field===0?'выкл.':field+'%')+(tach?' · тахометр №'+tach:'')+
       (m.targets?.[w]?' · цель '+m.targets[w]+' об/мин':'')+(m.pwm?.[w]?' · ШИМ '+m.pwm[w]+'‰':'');
   });
+  const pulse=e.plan.pulse;
+  if(pulse)settings.push('Импульсы · '+pulse.span+(pulse.span>=30?' с':' об.')+' · '+pulse.passes+' проходов на плату · '+pulse.step+' мс · '+(pulse.unique?'только различные':'все вхождения'));
   const lines=xs=>xs.map(x=>'<p>'+esc(x)+'</p>').join('');
   return '<button id="journalBack">← Все опыты</button><h3>'+esc(journalTime(e.start))+' · '+esc(e.phase)+'</h3>'+
     '<p>'+esc(journalMode(e))+'</p>'+lines(settings)+

@@ -143,6 +143,26 @@ For the collective test we propose counting one complete buffer per agent per ch
 
 Acquiring samples, completing the calculation, reaching agreement on the table and retransmitting it are distinct events. Identical lists tell us little about when each became available.
 
+### Pulse cycle on one wheel
+
+The pump and release analogy motivates a question. Does an independent sensor respond differently when six boards repeatedly rebroadcast the same result on a shared schedule? The laser analogy concerns the timing of accumulation and release. The schedule alone establishes neither gain nor radio carrier phase coherence.
+
+**Accumulation.** In the standard cal-air5 cycle, each of the 24 positions must complete one passage through its estimated 15° sector. An initial partial passage does not count. Each board closes its list after all four of its channels finish. The leader waits for all six lists to close. A complete passage can yield zero primes. Each channel starts filling the next list while the previous table is being agreed and sent. Values do not carry over from one table to the next.
+
+**Timing.** Boards take turns sending their local DATA lists. Each board assembles all six lists and checks the table length and checksum with its peers via READY. All six schedule AIR at the same instants without per-board offsets. A board missing confirmations skips transmission. On two wheels, the joint setting aligns the start of acquisition. Each wheel then waits for its own 24 positions and builds its own table.
+
+| Tablet preset | Passages per position | Full broadcasts per board | Comparison |
+|---|---:|---:|---|
+| Control | 1 | 1 | Single broadcast baseline |
+| Standard | 1 | 16 | Effect of repetitions for the same acquisition span |
+| Long accumulation | 5 | 16 | Combined effect of table size and burst frequency |
+
+All three presets keep duplicates and schedule packets 24 ms apart. For a single-packet table the standard cycle has 16 shared deadlines spanning 360 ms. Up to 96 submissions by six boards carry one result. Count each original prime occurrence once. The control also transmits. Comparing fresh computation with replay in section 13 still requires a separate run matching the lists and schedule.
+
+**Checking timing.** Compare the last list closure, the first AIR submission on each board and the completeness of mutual reception. Actual on-air timing requires an independent receiver. A lossless simulation reproduced 133 full cycles from archive 1798556850. Hardware validation is pending. [Tablet settings](../tablet.md) · [Cycle log](../bmi-capture.md) (in Russian).
+
+### Other exchange modes
+
 **In bmi-air4.** Each cell calculates after its fourth sensor leaves the window. In N1 the six agents on one wheel exchange local lists over ESP-NOW 2.0, confirm the shared table and transmit it in turn. N2 sends local results only. U1 and U2 provide the corresponding UDP modes. Retransmission makes another copy of a known result.
 
 **Tested in simulation.** In [paired mode with BMI160 or MPU6500 on wheel two](../phase3_cycles.md) all 12 agents collect raw XYZ continuously and agree on a common computation start. The simulation covered one-turn and ten-turn batches with different wheel speeds. A common start does not ensure a common finish. Each agent then rebroadcasts the full table of its own wheel at a second common deadline. On the simulated shared channel, first transmissions were up to 7.957 ms apart with two BMI160 wheels and 7.631 ms apart with the mixed pair. Physical timing remains to be measured. [Single-wheel exchange (in Russian)](../bmi_windows.md).
@@ -189,7 +209,7 @@ The server minimises the mean squared residual at all 24 top passages separately
 |---|---|
 | Geometry | Replay completed for all 24 positions. Check the top and transitions against an independent angle mark |
 | Field | Verify the MLX90393 on D3/D10. Five-second sampling tracks slow changes. Repeat radio checks after winding |
-| Computation and radio | Test cal-air4 with bmi-bridge4 on No. 10. Compare direct and mixed lists and check empty tables and losses |
+| Computation and radio | Compare 1 × 1 and 1 × 16 logs from six cal-air5 boards against an independent radio recording. Check capacity, delays and losses at 5 × 16 |
 | Reproducing the calculation | Compare archived signed XYZ, provenance masks and loss counters against each transmitted table on hardware |
 | Two wheels | Two separate maps are supported. Label the second wheel and verify its measurement format. The joint trigger, separate tables and raw clock observations passed simulation. Physical checks are pending |
 | Witness experiment | Implement replay of recorded lists in the new mode. Before the series, specify duration, number of pairs, alternation order, precision and exclusions. Check the radio schedule, current, temperature, speed and vibration |

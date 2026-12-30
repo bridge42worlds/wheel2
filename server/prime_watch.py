@@ -17,6 +17,7 @@ class Series:
     def __init__(self, rev, agents, turns, log, profile=None, direction=None,
                  mode="U1", bridge_ip=None):
         self.rev, self.target = rev, turns
+        self.idle_timeout = 150 if str(profile).startswith("pulse-") else 60
         self.mode, self.bridge_ip = mode, bridge_ip
         self.chunk = 721 if mode.startswith("N") else 560
         self.ids, self.ips = map(list, zip(*agents))
@@ -191,7 +192,7 @@ class Observer:
                     now = time.monotonic()
                     before = series.closed
                     if msg and series.add(time.time(), msg, addr[0]):
-                        idle, last = now+60, now
+                        idle, last = now+series.idle_timeout, now
                         if series.target in series.pending and end is None:
                             end = now+2
                     if last and now-last >= 2 and series.pending:

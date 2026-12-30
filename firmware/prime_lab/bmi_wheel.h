@@ -28,12 +28,25 @@ struct Packet {
   uint16_t v[nowChunk];
   unsigned size()const{return header+2*n;}
 };
+struct PulseConfig {
+  unsigned span=0, passes=1, unique=0, step=24;
+  bool valid()const{
+    return (span==1||span==2||span==5||span==10||span==30||span==60) &&
+      passes>=1 && passes<=20 && unique<=1 && (step==12||step==16||step==24||step==32) &&
+      (span!=1 || (passes-1)*step<=456);
+  }
+};
 struct Batch {
   uint32_t rev,at,period,turn,slot,n;
   unsigned schedule=30; // physical wheel default, bench can override
   bool valid=false; // Set only after all four windows have been examined.
   Mode mode=Mode::U1;
   uint16_t v[nowLimit];
+#ifdef BMI_CAL_AIR
+  PulseConfig pulse{};
+  int64_t epoch=0;
+  unsigned group=0;
+#endif
   unsigned capacity()const{return usesNow(mode)?nowLimit:limit;}
   void push(unsigned x){if(n<capacity())v[n]=x;n++;}
 };

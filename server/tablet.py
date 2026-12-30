@@ -32,6 +32,20 @@ def plan(body):
     source=body.get("source","direct")
     if source not in ("direct","mixed") or mode not in ("independent","together"):
         raise ValueError("Проверьте режим эксперимента")
+    # Older clients and saved plans without the field use the legacy timer.
+    pulse=body.get("pulse")
+    if pulse is not None:
+        if prepare or not isinstance(pulse,dict) or set(pulse)-{'span','passes','unique','step'}:
+            raise ValueError("Проверьте параметры импульсов")
+        pulse=dict(dict(span=1,passes=16,unique=False,step=24),**pulse)
+        n,r,s=pulse['span'],pulse['passes'],pulse['step']
+        if (any(type(x)!=int for x in (n,r,s)) or type(pulse['unique'])!=bool
+                or n not in (1,2,5,10,30,60) or s not in (12,16,24,32) or not 1<=r<=20):
+            raise ValueError("Недопустимые параметры импульсов")
+        if n>=30 and seconds<n:
+            raise ValueError("Время опыта меньше периода накопления")
+        if n==1 and (r-1)*s>456:
+            raise ValueError("Сократите число повторов или интервал между ними")
     fields=body.get("fields",{})
     if not isinstance(fields,dict) or not set(fields)<=set(map(str,wheels)):
         raise ValueError("Поле незадействованного колеса")
@@ -44,7 +58,7 @@ def plan(body):
         raise ValueError("Проверьте разметку и номера агентов")
     if autonomous and set(tach.values()) & (set(ids)|{8,10}):
         raise ValueError("Тахометр должен быть отдельным агентом")
-    return dict(autonomous=autonomous,tach=tach,prepare=prepare, wheels=wheels, fields=fields, seconds=seconds, source=source,
+    return dict(pulse=pulse,autonomous=autonomous,tach=tach,prepare=prepare, wheels=wheels, fields=fields, seconds=seconds, source=source,
                 timing=mode, layouts=layouts, clock_source=clock_source)
 
 
@@ -122,6 +136,7 @@ def report(w,folder,summary):
     notes.append(f"Прямые {totals.get('direct','—')} · соседи {totals.get('minus',0)+totals.get('plus',0)} · в радиотаблицах {summary['primes']}")
     if summary.get('tables'):
         notes.append(f"Полные таблицы {summary['complete']}/{summary['tables']} · общие простые у шести в {summary.get('shared',0)} интервалах · пустых списков {summary.get('empty_lists',0)}")
+    notes.extend(pulse_notes(cap))
     if cap["state"]!="complete":
         notes.append(f"Неполная сверка · подтверждено {cap.get('checked',0)} из {cap.get('expected','—')}")
     rails=sum(sum(a.get("clipped",[])) for a in cap.get("agents",{}).values())
@@ -192,7 +207,7 @@ def history(data, key=None, active=None):
             freq=a.get('frequencies',[])
             reports.append(dict(wheel=wheel,revision=rev,state=src.get('state','missing'),
                 issues=src.get('issues',[]),totals=src.get('totals',{}),agents=src.get('agents',{}),
-                top=freq[:10],maximum=max((v for v,n in freq),default=None),
+                pulse=src.get('pulse_report'),top=freq[:10],maximum=max((v for v,n in freq),default=None),
                 analysis={k:v for k,v in a.items() if k not in ('frequencies','intervals')}))
         return dict(**entry,plan=plan,measurement=measurement,finished=None if running else status.get('updated'),
                     original=phase,notes=status.get('notes',[])+recovery.get('notes',[]),
@@ -224,3 +239,13 @@ def history(data, key=None, active=None):
         return dict(**entry,plan=meta,notes=notes,alerts=[],reports=[],journal={},measurement={})
     if key is not None:return dict(ok=False,error='Запись не найдена')
     return dict(items=sorted(entries,key=lambda e:e['start'],reverse=True))
+
+def pulse_notes(capture):
+    p=capture.get('pulse_report')
+    if not p:return []
+    lines=[f"Импульсы · полных циклов {p['complete']}/{p['cycles']} · значений в общих таблицах {p['entries']}",
+           f"Проходов в очереди {p['queued']}/{p['expected']} · приём 6/6 по платам {p['heard']}/{p['expected']}"]
+    if p['delay_ms']:
+        lo,hi=p['delay_ms']
+        lines.append(f"От сбора до очереди {lo}–{hi} мс · максимальный разброс старта плат {p['max_skew_ms']} мс")
+    return lines

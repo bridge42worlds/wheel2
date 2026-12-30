@@ -219,12 +219,17 @@ class Tablet(unittest.TestCase):
     def test_incomplete_autocalibration(self):
         self.simulate([2],'independent',True,'incomplete')
 
-    def simulate(self,wheels,mode,island=False,calibration=None):
+    def test_pulse_cycle(self):
+        for island in [False,True]:
+            self.simulate([1],'independent',island,pulse={})
+            self.simulate([1,2],'together',island,pulse=dict(span=5,passes=8,step=16,unique=True))
+
+    def simulate(self,wheels,mode,island=False,calibration=None,pulse=None):
         tmp=tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         path=Path(tmp.name)/'p.plan'
         with patch.object(tablet,'wheel_layout',layout):
-            plan=tablet.plan(dict(seconds=15,wheels=wheels,timing=mode,autonomous=island,
+            plan=tablet.plan(dict(seconds=15,wheels=wheels,timing=mode,autonomous=island,pulse=pulse,
                                   tach={str(w):40+w for w in wheels} if island else {},
                                   fields={str(w):10*w for w in wheels},source='mixed'))
         tablet.save(path,plan)
@@ -291,10 +296,10 @@ class Tablet(unittest.TestCase):
                             f"1,{ack[i]},91,17,17,0,21,22,23,24,{ack[i]},17,17,17,17,0,0,0,0,530,0"))
                             for i in trial.allids])
                     if now[0]>any_start[0]+8:return dict(agents=[])
-                    return dict(agents=[dict(id=i,age=0,ip=str(i),fw='bmi-cal-air5',values=dict(iso=ack.get(i,0),geo=1,journal=1,run=0),
+                    return dict(agents=[dict(id=i,age=0,ip=str(i),fw='bmi-cal-air5',values=dict(iso=ack.get(i,0),geo=1,journal=1,run=0,pulse=1),
                          p3=dict(t=now[0],**frames(i,1))) for i in trial.allids]+
                          [dict(id=40+w,age=0,fw='rim-tach1',registered=True) for w in wheels])
-                return dict(agents=[dict(id=i,age=0,ip=str(i),kind='S',mac=str(i),fw=frames(i,1)['fw'].replace('air4','air5'),values=dict(geo=1),
+                return dict(agents=[dict(id=i,age=0,ip=str(i),kind='S',mac=str(i),fw=frames(i,1)['fw'].replace('air4','air5'),values=dict(geo=1,pulse=1),
                     p3=dict(t=now[0],**frames(i,1))) for i in IDS+[8,10]])
             return {}
         clock=Mock()
@@ -324,8 +329,12 @@ class Tablet(unittest.TestCase):
             self.assertFalse(any(line.startswith('BWM') for line in messages))
         for line in messages:
             if line.startswith(('BCISO ','BCEXP ','BCRES ')) and line.split()[2]!='0':
-                self.assertEqual(line.split()[9:],[] if calibration and wheels==[1] else ['25','50','75','100'])
+                self.assertEqual(line.split(" P")[0].split()[9:],[] if calibration and wheels==[1] else ['25','50','75','100'])
         epochs={line.split()[6] for line in messages if line.startswith('BCISO' if island else 'BCEXP') and line.split()[2]!='0'}
         self.assertEqual(len(epochs),1 if mode=='together' else len(wheels))
+        if pulse is not None:
+            commands=[line for line in messages if line.startswith('BCISO' if island else 'BCEXP') and line.split()[2]!='0']
+            self.assertTrue(all(x.endswith(' P5 8 1 16' if pulse else ' P1 16 0 24') for x in commands))
+            self.assertFalse(any(line.startswith('BCRES') for line in messages))
 
 if __name__=='__main__':unittest.main()

@@ -1,4 +1,8 @@
 // Host integration for the actual phase gate, signed rows, masks, paging and batch selection.
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
+#define BMI_CAL_AIR
 #include <cassert>
 #include <cstdio>
 #include <algorithm>
@@ -7,6 +11,13 @@ using std::max;
 #include "../firmware/prime_lab/rim_phase.h"
 #include "../firmware/prime_lab/jsonout.h"
 #include "../firmware/prime_lab/bmi_wheel.h"
+#include "../firmware/prime_lab/bmi_pulse.h"
+struct Storage {
+  wheel::PulseCapture collector;
+  unsigned traceRev,traceCount;
+  wheel::PulseLog history[wheel::pulseLimit];
+};
+static Storage storage{}, *buffers=&storage;
 static unsigned primeStats;
 static bool prime_small(unsigned n,unsigned&){
   if(n<2)return false;
@@ -19,6 +30,28 @@ static int64_t esp_timer_get_time(){return 10000;}
 int main(){
   static capture::Row rows[capture::capacity];
   capture::rows=rows;
+  // Verify ACK isolation, a retry, and that the trace precedes the final page.
+  capture::reset(456,0,{1,16,1,24});
+  storage.collector.closed=1;
+  storage.traceRev=456;storage.traceCount=1;
+  storage.history[0]={923,1201,2,16,15,0};
+  wheel::PulseList list;
+  list.clear({1,16,1,24});
+  const int xyz[3]={5,-5,7};
+  capture::record(list,xyz,1,1,99999,0);
+  assert(list.batch.n==2);
+  capture::finish(0);
+  Out rowsOut{},trace{},again{},final{};
+  assert(capture::build(rowsOut,500));
+  capture::acknowledge(456,2,0);
+  assert(capture::build(trace,501));
+  assert(strstr(trace.b,"[923,1201,2,16,15,0]"));
+  capture::acknowledge(456,2,0);
+  assert(capture::build(again,680)&&!strcmp(trace.b,again.b));
+  capture::acknowledge(456,capture::traceBase+2,0);
+  assert(capture::build(final,690)&&strstr(final.b,"[1,16,1,24,1]"));
+  capture::acknowledge(456,2,1);
+  assert(capture::sealed);
   for(int mixed:{0,1}){
     capture::reset(123,mixed);
     wheel::Batch b{};

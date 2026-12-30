@@ -2,7 +2,7 @@
 namespace bmi25 {
 static portMUX_TYPE bwLock=portMUX_INITIALIZER_UNLOCKED;
 #include "bmi_radio.h"
-struct ThresholdCommand { unsigned revision,group,slot,turns; int64_t start; unsigned mixed,seed; int phase[4]; };
+struct ThresholdCommand { unsigned revision,group,slot,turns; int64_t start; unsigned mixed,seed; int phase[4]; wheel::PulseConfig pulse{}; };
 static rimphase::Clock phaseClock;
 static ThresholdCommand requested{};
 static unsigned isolatedRevision;
@@ -66,16 +66,16 @@ template<class F> static void measure(const F& frame,unsigned validMask){
   if(!buffers||!mailbox)return;
   auto& b=buffers->tx;
   if(seen!=c.revision){
-    if(c.revision){capture::reset(c.revision,c.mixed);phaseClock=rimphase::Clock{};}
+    if(c.revision){capture::reset(c.revision,c.mixed,c.pulse);buffers->collector.reset(c.pulse);phaseClock=rimphase::Clock{};}
     else if(seen && !capture::finished)capture::finish(bad+1);
     seen=c.revision;roundNumber=0;waiting=damaged=false;bad=0;lastRun=0;
     memset(samples,0,sizeof samples);memset(hits,0,sizeof hits);
-    b.rev=0;b.n=0;xQueueOverwrite(mailbox,&b);
+    b.rev=0;b.n=0;b.pulse={};xQueueOverwrite(mailbox,&b);
   }
   if(!seen)return;
   int64_t offset;unsigned group=vl::calClock(offset);
   int64_t now=esp_timer_get_time()+offset;
-  if(group!=c.group){damaged=true;return;}
+  if(group!=c.group){damaged=true;if(c.pulse.span)buffers->collector.fault=true;return;}
   if(paused()){
     if(!damaged){b.rev=0;b.n=0;xQueueOverwrite(mailbox,&b);}
     damaged=true;waiting=false;
@@ -99,6 +99,36 @@ template<class F> static void measure(const F& frame,unsigned validMask){
   }
   if(now<c.start)return;
   unsigned k=(now-c.start)/interval;
+  if(c.pulse.span){
+    auto& pc=buffers->collector;
+    const unsigned ms=unsigned((now-c.start)/1000);
+    if(damaged||validMask!=15||(pc.lastTime && ms-pc.lastTime>40))pc.fault=true;
+    pc.lastTime=ms;
+    auto publish=[&](){
+      if(pc.ready(ms))pc.publish(ms,seen,c.slot,c.group,c.start,[&](const wheel::Batch& x){
+        return xQueueSend(mailbox,&x,0)==pdTRUE;
+      });
+    };
+    // Time accumulators close before the first sample of the new interval.
+    if(c.pulse.span>=30)publish();
+    roundNumber=min(k,c.turns);
+    bad=unsigned(pc.fault);
+    if(k>=c.turns){capture::finish(bad);return;}
+    for(unsigned i=0;i<4;i++){
+      if(!(validMask&(1u<<i)))continue;
+      auto& axes=xyz[i];
+      unsigned seq=pc.sample(i,angles[i],ms);
+      for(int x:axes)if(x==-32768||x==32767){capture::clipped[i]++;break;}
+      if(angles[i]==36000)capture::unlocked[i]++;
+      if(rimphase::inside(angles[i]))hits[i]++;
+      else if(energy[i]*10000>=int64_t(15*16384)*(15*16384))continue;
+      int64_t us=frame[i].us+offset-c.start;
+      if(seq&&!pc.fault)capture::record(pc.list(seq),axes,i+1,seq,us,angles[i]);
+      else {b.n=0;capture::record(b,axes,i+1,0,us,angles[i]);}
+    }
+    if(c.pulse.span<30)publish();
+    return;
+  }
   if(k!=roundNumber){
     b.rev=seen;b.slot=c.slot;b.mode=wheel::Mode::N1;b.period=interval;b.turn=roundNumber+2;
     b.valid=!damaged && k==roundNumber+1 && lastRun>=95;
@@ -133,10 +163,14 @@ bool windowCommand(const char* line,unsigned id){
   if(!isolated && !resume && strncmp(line,"BCEXP ",6))return false;
   unsigned address,rev,grp,slot,turns,mixed=0,seed=882353;long long start;char extra;
   int phase[4]={};
-  int fields=sscanf(line+6,"%u %u %u %u %u %lld %u %u %d %d %d %d %c",&address,&rev,&grp,&slot,&turns,&start,&mixed,&seed,
-                    &phase[0],&phase[1],&phase[2],&phase[3],&extra);
+  wheel::PulseConfig pulse;
+  int fields=sscanf(line+6,"%u %u %u %u %u %lld %u %u %d %d %d %d P%u %u %u %u %c",&address,&rev,&grp,&slot,&turns,&start,&mixed,&seed,
+                    &phase[0],&phase[1],&phase[2],&phase[3],&pulse.span,&pulse.passes,&pulse.unique,&pulse.step,&extra);
+  if(fields==16){
+    if(!pulse.valid() || !rev || resume || turns>341)return true;
+  }else if(strstr(line," P"))return true;
   for(int p:phase)if(p < -750 || p > 750)return true;
-  if(fields<6 || (fields>8 && fields!=12) || seed<700000 || seed>1100000 || address!=id || mixed>1)return true;
+  if(fields<6 || (fields>8 && fields!=12 && fields!=16) || seed<700000 || seed>1100000 || address!=id || mixed>1)return true;
   if(rev && (!bmi25::capture::rows||slot>=6||turns<1||turns>3000||!bmi25::nowReady()))return true;
   int64_t off;auto g=vl::calClock(off);auto lead=start-esp_timer_get_time()-off;
   if(rev && (grp!=g||!g||lead>15000000))return true;
@@ -153,9 +187,9 @@ bool windowCommand(const char* line,unsigned id){
   bmi25::isolatedRevision=isolated ? rev : 0;
   if(isolated){
     bmi25::disconnectAt=start-off-1500000;
-    bmi25::reconnectAt=start-off+int64_t(turns)*bmi25::interval+3000000;
+    bmi25::reconnectAt=start-off+int64_t(turns)*bmi25::interval+(pulse.span>=5?15000000:3000000);
   }
-  portENTER_CRITICAL(&bmi25::bwLock);bmi25::requested={rev,grp,slot,turns,start,mixed,seed,{phase[0],phase[1],phase[2],phase[3]}};portEXIT_CRITICAL(&bmi25::bwLock);
+  portENTER_CRITICAL(&bmi25::bwLock);bmi25::requested={rev,grp,slot,turns,start,mixed,seed,{phase[0],phase[1],phase[2],phase[3]},pulse};portEXIT_CRITICAL(&bmi25::bwLock);
   return true;
 }
 void isolationLog(Out& o){
@@ -202,4 +236,5 @@ void thresholdReport(Out& o){
   add(o,",\"now\":%u,\"run\":%u,\"done\":%u,\"bad\":%u,\"radio\":[%u,%u,%u,%u,%u,%u,%u,%u],\"hits\":[%u,%u,%u,%u],\"air\":[",nowReady()?2:0,cfg.revision,roundNumber,bad,m.rev,m.rounds,m.formed,m.sent,m.failed,m.errors,m.total,m.hash,hits[0],hits[1],hits[2],hits[3]);
   for(unsigned i=0;i<8;i++)add(o,"%s%u",i?",":"",t.sent[i]);
   add(o,"]");
+  if(cfg.pulse.span)add(o,",\"pulse_closed\":%u,\"pulse_passes\":%u",m.rounds,cfg.pulse.passes);
 }

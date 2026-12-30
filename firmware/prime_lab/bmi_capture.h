@@ -9,7 +9,12 @@ static unsigned clipped[4],unlocked[4];
 static bool finished, sealed;
 static unsigned flight, retryAt, sentAt;
 static bool finalFlight;
-static void reset(unsigned rev,unsigned mode){
+static wheel::PulseConfig pulseCfg;
+static unsigned traceAck,traceClosed,finishMs;
+constexpr unsigned traceBase=0x40000000;
+
+static void reset(unsigned rev,unsigned mode,wheel::PulseConfig pulse={}){
+  pulseCfg=pulse;traceAck=traceClosed=0;
   portENTER_CRITICAL(&bwLock);
   segment=millis()^uint32_t(esp_timer_get_time());
   mixed=mode; revision=rev; written=acked=lost=faults=flight=0;
@@ -20,6 +25,8 @@ static void reset(unsigned rev,unsigned mode){
   portEXIT_CRITICAL(&bwLock);
 }
 static void finish(unsigned errors){
+  finishMs=millis();
+  traceClosed=pulseCfg.span?buffers->collector.closed:0;
   portENTER_CRITICAL(&bwLock);
   finished=true; faults=errors;
   portEXIT_CRITICAL(&bwLock);
@@ -51,7 +58,9 @@ template<class Batch> static void record(Batch& batch,const int (&axes)[3],unsig
 static void acknowledge(unsigned rev,unsigned end,unsigned last){
   portENTER_CRITICAL(&bwLock);
   if(rev==revision && flight && end==flight && last==unsigned(finalFlight)){
-    acked=end-1; sealed=finalFlight; flight=0;
+    if(end>traceBase)traceAck=end-1-traceBase;
+    else {acked=end-1;sealed=finalFlight;}
+    flight=0;
   }
   portEXIT_CRITICAL(&bwLock);
 }
@@ -62,10 +71,32 @@ static bool build(Out& o,unsigned now){
      (!flight && !finished && (written==acked || (written-acked<page && now-sentAt<200)))){
     portEXIT_CRITICAL(&bwLock);return false;
   }
+  if(pulseCfg.span && finished && acked==written){
+    // ACK trace pages separately from the unmodified XYZ stream. The tail
+    // may still be transmitting after the final sample has been captured.
+    unsigned available=buffers->traceRev==revision?buffers->traceCount:0;
+    if(traceAck<available){
+      if(!flight){
+        flight=traceBase+min(available,traceAck+12)+1;
+        finalFlight=false;
+      }
+      unsigned begin=traceAck,end=flight-traceBase-1,rev=revision,mode=mixed;
+      retryAt=now+150;
+      portEXIT_CRITICAL(&bwLock);
+      add(o,",\"run\":%u,\"mixed\":%u,\"first\":%u,\"last\":0,\"trace\":[",rev,mode,traceBase+begin);
+      for(unsigned i=begin;i<end;i++){
+        const auto& l=buffers->history[i];
+        add(o,"%s[%u,%u,%u,%u,%u,%u]",i==begin?"":",",l.close,l.first,l.size,l.queued,l.heard,l.flags);
+      }
+      add(o,"]");
+      return true;
+    }
+    if(available<traceClosed && now-finishMs<14000){portEXIT_CRITICAL(&bwLock);return false;}
+  }
   if(!flight){
     unsigned n=written-acked;
     flight=acked+(n>page?page:n)+1; // one-based ACK, also covers empty final page
-    finalFlight=finished && flight==written+1;
+    finalFlight=finished && flight==written+1 && (!pulseCfg.span||n==0);
   }
   sentAt=now;retryAt=now+150;
   unsigned first=acked,n=flight-1-first,rev=revision,last=finalFlight;
@@ -82,6 +113,7 @@ static bool build(Out& o,unsigned now){
     add(o,"%s[%lld,%u,%u,%d,%d,%d,%u,%d]",i?",":"",(long long)r.us,r.turn,r.channel,r.xyz[0],r.xyz[1],r.xyz[2],r.mask,r.angle);
   }
   add(o,"]");
+  if(pulseCfg.span)add(o,",\"pulse\":[%u,%u,%u,%u,%u]",pulseCfg.span,pulseCfg.passes,pulseCfg.unique,pulseCfg.step,last?traceClosed:0);
   if(last)add(o,",\"unlocked\":[%u,%u,%u,%u]",unlocked[0],unlocked[1],unlocked[2],unlocked[3]);
   if(last)add(o,",\"clipped\":[%u,%u,%u,%u]",rails[0],rails[1],rails[2],rails[3]);
   return true;
