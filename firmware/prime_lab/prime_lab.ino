@@ -76,7 +76,11 @@
 #ifdef BMI160_PROBE
 #undef FW_VERSION
 #ifdef BMI_CAL
-#if defined(BMI_STATIC4)
+#if defined(STATIC_MPU_PAIR)
+#define FW_VERSION "mpu-static2"
+#elif defined(STATIC_ICM_PAIR)
+#define FW_VERSION "icm-static2"
+#elif defined(BMI_STATIC4)
 #define FW_VERSION "bmi-static4"
 #elif defined(MPU_DUAL) && defined(BMI_CAL_AIR)
 #define FW_VERSION "mpu-cal-air5"

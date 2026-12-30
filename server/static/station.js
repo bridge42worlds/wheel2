@@ -255,6 +255,7 @@ function witnesses(s){
   staticAxes(s);
   let html='';
   for(const cell of s?.cells||[]){
+    if(cell.kind==='mpu'||cell.kind==='icm')continue;
     if(cell.kind==='bmi'&&(!cell.data||s.static_four?.some(c=>c.agent===cell.agent)))continue;
     const bmi=cell.kind==='bmi';
     const label=bmi?'BMI160 · |a|':'Статика · вертикаль';
@@ -536,20 +537,22 @@ $('positions').onclick=()=>{
   if(!available())return;
   modal('Точки статики',`<p class="desc">Центр закреплён за №8. Укажите номер неподвижного агента и положение каждого датчика относительно центра. Для будущей ячейки оставьте номер пустым.</p>
     <form id="locationForm"><div id="groups"></div>
-    <div class="line"><button type="button" id="addBmi">+ 4 BMI160</button><button type="button" id="addSingle">+ Датчик S</button></div>
-    <small>bmi-static4 · автоматическое обнаружение. Подписи сохраняются в архиве следующих опытов. Датчик S · вертикальная компонента.</small>
+    <div class="line" style="flex-wrap:wrap"><button type="button" id="addMpu">+ 2 MPU</button><button type="button" id="addIcm">+ 2 ICM</button><button type="button" id="addBmi">+ 4 BMI160</button><button type="button" id="addSingle">+ Датчик S</button></div>
+    <small>Автоопределение по прошивке. Для пар MPU и ICM по одному датчику на шинах A и B. Подписи сохраняются в архиве следующих опытов. Датчик S · вертикальная компонента.</small>
     <button class="primary" id="savePoints">Сохранить точки</button></form>`,'positions');
   function add(kind,agent,names){
     const group=document.createElement('fieldset');group.dataset.kind=kind;
-    const bmi=kind==='bmi';
-    group.innerHTML=`<div class="line"><b>${bmi?'Ячейка BMI160':'Один датчик S'}</b><button type="button" class="link">Убрать</button></div>
+    const title={bmi:'4 × BMI160',mpu:'2 × MPU',icm:'2 × ICM-42688-P',single:'Один датчик S'}[kind];
+    group.innerHTML=`<div class="line"><b>${esc(title)}</b><button type="button" class="link">Убрать</button></div>
       <label>Агент №<input class="agent" type="number" min="1" max="65535" placeholder="Не назначен" value="${agent??''}"></label>
-      <div class="cols">${names.map((n,i)=>`<label>${bmi?['A68','B68','A69','B69'][i]:'Место'}<input class="name" required maxlength="48" value="${esc(n)}"></label>`).join('')}</div>`;
+      <div class="cols">${names.map((n,i)=>`<label>${kind==='bmi'?['A68','B68','A69','B69'][i]:kind==='single'?'Место':['A · D4/D5','B · D8/D9'][i]}<input class="name" required maxlength="48" value="${esc(n)}"></label>`).join('')}</div>`;
     group.querySelector('button').onclick=()=>group.remove();
     $('groups').append(group);
   }
   state.cells.forEach(c=>add(c.kind,c.agent,c.names));
   $('addBmi').onclick=()=>add('bmi',null,['За объёмом','Внизу между колёсами','В плоскости колеса','Дальний контроль']);
+  $('addMpu').onclick=()=>add('mpu',null,['MPU A','MPU B']);
+  $('addIcm').onclick=()=>add('icm',null,['ICM A','ICM B']);
   $('addSingle').onclick=()=>add('single',null,['Рядом с установкой']);
   $('locationForm').onsubmit=e=>{
     e.preventDefault();

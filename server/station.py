@@ -10,7 +10,7 @@ from bmi_layout import CHANNELS, WHEEL1, available_layouts, wheel_inventory
 
 PRIMARY = 8
 SEEN = 5
-DEFAULT = [{"kind": "bmi", "agent": None, "names": list(static_four.NAMES)}]
+DEFAULT = [dict(kind=k,agent=None,names=list(v)) for k,v in static_four.LABELS.items()]
 
 
 def validate(groups, *, reading=False):
@@ -21,14 +21,14 @@ def validate(groups, *, reading=False):
         used.update(a for a, _, _ in available_layouts()["2"].get("from_supply", ()))
     result = []
     for item in groups:
-        if not isinstance(item, dict) or item.get("kind") not in ("bmi", "single"):
+        if not isinstance(item, dict) or item.get("kind") not in (*static_four.LABELS,"single"):
             raise ValueError("Выберите тип подключения")
         agent, names = item.get("agent"), item.get("names")
         if agent is not None:
             if type(agent) is not int or not 1 <= agent <= 65535 or agent in used:
                 raise ValueError("Номер занят или неверен. Проверьте привязку к колесу и статике")
             used.add(agent)
-        if (not isinstance(names, list) or len(names) != (4 if item["kind"] == "bmi" else 1)
+        if (not isinstance(names, list) or len(names) != len(static_four.LABELS.get(item['kind'],('S',)))
                 or any(not isinstance(n, str) or not 1 <= len(n.strip()) <= 48 for n in names)):
             raise ValueError("У каждой точки должно быть название до 48 символов")
         result.append(dict(agent=agent, kind=item["kind"], names=[n.strip() for n in names]))
@@ -37,8 +37,9 @@ def validate(groups, *, reading=False):
 
 def read_groups(directory):
     try:
-        return validate(json.loads((Path(directory)/"static-positions.json").read_text(encoding="utf8")),
-                        reading=True)
+        saved=validate(json.loads((Path(directory)/"static-positions.json").read_text(encoding="utf8")),
+                       reading=True)
+        return saved
     except FileNotFoundError:
         return validate(DEFAULT)
 
@@ -139,7 +140,7 @@ def snapshot(directory, boards, sensors, now):
         data = None
         if group["kind"] == "single":
             data = fixed.pop(agent, None)
-        elif now - p.get("t", 0) < SEEN and a.get("fw") in bmi_cal.CAL_VERSIONS:
+        elif group["kind"]=="bmi" and now - p.get("t", 0) < SEEN and a.get("fw") in bmi_cal.CAL_VERSIONS:
             data = four(p)
         cells.append(dict(**group, data=data))
     primary = fixed.pop(PRIMARY, dict(agent=PRIMARY, live=False))

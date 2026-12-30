@@ -408,7 +408,7 @@ class Trial:
         epoch=round(points[0][0]+off+(begin-pkt['t'])*1e6)
         resume={}
         static_names={str(c['agent']):c['names'] for c in station.read_groups('data')
-                      if c['kind']=='bmi' and c['agent']}
+                      if c['kind'] in ('bmi','mpu','icm') and c['agent']}
         for w,(lane,rev,members,observer) in self.streams.items():
             shift=lane*PERIOD/2 if self.config['timing']=='independent' else 0
             a=begin+shift

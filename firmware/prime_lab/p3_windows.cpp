@@ -16,6 +16,9 @@
 #include "hal/i2c_ll.h"
 #endif
 #include <icm20948.h>
+#ifdef STATIC_ICM_PAIR
+#include <icm42688.h>
+#endif
 #include <mpu6050.h>
 #include "battery.h"
 #include "rim_sensors.h"

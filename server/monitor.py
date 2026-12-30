@@ -4018,14 +4018,17 @@ def station_state():
     out = station.snapshot(DATA, boards, static["sensors"], now)
     master_mac=next((m for m,a in boards.items() if a.get("id")==8 and a.get("registered")),None)
     out["tachometers"] = station.tachometers(boards, now)
-    out["primary_axes"]=static_four.primary(watch,master_mac,now)
-    out["static_four"]=four_recorder.snapshot(now,out["cells"])
+    # Use the same display interval for all axes, allowing time for UDP batches.
+    end=now-.55
+    out["axes_end"]=end
+    out["primary_axes"]=static_four.primary(watch,master_mac,now,end)
+    out["static_four"]=four_recorder.snapshot(now,out["cells"],end)
     for cell in out["static_four"]:
-        target=next((c for c in out["cells"] if c["kind"]=="bmi" and c["agent"]==cell["agent"]),None)
+        target=next((c for c in out["cells"] if c["kind"]==cell["kind"] and c["agent"]==cell["agent"]),None)
         if target is None:
-            target=next((c for c in out["cells"] if c["kind"]=="bmi" and c["agent"] is None),None)
+            target=next((c for c in out["cells"] if c["kind"]==cell["kind"] and c["agent"] is None),None)
             if target is None:
-                target=dict(kind="bmi",names=cell["names"])
+                target=dict(kind=cell["kind"],names=cell["names"])
                 out["cells"].append(target)
             target["agent"]=cell["agent"]
         cell["names"]=target["names"]
@@ -4219,6 +4222,16 @@ class Handler(BaseHTTPRequestHandler):
         if u.path in ("/station.css", "/station.js", "/static-four.js"):
             mime = "text/css" if u.path.endswith(".css") else "text/javascript"
             return self.send_file(os.path.join(STATIC, u.path[1:]), mime+"; charset=utf-8")
+        if u.path == "/api/static-windows":
+            with lock:
+                master=next((m for m,a in agents.items() if a.get("id")==8 and a.get("registered")),None)
+            try:
+                meta=threshold_status().get("progress",{}).get("measurement",{})
+                result=static_four.windows(four_recorder,watch,master,time.time(),
+                                           float(q.get("seconds","1")),q.get("end"),meta,q.get("point"))
+            except (ValueError,OverflowError) as exc:
+                return self.send_json(dict(ok=False,error=str(exc)),400)
+            return self.send_json(result)
         if u.path == "/api/experiments":
             status=threshold_status()
             active=status.get("log") if status["active"] else None

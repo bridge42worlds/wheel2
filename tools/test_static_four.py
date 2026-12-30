@@ -82,6 +82,43 @@ class Four(unittest.TestCase):
             self.assertRaises(ValueError,s.decode,dict(p,tx=1),100)
             self.assertEqual(station.DEFAULT[0]['names'],list(s.NAMES))
 
+    def test_pairs_and_windows(self):
+        for agent,fw in [(24,'bmi-static4'),(31,'mpu-static2'),(32,'icm-static2')]:
+            for n in range(48):
+                p=dict(packet(n),id=agent,fw=fw)
+                if agent!=24:
+                    z=np.zeros(16,s.PAIR)
+                    z['mask']=3
+                    z['s']=np.frombuffer(bytes.fromhex(p['data']),s.WIRE)['s'][:,:2]
+                    z['s']['xyz'][:,1,1]=-1234
+                    p.update(data=z.tobytes().hex(),chip=[0x6868,0x7069] if agent==31 else [0x4768,0x4769])
+                self.r.take(self.root,p,100+(n+1)/8)
+        cells=self.r.snapshot(106,[],105.45)
+        self.assertEqual([len(x['plots']) for x in cells],[4,2,2])
+        self.assertTrue(all(len(p['fft'])==len(p['wave'])==4 for c in cells for p in c['plots']))
+        self.assertEqual(cells[1]['plots'][1]['dc'][1],round(-1234/16384,6))
+        self.assertEqual(np.argmax(cells[2]['plots'][1]['fft'][0]),48)
+        info=dict(capture_start=101,capture_end=103,clock_group=98,epoch_us=2500000)
+        summary=s.export(self.root,self.root,info)
+        self.assertEqual(summary['31']['samples'],[256,256])
+        self.assertEqual(summary['32']['synced'],[256,256])
+        self.assertTrue((self.root/'static-mpu-31.csv').exists())
+        d=s.windows(self.r,None,None,106.1,.5,measurement=dict(start=101,elapsed=2))
+        self.assertEqual(len(d['points']),8)
+        for point in d['points'].values():
+            self.assertEqual(point['n'],64)
+            self.assertEqual(point['total']['n'],256)
+            self.assertEqual(sum(point['axes'][0]['counts']),64)
+            self.assertEqual(point['total']['axes'][1]['sd'],0)
+            self.assertGreater(point['axes'][3]['mean'],.999)
+            self.assertTrue(all(v is None for v in point['total']['trend'][-2:]))
+        self.assertEqual(list(s.windows(self.r,None,None,106.1,1,selected='31.1')['points']),['31.1'])
+        self.assertRaises(ValueError,s.windows,self.r,None,None,106,3)
+        bad=bytearray.fromhex(p['data'])
+        bad[0]=4
+        self.assertRaises(ValueError,s.decode,dict(p,data=bad.hex()),106)
+        self.assertEqual([len(g['names']) for g in station.validate(station.DEFAULT)],[4,2,2])
+
     def test_primary(self):
         watch=Watch(str(self.root),log=lambda *a:None)
         for k in range(17):
@@ -95,6 +132,12 @@ class Four(unittest.TestCase):
         data=s.primary(watch,'ab',104.5)
         self.assertEqual(np.argmax(data['fft'][1]),28)
         self.assertEqual(data['dc'][2],1)
+        current=s.windows(self.r,watch,'ab',104.9,.5,measurement=dict(start=101,elapsed=2))
+        center=current['points']['8.0']
+        self.assertEqual(center['n'],250)
+        self.assertEqual(center['total']['n'],1000)
+        self.assertGreater(center['axes'][3]['mean'],1)
+        self.assertEqual(len(data['wave']),4)
 
 def tearDownModule():
     monitor.cmd_sock.close()
