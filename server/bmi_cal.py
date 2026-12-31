@@ -383,8 +383,10 @@ def window_commands(result, revision):
         values = []
         angle = 0
         channels = [ch for a,ch,_ in layout if a==agent]
-        if mapped and any((x-y)%2 == 0 for x,y in zip(channels, channels[1:])):
-            raise ValueError(f"№{agent} — для запуска требуется чередование шин A и B")
+        # Only the dedicated 8 kHz MPU FIFO driver serialises full 18° gates
+        # per controller. Neither cal-air5 nor the BMI FIFO path requires it.
+        if mapped and model == MPU and any((x-y)%2 == 0 for x,y in zip(channels, channels[1:])):
+            raise ValueError(f"№{agent} · mpu-dual2 не поддерживает перекрытие окон одной шины. Для парной укладки используйте mpu-cal-air5")
         for j, i in enumerate(channels):
             if j:
                 angle += edges[((agent, channels[j-1]), (agent, i))]["step_deg"]

@@ -1,6 +1,7 @@
 """Isolated monitor HTTP test. No receiver threads or installation traffic."""
 import http.client
 import http.server
+from itertools import permutations
 import json
 import tempfile
 import threading
@@ -17,12 +18,30 @@ def tearDownModule():
 
 
 class Layout(unittest.TestCase):
+    def test_mixed_cells_keep_physical_slots(self):
+        original=bmi_layout.december_layout()
+        doc=json.loads(bmi_layout.DEC26_MAP.read_text(encoding="utf8"))
+        with tempfile.TemporaryDirectory() as tmp, patch.object(bmi_layout,'MAP_FILE',Path(tmp)/'mixed.json'):
+            for order in permutations(bmi_layout.CHANNELS):
+                doc['cells'][2]['physical_channels']=order
+                bmi_layout.MAP_FILE.write_text(json.dumps(doc),encoding="utf8")
+                expected=original.copy()
+                expected[8:12]=[[23,bmi_layout.CHANNELS.index(c)+1,n] for n,c in enumerate(order,9)]
+                self.assertEqual(bmi_layout.wheel_layout('from_supply'),expected)
+                self.assertEqual(bmi_layout.wheel_layout('to_supply'),expected[::-1])
+                self.assertEqual(monitor.tablet.plan(dict(seconds=60))['layouts']['1'],expected)
+                places=monitor.station.snapshot(tmp,{},[],0)['agents'][2]['places']
+                self.assertEqual([p['name'] for p in places],list(order))
+                self.assertEqual([p['place'] for p in places],[9,10,11,12])
+            self.assertEqual(bmi_layout.december_layout(),original)
+
     def test_reject_corrupt_wiring(self):
         original = bmi_layout.MAP_FILE
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp)/"wheel.json"
             with patch.object(bmi_layout, "MAP_FILE", path):
-                for field, value in (("physical_channels", ["A68","A69","B68","B69"]),
+                for field, value in (("physical_channels", ["A68","A69","B68","B70"]),
+                                     ("physical_channels", ["A68","B68","A69"]),
                                      ("physical_channels", ["A68","B68","A68","B69"]),
                                      ("confirmed_agent", 25), ("bus_A","D4/D5")):
                     data = json.loads(original.read_text())
@@ -102,14 +121,14 @@ class Layout(unittest.TestCase):
                 maps = api()["wheel1"]
                 self.assertEqual(maps["to_supply"], maps["from_supply"][::-1])
                 self.assertEqual(api()["wheels"]["1"], maps)
-                ids = [22,25,23,26,27,28]
+                ids = [a for a,_,_ in maps["from_supply"][::4]]
                 api(action="start",agents=ids,status=400)
                 api(action="start",agents=ids,direction="to_supply",status=400)
                 result = api(action="start",agents=ids,direction="from_supply")
                 self.assertEqual(result["layout"],maps["from_supply"])
-                self.assertEqual(result["layout"][4:8],[[25,4,5],[25,3,6],[25,2,7],[25,1,8]])
+                codes = {a:''.join(str(c) for agent,c,_ in maps["from_supply"] if agent==a) for a in ids}
                 offsets = [(j*4+code.index(str(ch)))*15
-                           for j,code in enumerate(["3412","4321"]+["3412"]*4)
+                           for j,code in enumerate(codes.values())
                            for ch in range(1,5)]
                 for i, stream in wheel(ids,offsets=offsets).items():
                     session.data[i].extend(stream)
@@ -135,7 +154,7 @@ class Layout(unittest.TestCase):
                 listener.assert_called_once()
                 self.assertEqual([n for n,_,_ in listener.call_args.args[2]], ids)
                 self.assertEqual(api("/api/bmi-primes"), {})
-                self.assertEqual(reply["maps"]["25"],"4321")
+                self.assertEqual(reply["maps"],{str(a):code for a,code in codes.items()})
                 self.assertEqual([ip for line,ip in sent],list(map(str,ids)))
                 self.assertTrue(all(len(line)<1280 for line,ip in sent))
                 # Only the new version accepts the mode suffix. No observer is

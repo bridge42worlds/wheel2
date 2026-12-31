@@ -6,7 +6,9 @@
 
 ## Project status · December 2026
 
-**31 December · Tablet controls.** Each wheel has independent settings for rotation, coil polarity and duty cycle. Forward and reverse runs use separate calibration profiles. A read-only guide uses the rim magnetometer to compare stand orientations. These controls passed simulation and browser tests. A physical two-wheel run is still pending. [Operator guide (RU)](docs/tablet.md) · [Assembly plan through 7 January (RU, PDF)](https://github.com/bridge42worlds/wheel2/blob/main/docs/wheel-dec30-jan10.pdf)
+**31 December · Wheel 1 rewired.** All six boards, 24 BMI160 sensors and the magnetometer on board 28 responded on the bench. The [wiring map](docs/img/wheel1_map.svg) and 3D model now follow the new harness. Passage order and geometry still need to be checked in motion. The assembly plan reserves 5–7 January for wheel 2, including a full day for winding its coil. Joint tests are proposed for 9 January. [Schedule and checklist (RU, PDF)](https://github.com/bridge42worlds/wheel2/blob/main/docs/wheel-dec30-jan10.pdf)
+
+**31 December · Tablet controls.** Each wheel has independent settings for rotation, coil polarity and duty cycle. Forward and reverse runs use separate calibration profiles. A read-only guide uses the rim magnetometer to compare stand orientations. These controls passed simulation and browser tests. A physical two-wheel run is still pending. [Operator guide (RU)](docs/tablet.md)
 
 **27 December · Wheel 1.** Six XIAO ESP32-S3 boards read 24 BMI160 accelerometers. The first wheel is being assembled. [Wiring and calibration (RU)](docs/bmi_windows.md) · [Bench log (RU)](docs/bmi-bench-2026-12-26.md) · [Physical map](docs/img/wheel1_map.svg) · [Project audit (RU)](docs/audit-2026-12-27.md)
 
@@ -96,7 +98,9 @@ Licence: MIT ([LICENSE](LICENSE)).
 
 ## Состояние проекта · декабрь 2026
 
-**31 декабря · пульт.** Для каждого колеса отдельно задаются вращение, полярность обмотки и уровень ШИМ поля. Прямой и обратный ход используют разные паспорта. По магнитометру на ободе можно вручную сравнить положения стойки. Новые функции проверены в эмуляции и браузере. Совместный опыт на двух физических колёсах ещё предстоит. [Инструкция](docs/tablet.md) · [План сборки до 7 января, PDF](https://github.com/bridge42worlds/wheel2/blob/main/docs/wheel-dec30-jan10.pdf)
+**31 декабря · новая шина первого колеса.** На стенде ответили все 6 плат, 24 BMI160 и магнитометр №28. Обновили [карту 24 мест](docs/img/wheel1_map.svg) и [3D-макет](docs/calc/phase3-rig.html). Проверка порядка и геометрии при вращении ещё предстоит. До вечера 4 января планируем закончить статику. С 5 по 7 января занимаемся только вторым колесом, включая полный день на намотку. Совместный опыт предложен на 9 января. [План и контрольный список, PDF](https://github.com/bridge42worlds/wheel2/blob/main/docs/wheel-dec30-jan10.pdf)
+
+**31 декабря · пульт.** Для каждого колеса отдельно задаются вращение, полярность обмотки и уровень ШИМ поля. Прямой и обратный ход используют разные паспорта. По магнитометру на ободе можно вручную сравнить положения стойки. Новые функции проверены в эмуляции и браузере. Совместный опыт на двух физических колёсах ещё предстоит. [Инструкция](docs/tablet.md)
 
 **27 декабря · первое колесо.** Шесть XIAO ESP32-S3, 24 акселерометра BMI160. Шина уложена в гофру. Идёт монтаж на обод. [Карта и калибровка](docs/bmi_windows.md) · [Результаты стенда](docs/bmi-bench-2026-12-26.md) · [Схема 24 мест](docs/img/wheel1_map.svg) · [Аудит проекта](docs/audit-2026-12-27.md)
 

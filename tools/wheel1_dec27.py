@@ -5,13 +5,14 @@ from collections import defaultdict
 import numpy as np
 import pandas as pd
 import bmi_top_scan as scan
+from bmi_layout import december_layout
 import bmi_cal
 
 root = Path(__file__).resolve().parents[1]/'data'
 out = root/'threshold-experiments'/'review-20261227'
 out.mkdir(exist_ok=True)
 raw = root/'raw'/'2026-12-27.jsonl'
-layout = scan.wheel_layout('from_supply',1)
+layout = december_layout()
 assert layout[18]==[27,1,19]
 def read(f):
     return json.loads(f.read_text(encoding='utf-8-sig'))
@@ -67,7 +68,7 @@ def rebuild():
                 axis2=int((np.abs(u).max(axis=1)>=2).sum()),
                 min_norm_at_axis2=norm[np.abs(u).max(axis=1)>=2].min(initial=np.inf)))
     pd.DataFrame(xyz).to_csv(out/'vectors.csv',index=False)
-    results=scan.analyse(raw,[{k:r[k] for k in ('start','end','rpm')} for r in runs])
+    results=scan.analyse(raw,[{k:r[k] for k in ('start','end','rpm')} for r in runs],layout=layout)
     turns=[]
     for k,s in enumerate(results,1):
         for a in s['channels']:

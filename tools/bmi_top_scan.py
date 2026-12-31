@@ -11,7 +11,9 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'server'))
 from bmi_layout import wheel_layout
 
-def analyse(raw, intervals, threshold_g=.15, wheel=1):
+def analyse(raw, intervals, threshold_g=.15, wheel=1, *, layout=None):
+    if layout is None:
+        layout=wheel_layout('from_supply',wheel)
     pages = defaultdict(dict)
     with Path(raw).open('rb') as f:
         for line in f:
@@ -33,7 +35,7 @@ def analyse(raw, intervals, threshold_g=.15, wheel=1):
     result=[]
     for step in intervals:
         chans=[]
-        for agent,ch,pos in wheel_layout('from_supply',wheel):
+        for agent,ch,pos in layout:
             vals=sorted((ts,g) for (c,ts),g in pages[step['start'],agent].items() if c==ch-1)
             vals=[v for j,v in enumerate(vals) if j==0 or v[0]-vals[j-1][0]>16]
             row=dict(place=pos,agent=agent,channel=ch,turns=0,hits=0,complete=False)

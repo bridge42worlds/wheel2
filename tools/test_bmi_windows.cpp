@@ -259,7 +259,7 @@ int main(int argc,char** argv){
 #endif
     assert(receive(line,me)&&requested.revision==42);
     if(!strncmp(line,"BW2 ",4)){
-      for(const char* bad:{"1111","1324","1235","421","43211"}){
+      for(const char* bad:{"1111","1323","1235","421","43211"}){
         char broken[1024];
         const char* values=strstr(line," 42 ")+8;
         snprintf(broken,sizeof(broken),"BW2 %u 43 %s%s",me,bad,values);

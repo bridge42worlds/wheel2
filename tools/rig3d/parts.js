@@ -117,7 +117,7 @@ function makeCatalogue(){
   for(const [j,pin] of c.pins.entries()){
    const n=numbers[j],key='sensor'+n,address='0x'+pin.slice(1),[sda,scl]=(pin[0]==='A'?c.a:c.b).split('/');
    putCard(key,'BMI160 · место '+n,'Агент №'+c.id+'   /   ячейка '+(i+1)+'   /   канал '+pin,
-    [['SDA / SCL',sda+' / '+scl],['Адрес I²C',address],['SA0',pin.endsWith('9')?'3V3 модуля':'GND'],['CS по схеме','3V3 модуля'],['Запись','X, Y, Z · 16 бит'],['Режим стенда','±8 g · 1600 Гц']],
+    [['SDA / SCL',sda+' / '+scl],['Адрес I²C',address],['SA0',pin.endsWith('9')?'3V3 модуля':'GND'],['CS по схеме','3V3 модуля'],['Запись','X, Y, Z · 16 бит'],['bmi-cal-air5','±2 g']],
     figures(key,j),[],[agent,'sensor'+((n+22)%24+1),'sensor'+(n%24+1),'window'],sensors);
   }
  }

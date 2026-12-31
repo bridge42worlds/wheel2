@@ -130,7 +130,7 @@ class Tablet(unittest.TestCase):
             with (patch.object(runner,'ROOT',path.parent),
                   patch.object(trial,'hold',return_value=(1,20,[])),
                   patch.object(runner.rim_passport,'build',return_value=dict(rows=[],mean=182)) as make,
-                  patch.object(runner,'analyse',side_effect=lambda raw,steps,g,w:[sample(s["rpm"]) for s in steps])):
+                  patch.object(runner,'analyse',side_effect=lambda raw,steps,g,w,layout:[sample(s["rpm"]) for s in steps])):
                 trial.tune(trial.prepare())
                 saved=tablet.load(path.parent/'wheel-2.json')
                 self.assertEqual(saved['target'],70)
@@ -281,7 +281,8 @@ class Tablet(unittest.TestCase):
             if not calibration:
                 d=plan['directions'][str(w)]
                 tablet.save(tablet.profile_path(path.parent,w,d),dict(direction=d,layout=mapped,target=68,passport=profiles[w]))
-        def samples(raw,steps,g,w):
+        def samples(raw,steps,g,w,layout):
+            self.assertEqual(layout,plan["layouts"][str(w)])
             self.assertEqual([s['rpm'] for s in steps],[50,58,64,66,68,70,72])
             self.assertTrue(all(x['state']=='off' for x in coils.values()))
             return [dict(rpm=s['rpm'],channels=[dict(place=i,turns=20,hits=20 if s['rpm']==68 else 19,

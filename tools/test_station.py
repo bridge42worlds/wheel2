@@ -91,7 +91,9 @@ class Console(unittest.TestCase):
                        base=dict(fits=True, dc=[1000200,3]))
         s = station.snapshot(self.folder, boards, [primary], now)
         self.assertEqual([a["agent"] for a in s["agents"]], [22,25,23,26,27,28])
-        self.assertEqual(s["agents"][1]["places"][0], dict(channel=4, place=5, name="B69"))
+        layout=station.available_layouts()["1"]["from_supply"]
+        self.assertEqual([(a["agent"],p["channel"],p["place"],p["name"]) for a in s["agents"] for p in a["places"]],
+                         [(a,ch,pos,station.CHANNELS[ch-1]) for a,ch,pos in layout])
         self.assertEqual(s["cells"][0]["data"]["g"], [round(1+i/4096,6) for i in range(4)])
         self.assertEqual(s["primary"]["delta"],10)
         self.assertEqual(station.snapshot(self.folder,boards,[primary],now+21)["primary"]["g"], None)

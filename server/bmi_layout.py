@@ -2,7 +2,8 @@
 import json
 from pathlib import Path
 
-MAP_FILE = Path(__file__).resolve().parents[1]/"docs"/"marking-wheel1-20261226.json"
+MAP_FILE = Path(__file__).resolve().parents[1]/"docs"/"marking-wheel1.json"
+DEC26_MAP = MAP_FILE.with_name("marking-wheel1-20261226.json")
 MAP_FILE_2 = Path(__file__).resolve().parents[1]/"data"/"marking-wheel2.json"
 CHANNELS = ("A68", "B68", "A69", "B69")
 DIRECTIONS = ("from_supply", "to_supply")
@@ -12,13 +13,14 @@ CAL_MODELS = {"bmi-cal1": BMI, "bmi-cal2": BMI, "bmi-cal3": BMI, "bmi-cal-air1":
 CAL_VERSIONS = tuple(CAL_MODELS)
 
 
-def _wheel_map(direction, wheel):
+def _wheel_map(direction, wheel, *, path=None):
     """One source of truth for passage order. Channel IDs stay hardware based."""
     if direction not in DIRECTIONS:
         raise ValueError("Укажите направление прохождения датчиков")
     if type(wheel) is not int or wheel not in (1, 2):
         raise ValueError("Укажите номер колеса 1 или 2")
-    path = MAP_FILE if wheel == 1 else MAP_FILE_2
+    if path is None:
+        path = MAP_FILE if wheel == 1 else MAP_FILE_2
     try:
         src = json.loads(path.read_text(encoding="utf-8-sig"))
         cells = src["cells"]
@@ -44,11 +46,9 @@ def _wheel_map(direction, wheel):
                     or type(c["position_from_supply"]) is not int or c["position_from_supply"] != pos
                     or not isinstance(channels, list) or sorted(channels) != sorted(CHANNELS)):
                 raise ValueError
-            # Wheel 1 has known wiring. Wheel 2 can be measured even when its
-            # physical order cannot yet be armed by an alternating-bus firmware.
+            # Physical neighbours can share a bus. Pin assignments stay fixed.
             if wheel == 1 and (c["bus_A"] != ("D4/D1" if agent in (22,23) else "D4/D5")
-                    or c["bus_B"] != "D8/D9"
-                    or any(a[0] == b[0] for a,b in zip(channels, channels[1:]))):
+                    or c["bus_B"] != "D8/D9"):
                 raise ValueError
             for j, ch in enumerate(channels):
                 layout.append([agent, CHANNELS.index(ch)+1, (pos-1)*4+j+1])
@@ -62,6 +62,11 @@ def _wheel_map(direction, wheel):
 
 def wheel_layout(direction, wheel=1):
     return _wheel_map(direction, wheel)[0]
+
+
+def december_layout():
+    """Original wheel used in December 26–29 recordings, before rewiring."""
+    return _wheel_map("from_supply", 1, path=DEC26_MAP)[0]
 
 
 def required_model(ids, wheel):

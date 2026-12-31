@@ -4,6 +4,7 @@ const {pathToFileURL}=require('node:url');
 const {chromium}=require(path.resolve('build/ui-test/node_modules/playwright-core'));
 require('./build.cjs');
 const saveDocs=process.argv.includes('--docs');
+const layout=JSON.parse(fs.readFileSync('docs/marking-wheel1.json','utf8')).cells;
 (async()=>{
  const browser=await chromium.launch({channel:'msedge',headless:true});
  try{
@@ -70,8 +71,15 @@ const saveDocs=process.argv.includes('--docs');
     },[i,n,j<4]);
     await page.mouse.click(...xy);
     await expect(j<4?'sensor'+(n+1):'agent'+i);
+    if(j<4){
+     const text=await page.innerText('#paperTrail'), cell=layout[i];
+     const pin=cell.physical_channels[j];
+     assert.ok(text.includes('канал '+pin),'Wrong channel at place '+(n+1));
+     assert.ok(text.includes('№'+cell.confirmed_agent),'Wrong agent at place '+(n+1));
+     assert.ok(text.includes(cell['bus_'+pin[0]].replace('/',' / ')),'Wrong pins at place '+(n+1));
+    }
     if(n===4&&j===0){
-     assert.match(await page.innerText('#paperTrail'),/B69/);await snap('card-bmi');
+     await snap('card-bmi');
      await click('.thumb');await snap('drawing-bmi');await click('#closeFig');
      await click('[data-pic="bmiBench"]');await click('[data-pic="wheel1_map"]');
     }

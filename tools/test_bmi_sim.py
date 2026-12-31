@@ -131,8 +131,15 @@ class StationaryWheel(unittest.TestCase):
             for a,code in slots:
                 self.agents[a]['map']=int(code)
             self.assertEqual(self.report()['received'],72)
-            self.agents[25]['map']=3412
+            self.agents[25]['map']=0
             self.assertRaises(ValueError,self.report)
+            self.agents[25]['map']=int(dict(slots)[25])
+            for code in ('3142','3112','3145','314','31422'):
+                data['summary']['slots']=[(a,code if a==22 else s) for a,s in slots]
+                path.write_text(json.dumps(data))
+                self.agents[22]['map']=int(code)
+                if code=='3142':self.assertEqual(self.report()['received'],72)
+                else:self.assertRaises(ValueError,self.report)
 
     def test_bad_prime(self):
         f=self.path/'local_tables.bin'

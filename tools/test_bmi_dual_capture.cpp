@@ -11,6 +11,7 @@
 #include "bmi_mock.h"
 #include "../firmware/prime_lab/bmi_dual_volley.h"
 #include <deque>
+#include <algorithm>
 #include <new>
 #include <string>
 #include <vector>
@@ -270,7 +271,13 @@ int main(){
   for(const char* suffix:{" 12 1 1"," 0 3 10"," 0 10 9"," 0 1 3001"," 0 1 5 junk"}){
     assert(receive((profile(1)+suffix).c_str(),61) && !requested.revision);
   }
-  assert(receive((profile(1,"3124")+" 0 1 1").c_str(),61) && !requested.revision);
+  assert(receive((profile(1,"3123")+" 0 1 1").c_str(),61) && !requested.revision);
+  char order[]="1234";
+  do{
+    assert(receive((profile(1,order)+" 0 1 1").c_str(),61) && requested.revision==1);
+    for(int j=0;j<4;++j)assert(requested.hw[j]+1==order[j]-'0');
+    assert(receive("BW1 61 0",61) && !requested.revision);
+  }while(std::next_permutation(order,order+4));
   assert(receive((profile(1)+" 0 1 1").c_str(),62) && !requested.revision);
   trial(1);
   trial(10);

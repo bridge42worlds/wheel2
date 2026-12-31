@@ -2,10 +2,10 @@
 const fs=require('fs'),path=require('path');
 const root=path.resolve(__dirname,'../..');
 const read=p=>fs.readFileSync(path.join(root,p),'utf8');
-const cells=JSON.parse(read('docs/marking-wheel1-20261226.json')).cells.map(row=>({
+const cells=JSON.parse(read('docs/marking-wheel1.json')).cells.map(row=>({
   id:row.confirmed_agent, a:row.bus_A, b:row.bus_B, pins:row.physical_channels
 }));
-if(cells.length!==6||cells.some(c=>new Set(c.pins).size!==4))throw Error('Invalid wheel 1 layout');
+if(cells.length!==6||cells.some(c=>[...c.pins].sort().join(',')!=='A68,A69,B68,B69'))throw Error('Invalid wheel 1 layout');
 // The saved bridge assignment is the only rig setting exported to the offline viewer.
 const swap=fs.existsSync(path.join(root,'data/rig.json'))?JSON.parse(read('data/rig.json').replace(/^\uFEFF/,'')).swap===true:true;
 // Embed a curated set of project drawings, without the server or any network calls.

@@ -12,7 +12,7 @@
 <path d="M329 103h4v20h6l-8 12-8-12h6z" fill="#c85c13"/>
 <path d="M334.37,206.03 A193,193 0 0 1 496.43,299.60" stroke-width="56" stroke="#142d46" fill="none"/>
 <text x="428.5" y="237.125" text-anchor="middle" font-weight="700" font-size="18" fill="white">№22</text>
-<path d="M499.80,305.43 A193,193 0 0 1 499.80,492.57" stroke-width="56" stroke="#a54a0a" fill="none"/>
+<path d="M499.80,305.43 A193,193 0 0 1 499.80,492.57" stroke-width="56" stroke="#142d46" fill="none"/>
 <text x="526" y="406" text-anchor="middle" font-weight="700" font-size="18" fill="white">№25</text>
 <path d="M496.43,498.40 A193,193 0 0 1 334.37,591.97" stroke-width="56" stroke="#142d46" fill="none"/>
 <text x="428.5" y="574.875" text-anchor="middle" font-weight="700" font-size="18" fill="white">№23</text>
@@ -25,72 +25,72 @@
 <path d="M333.59,152.01 A247,247 0 0 1 392.43,159.76" stroke-width="44" stroke="#006a67" fill="none"/>
 <text x="363.109" y="163.105" text-anchor="middle" font-weight="700" font-size="22" fill="white">1</text>
 <text x="368.33" y="121.447" text-anchor="middle" font-weight="700" font-size="18" fill="#006a67">A+</text>
-<path d="M397.42,161.10 A247,247 0 0 1 452.25,183.81" stroke-width="44" stroke="#6740a6" fill="none"/>
+<path d="M397.42,161.10 A247,247 0 0 1 452.25,183.81" stroke-width="44" stroke="#006a67" fill="none"/>
 <text x="425.14" y="179.726" text-anchor="middle" font-weight="700" font-size="22" fill="white">2</text>
-<text x="440.447" y="140.77" text-anchor="middle" font-weight="700" font-size="18" fill="#6740a6">B+</text>
-<path d="M456.73,186.40 A247,247 0 0 1 503.82,222.53" stroke-width="44" stroke="#006a67" fill="none"/>
+<text x="440.447" y="140.77" text-anchor="middle" font-weight="700" font-size="18" fill="#006a67">A−</text>
+<path d="M456.73,186.40 A247,247 0 0 1 503.82,222.53" stroke-width="44" stroke="#6740a6" fill="none"/>
 <text x="480.755" y="211.835" text-anchor="middle" font-weight="700" font-size="22" fill="white">3</text>
-<text x="505.106" y="178.101" text-anchor="middle" font-weight="700" font-size="18" fill="#006a67">A−</text>
+<text x="505.106" y="178.101" text-anchor="middle" font-weight="700" font-size="18" fill="#6740a6">B+</text>
 <path d="M507.47,226.18 A247,247 0 0 1 543.60,273.27" stroke-width="44" stroke="#6740a6" fill="none"/>
 <text x="526.165" y="257.245" text-anchor="middle" font-weight="700" font-size="22" fill="white">4</text>
 <text x="557.899" y="230.894" text-anchor="middle" font-weight="700" font-size="18" fill="#6740a6">B−</text>
-<path d="M546.19,277.75 A247,247 0 0 1 568.90,332.58" stroke-width="44" stroke="#6740a6" fill="none"/>
+<path d="M546.19,277.75 A247,247 0 0 1 568.90,332.58" stroke-width="44" stroke="#006a67" fill="none"/>
 <text x="558.274" y="312.86" text-anchor="middle" font-weight="700" font-size="22" fill="white">5</text>
-<text x="595.23" y="295.553" text-anchor="middle" font-weight="700" font-size="18" fill="#6740a6">B+</text>
+<text x="595.23" y="295.553" text-anchor="middle" font-weight="700" font-size="18" fill="#006a67">A+</text>
 <path d="M570.24,337.57 A247,247 0 0 1 577.99,396.41" stroke-width="44" stroke="#006a67" fill="none"/>
 <text x="574.895" y="374.891" text-anchor="middle" font-weight="700" font-size="22" fill="white">6</text>
-<text x="614.553" y="367.67" text-anchor="middle" font-weight="700" font-size="18" fill="#006a67">A+</text>
+<text x="614.553" y="367.67" text-anchor="middle" font-weight="700" font-size="18" fill="#006a67">A−</text>
 <path d="M577.99,401.59 A247,247 0 0 1 570.24,460.43" stroke-width="44" stroke="#6740a6" fill="none"/>
 <text x="574.895" y="439.109" text-anchor="middle" font-weight="700" font-size="22" fill="white">7</text>
-<text x="614.553" y="442.33" text-anchor="middle" font-weight="700" font-size="18" fill="#6740a6">B−</text>
-<path d="M568.90,465.42 A247,247 0 0 1 546.19,520.25" stroke-width="44" stroke="#006a67" fill="none"/>
+<text x="614.553" y="442.33" text-anchor="middle" font-weight="700" font-size="18" fill="#6740a6">B+</text>
+<path d="M568.90,465.42 A247,247 0 0 1 546.19,520.25" stroke-width="44" stroke="#6740a6" fill="none"/>
 <text x="558.274" y="501.14" text-anchor="middle" font-weight="700" font-size="22" fill="white">8</text>
-<text x="595.23" y="514.447" text-anchor="middle" font-weight="700" font-size="18" fill="#006a67">A−</text>
+<text x="595.23" y="514.447" text-anchor="middle" font-weight="700" font-size="18" fill="#6740a6">B−</text>
 <path d="M543.60,524.73 A247,247 0 0 1 507.47,571.82" stroke-width="44" stroke="#006a67" fill="none"/>
 <text x="526.165" y="556.755" text-anchor="middle" font-weight="700" font-size="22" fill="white">9</text>
 <text x="557.899" y="579.106" text-anchor="middle" font-weight="700" font-size="18" fill="#006a67">A+</text>
-<path d="M503.82,575.47 A247,247 0 0 1 456.73,611.60" stroke-width="44" stroke="#6740a6" fill="none"/>
+<path d="M503.82,575.47 A247,247 0 0 1 456.73,611.60" stroke-width="44" stroke="#006a67" fill="none"/>
 <text x="480.755" y="602.165" text-anchor="middle" font-weight="700" font-size="22" fill="white">10</text>
-<text x="505.106" y="631.899" text-anchor="middle" font-weight="700" font-size="18" fill="#6740a6">B+</text>
-<path d="M452.25,614.19 A247,247 0 0 1 397.42,636.90" stroke-width="44" stroke="#006a67" fill="none"/>
+<text x="505.106" y="631.899" text-anchor="middle" font-weight="700" font-size="18" fill="#006a67">A−</text>
+<path d="M452.25,614.19 A247,247 0 0 1 397.42,636.90" stroke-width="44" stroke="#6740a6" fill="none"/>
 <text x="425.14" y="634.274" text-anchor="middle" font-weight="700" font-size="22" fill="white">11</text>
-<text x="440.447" y="669.23" text-anchor="middle" font-weight="700" font-size="18" fill="#006a67">A−</text>
+<text x="440.447" y="669.23" text-anchor="middle" font-weight="700" font-size="18" fill="#6740a6">B+</text>
 <path d="M392.43,638.24 A247,247 0 0 1 333.59,645.99" stroke-width="44" stroke="#6740a6" fill="none"/>
 <text x="363.109" y="650.895" text-anchor="middle" font-weight="700" font-size="22" fill="white">12</text>
 <text x="368.33" y="688.553" text-anchor="middle" font-weight="700" font-size="18" fill="#6740a6">B−</text>
-<path d="M328.41,645.99 A247,247 0 0 1 269.57,638.24" stroke-width="44" stroke="#006a67" fill="none"/>
+<path d="M328.41,645.99 A247,247 0 0 1 269.57,638.24" stroke-width="44" stroke="#6740a6" fill="none"/>
 <text x="298.891" y="650.895" text-anchor="middle" font-weight="700" font-size="22" fill="white">13</text>
-<text x="293.67" y="688.553" text-anchor="middle" font-weight="700" font-size="18" fill="#006a67">A+</text>
+<text x="293.67" y="688.553" text-anchor="middle" font-weight="700" font-size="18" fill="#6740a6">B−</text>
 <path d="M264.58,636.90 A247,247 0 0 1 209.75,614.19" stroke-width="44" stroke="#6740a6" fill="none"/>
 <text x="236.86" y="634.274" text-anchor="middle" font-weight="700" font-size="22" fill="white">14</text>
 <text x="221.553" y="669.23" text-anchor="middle" font-weight="700" font-size="18" fill="#6740a6">B+</text>
 <path d="M205.27,611.60 A247,247 0 0 1 158.18,575.47" stroke-width="44" stroke="#006a67" fill="none"/>
 <text x="181.245" y="602.165" text-anchor="middle" font-weight="700" font-size="22" fill="white">15</text>
 <text x="156.894" y="631.899" text-anchor="middle" font-weight="700" font-size="18" fill="#006a67">A−</text>
-<path d="M154.53,571.82 A247,247 0 0 1 118.40,524.73" stroke-width="44" stroke="#6740a6" fill="none"/>
+<path d="M154.53,571.82 A247,247 0 0 1 118.40,524.73" stroke-width="44" stroke="#006a67" fill="none"/>
 <text x="135.835" y="556.755" text-anchor="middle" font-weight="700" font-size="22" fill="white">16</text>
-<text x="104.101" y="579.106" text-anchor="middle" font-weight="700" font-size="18" fill="#6740a6">B−</text>
+<text x="104.101" y="579.106" text-anchor="middle" font-weight="700" font-size="18" fill="#006a67">A+</text>
 <path d="M115.81,520.25 A247,247 0 0 1 93.10,465.42" stroke-width="44" stroke="#006a67" fill="none"/>
 <text x="103.726" y="501.14" text-anchor="middle" font-weight="700" font-size="22" fill="white">17</text>
 <text x="66.7705" y="514.447" text-anchor="middle" font-weight="700" font-size="18" fill="#006a67">A+</text>
-<path d="M91.76,460.43 A247,247 0 0 1 84.01,401.59" stroke-width="44" stroke="#6740a6" fill="none"/>
+<path d="M91.76,460.43 A247,247 0 0 1 84.01,401.59" stroke-width="44" stroke="#006a67" fill="none"/>
 <text x="87.1046" y="439.109" text-anchor="middle" font-weight="700" font-size="22" fill="white">18</text>
-<text x="47.4468" y="442.33" text-anchor="middle" font-weight="700" font-size="18" fill="#6740a6">B+</text>
-<path d="M84.01,396.41 A247,247 0 0 1 91.76,337.57" stroke-width="44" stroke="#006a67" fill="none"/>
+<text x="47.4468" y="442.33" text-anchor="middle" font-weight="700" font-size="18" fill="#006a67">A−</text>
+<path d="M84.01,396.41 A247,247 0 0 1 91.76,337.57" stroke-width="44" stroke="#6740a6" fill="none"/>
 <text x="87.1046" y="374.891" text-anchor="middle" font-weight="700" font-size="22" fill="white">19</text>
-<text x="47.4468" y="367.67" text-anchor="middle" font-weight="700" font-size="18" fill="#006a67">A−</text>
+<text x="47.4468" y="367.67" text-anchor="middle" font-weight="700" font-size="18" fill="#6740a6">B+</text>
 <path d="M93.10,332.58 A247,247 0 0 1 115.81,277.75" stroke-width="44" stroke="#6740a6" fill="none"/>
 <text x="103.726" y="312.86" text-anchor="middle" font-weight="700" font-size="22" fill="white">20</text>
 <text x="66.7705" y="295.553" text-anchor="middle" font-weight="700" font-size="18" fill="#6740a6">B−</text>
 <path d="M118.40,273.27 A247,247 0 0 1 154.53,226.18" stroke-width="44" stroke="#006a67" fill="none"/>
 <text x="135.835" y="257.245" text-anchor="middle" font-weight="700" font-size="22" fill="white">21</text>
 <text x="104.101" y="230.894" text-anchor="middle" font-weight="700" font-size="18" fill="#006a67">A+</text>
-<path d="M158.18,222.53 A247,247 0 0 1 205.27,186.40" stroke-width="44" stroke="#6740a6" fill="none"/>
+<path d="M158.18,222.53 A247,247 0 0 1 205.27,186.40" stroke-width="44" stroke="#006a67" fill="none"/>
 <text x="181.245" y="211.835" text-anchor="middle" font-weight="700" font-size="22" fill="white">22</text>
-<text x="156.894" y="178.101" text-anchor="middle" font-weight="700" font-size="18" fill="#6740a6">B+</text>
-<path d="M209.75,183.81 A247,247 0 0 1 264.58,161.10" stroke-width="44" stroke="#006a67" fill="none"/>
+<text x="156.894" y="178.101" text-anchor="middle" font-weight="700" font-size="18" fill="#006a67">A−</text>
+<path d="M209.75,183.81 A247,247 0 0 1 264.58,161.10" stroke-width="44" stroke="#6740a6" fill="none"/>
 <text x="236.86" y="179.726" text-anchor="middle" font-weight="700" font-size="22" fill="white">23</text>
-<text x="221.553" y="140.77" text-anchor="middle" font-weight="700" font-size="18" fill="#006a67">A−</text>
+<text x="221.553" y="140.77" text-anchor="middle" font-weight="700" font-size="18" fill="#6740a6">B+</text>
 <path d="M269.57,159.76 A247,247 0 0 1 328.41,152.01" stroke-width="44" stroke="#6740a6" fill="none"/>
 <text x="298.891" y="163.105" text-anchor="middle" font-weight="700" font-size="22" fill="white">24</text>
 <text x="293.67" y="121.447" text-anchor="middle" font-weight="700" font-size="18" fill="#6740a6">B−</text>
@@ -112,50 +112,50 @@
 <text x="818" y="222" text-anchor="middle" font-weight="700" font-size="18" fill="#142d46">D4 / D1</text>
 <text x="921" y="222" text-anchor="middle" font-weight="400" font-size="18" fill="#142d46">D8 / D9</text>
 <text x="1016" y="222" text-anchor="middle" font-weight="700" font-size="19" fill="#006a67">A69</text>
-<text x="1086" y="222" text-anchor="middle" font-weight="700" font-size="19" fill="#6740a6">B69</text>
-<text x="1156" y="222" text-anchor="middle" font-weight="700" font-size="19" fill="#006a67">A68</text>
+<text x="1086" y="222" text-anchor="middle" font-weight="700" font-size="19" fill="#006a67">A68</text>
+<text x="1156" y="222" text-anchor="middle" font-weight="700" font-size="19" fill="#6740a6">B69</text>
 <text x="1226" y="222" text-anchor="middle" font-weight="700" font-size="19" fill="#6740a6">B68</text>
-<rect x="676" y="249" width="616" height="56" fill="#fff1de" rx="8"/>
+<rect x="676" y="249" width="616" height="56" fill="#f2f6fa" rx="8"/>
 <text x="717" y="285" text-anchor="middle" font-weight="700" font-size="23" fill="#142d46">25</text>
 <text x="818" y="284" text-anchor="middle" font-weight="700" font-size="18" fill="#142d46">D4 / D5</text>
 <text x="921" y="284" text-anchor="middle" font-weight="400" font-size="18" fill="#142d46">D8 / D9</text>
-<text x="1016" y="284" text-anchor="middle" font-weight="700" font-size="19" fill="#6740a6">B69</text>
-<text x="1086" y="284" text-anchor="middle" font-weight="700" font-size="19" fill="#006a67">A69</text>
-<text x="1156" y="284" text-anchor="middle" font-weight="700" font-size="19" fill="#6740a6">B68</text>
-<text x="1226" y="284" text-anchor="middle" font-weight="700" font-size="19" fill="#006a67">A68</text>
+<text x="1016" y="284" text-anchor="middle" font-weight="700" font-size="19" fill="#006a67">A69</text>
+<text x="1086" y="284" text-anchor="middle" font-weight="700" font-size="19" fill="#006a67">A68</text>
+<text x="1156" y="284" text-anchor="middle" font-weight="700" font-size="19" fill="#6740a6">B69</text>
+<text x="1226" y="284" text-anchor="middle" font-weight="700" font-size="19" fill="#6740a6">B68</text>
 <rect x="676" y="311" width="616" height="56" fill="#f2f6fa" rx="8"/>
 <text x="717" y="347" text-anchor="middle" font-weight="700" font-size="23" fill="#142d46">23</text>
 <text x="818" y="346" text-anchor="middle" font-weight="700" font-size="18" fill="#142d46">D4 / D1</text>
 <text x="921" y="346" text-anchor="middle" font-weight="400" font-size="18" fill="#142d46">D8 / D9</text>
 <text x="1016" y="346" text-anchor="middle" font-weight="700" font-size="19" fill="#006a67">A69</text>
-<text x="1086" y="346" text-anchor="middle" font-weight="700" font-size="19" fill="#6740a6">B69</text>
-<text x="1156" y="346" text-anchor="middle" font-weight="700" font-size="19" fill="#006a67">A68</text>
+<text x="1086" y="346" text-anchor="middle" font-weight="700" font-size="19" fill="#006a67">A68</text>
+<text x="1156" y="346" text-anchor="middle" font-weight="700" font-size="19" fill="#6740a6">B69</text>
 <text x="1226" y="346" text-anchor="middle" font-weight="700" font-size="19" fill="#6740a6">B68</text>
 <rect x="676" y="373" width="616" height="56" fill="#f2f6fa" rx="8"/>
 <text x="717" y="409" text-anchor="middle" font-weight="700" font-size="23" fill="#142d46">26</text>
 <text x="818" y="408" text-anchor="middle" font-weight="700" font-size="18" fill="#142d46">D4 / D5</text>
 <text x="921" y="408" text-anchor="middle" font-weight="400" font-size="18" fill="#142d46">D8 / D9</text>
-<text x="1016" y="408" text-anchor="middle" font-weight="700" font-size="19" fill="#006a67">A69</text>
+<text x="1016" y="408" text-anchor="middle" font-weight="700" font-size="19" fill="#6740a6">B68</text>
 <text x="1086" y="408" text-anchor="middle" font-weight="700" font-size="19" fill="#6740a6">B69</text>
 <text x="1156" y="408" text-anchor="middle" font-weight="700" font-size="19" fill="#006a67">A68</text>
-<text x="1226" y="408" text-anchor="middle" font-weight="700" font-size="19" fill="#6740a6">B68</text>
+<text x="1226" y="408" text-anchor="middle" font-weight="700" font-size="19" fill="#006a67">A69</text>
 <rect x="676" y="435" width="616" height="56" fill="#f2f6fa" rx="8"/>
 <text x="717" y="471" text-anchor="middle" font-weight="700" font-size="23" fill="#142d46">27</text>
 <text x="818" y="470" text-anchor="middle" font-weight="700" font-size="18" fill="#142d46">D4 / D5</text>
 <text x="921" y="470" text-anchor="middle" font-weight="400" font-size="18" fill="#142d46">D8 / D9</text>
 <text x="1016" y="470" text-anchor="middle" font-weight="700" font-size="19" fill="#006a67">A69</text>
-<text x="1086" y="470" text-anchor="middle" font-weight="700" font-size="19" fill="#6740a6">B69</text>
-<text x="1156" y="470" text-anchor="middle" font-weight="700" font-size="19" fill="#006a67">A68</text>
+<text x="1086" y="470" text-anchor="middle" font-weight="700" font-size="19" fill="#006a67">A68</text>
+<text x="1156" y="470" text-anchor="middle" font-weight="700" font-size="19" fill="#6740a6">B69</text>
 <text x="1226" y="470" text-anchor="middle" font-weight="700" font-size="19" fill="#6740a6">B68</text>
 <rect x="676" y="497" width="616" height="56" fill="#f2f6fa" rx="8"/>
 <text x="717" y="533" text-anchor="middle" font-weight="700" font-size="23" fill="#142d46">28</text>
 <text x="818" y="532" text-anchor="middle" font-weight="700" font-size="18" fill="#142d46">D4 / D5</text>
 <text x="921" y="532" text-anchor="middle" font-weight="400" font-size="18" fill="#142d46">D8 / D9</text>
 <text x="1016" y="532" text-anchor="middle" font-weight="700" font-size="19" fill="#006a67">A69</text>
-<text x="1086" y="532" text-anchor="middle" font-weight="700" font-size="19" fill="#6740a6">B69</text>
-<text x="1156" y="532" text-anchor="middle" font-weight="700" font-size="19" fill="#006a67">A68</text>
+<text x="1086" y="532" text-anchor="middle" font-weight="700" font-size="19" fill="#006a67">A68</text>
+<text x="1156" y="532" text-anchor="middle" font-weight="700" font-size="19" fill="#6740a6">B69</text>
 <text x="1226" y="532" text-anchor="middle" font-weight="700" font-size="19" fill="#6740a6">B68</text>
-<text x="686" y="591" text-anchor="start" font-weight="700" font-size="19" fill="#93400b">№25 начинает с B. У №22 и №23 такт шины A на D1.</text>
+<text x="686" y="591" text-anchor="start" font-weight="700" font-size="18" fill="#142d46">Порядок I–IV от питания. У №22 и №23 такт шины A на D1.</text>
 <text x="686" y="632" text-anchor="start" font-weight="700" font-size="19" fill="#142d46">+   SA0 на 3,3 В     ·     0x69</text>
 <text x="1007" y="632" text-anchor="start" font-weight="700" font-size="19" fill="#142d46">−   SA0 на GND     ·     0x68</text>
 <text x="686" y="673" text-anchor="start" font-weight="400" font-size="18" fill="#466177">Каналы прошивки</text>

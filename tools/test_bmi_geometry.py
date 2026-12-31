@@ -21,9 +21,9 @@ def fixture(radial, along_mm, reverse, eccentric=False):
     # Alternate tangential offsets to put the largest gaps at cell boundaries,
     # including 24 -> 1. Keep each module fixed on reversal.
     sign = -1 if reverse else 1
-    boards = [22, 25, 23, 26, 27, 28][::sign]
-    codes = [("4321" if a == 25 else "3412")[::sign] for a in boards]
-    seq = [4*j+int(h)-1 for j, code in enumerate(codes) for h in code]
+    rows = bc.bmi_layout.wheel_layout("to_supply" if reverse else "from_supply")
+    boards = [a for a, _, _ in rows[::4]]
+    seq = [4*boards.index(a)+ch-1 for a,ch,_ in rows]
     delta = math.degrees(along_mm/R_MM)
     marks = [15*i+(-1)**i*delta for i in range(24)]
     radii_by_place = [R_MM*(1+(-1)**i*radial) for i in range(24)]

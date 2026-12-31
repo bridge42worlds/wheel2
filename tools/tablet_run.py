@@ -335,7 +335,7 @@ class Trial:
     def tune(self,steps):
         w=self.wheels[0]
         raw=rawfile(steps[0]['start'])
-        observations=analyse(raw,steps,.15,w)
+        observations=analyse(raw,steps,.15,w,layout=self.config['layouts'][str(w)])
         scores=[]
         for row in observations[2:]:
             s=tablet.score(row['channels'])

@@ -39,7 +39,11 @@ static bool parseMap(const char* digits,bw::Profile& p){
   for(unsigned i=0;i<4;i++){
     if(digits[i]<'1'||digits[i]>'4')return false;
     unsigned hw=digits[i]-'1';
-    if((used&(1u<<hw)) || (i && (p.hw[i-1]&1)==(hw&1)))return false;
+    if(used&(1u<<hw))return false;
+#ifdef MPU_DUAL
+    // The dedicated 8 kHz MPU FIFO worker cannot overlap gates on one bus.
+    if(i && (p.hw[i-1]&1)==(hw&1))return false;
+#endif
     used|=1u<<hw;
     p.hw[i]=hw;
   }

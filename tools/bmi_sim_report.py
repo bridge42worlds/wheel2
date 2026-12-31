@@ -63,7 +63,7 @@ def summary(folder):
         slots=meta.get('slots',[])
         ids=[i for i,_ in slots]
         if (sorted(ids)!=sorted(IDS) or meta.get('direction') not in ('from_supply','to_supply')
-                or any(code not in ('1234','2143','3412','4321','1432','2341','3214','4123')
+                or any(not isinstance(code,str) or sorted(code)!=list('1234')
                        or str((agents.get(str(i)) or {}).get('map'))!=code for i,code in slots)):
             raise ValueError('Missing or mismatched channel order')
     if set(agents)!=set(map(str, IDS)) or any(

@@ -7,7 +7,7 @@ from unittest.mock import patch
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'server'))
 from bmi_capture import classify, receive, export_capture, validate, PRIMES
-from bmi_layout import wheel_layout
+from bmi_layout import december_layout, wheel_layout
 
 
 class Capture(unittest.TestCase):
@@ -18,6 +18,7 @@ class Capture(unittest.TestCase):
         self.folder = self.root/'threshold-experiments'/'123'
         self.layout = wheel_layout('from_supply')
         self.ids = list(dict.fromkeys(a for a,c,pos in self.layout))
+        self.place_22_a68 = next(pos for a,ch,pos in self.layout if (a,ch)==(22,1))
         self.packet = dict(type='bxyz',fw='bmi-cal-air2',id=22,mac='ab',range_g=2,
                            lsb=16384,run=123,first=0,last=1,lost=0,bad=0,mixed=0,
                            sources=[1,1,1],clipped=[0]*4,
@@ -51,11 +52,26 @@ class Capture(unittest.TestCase):
         with (self.folder/'signed-xyz.csv').open(encoding='utf-8-sig') as f:
             rows=list(csv.DictReader(f))
         self.assertEqual(len(rows),12)
-        self.assertTrue(any(r['place']=='19' and r['X']=='-487' for r in rows))
+        self.assertEqual({int(r['place']) for r in rows if r['X']=='-487'},
+                         {pos for _,ch,pos in self.layout if ch==1})
         with (self.folder/'prime-sources.csv').open(encoding='utf-8-sig') as f:
             self.assertEqual(sum(int(r['selected']) for r in csv.DictReader(f)),18 if mixed else 6)
 
     def test_direct(self):self.compare(False)
+
+    def test_capture_uses_recorded_layout_after_rewiring(self):
+        # Same signed readings, different physical slots before and after moving a pair.
+        old = december_layout()
+        new = [row.copy() for row in old]
+        new[1][1], new[2][1] = new[2][1], new[1][1]
+        for layout, expected in ((old, 3), (new, 2), (old, 3)):
+            with self.subTest(place=expected):
+                self.layout = layout
+                self.compare(False)
+                with (self.folder/'signed-xyz.csv').open(encoding='utf-8-sig') as f:
+                    rows = list(csv.DictReader(f))
+                self.assertEqual({int(r['place']) for r in rows
+                                  if r['agent']=='22' and r['channel']=='1'}, {expected})
 
     def test_phase_sector_and_shadow(self):
         def sample(x,angle):
@@ -70,7 +86,7 @@ class Capture(unittest.TestCase):
         result=export_capture(self.folder,info,[dict(type='series',agents=[22],turns=1),
                                  dict(type='turn',turn=1,local=[[3001]])])
         self.assertEqual(result['state'],'complete')
-        self.assertEqual(result['places'][3],dict(sector=1,both=0,above=1,outside=2,unknown=0))
+        self.assertEqual(result['places'][self.place_22_a68],dict(sector=1,both=0,above=1,outside=2,unknown=0))
         with (self.folder/'signed-xyz.csv').open(encoding='utf-8-sig') as f:
             rows=list(csv.DictReader(f))
         self.assertEqual([r['in_sector'] for r in rows],['1','0','0'])
@@ -139,7 +155,7 @@ class Capture(unittest.TestCase):
         result=export_capture(self.folder,dict(source='mixed',gate='phase15',layout=self.layout,revision=123),
                               [dict(type='series',agents=[22],turns=1),dict(type='turn',turn=1,local=[[]])])
         self.assertEqual(result['state'],'partial')
-        self.assertEqual(result['places'][3]['unknown'],1)
+        self.assertEqual(result['places'][self.place_22_a68]['unknown'],1)
 
     def test_mixed(self):self.compare(True)
     def test_loss(self):self.compare(False,True)

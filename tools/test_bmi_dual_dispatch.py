@@ -99,6 +99,24 @@ class DualDispatch(unittest.TestCase):
         self.assertTrue(all(i["bw"] for i in view["agents2"]))
         self.assertEqual(view["recommendations"]["2"]["sensor_model"], "MPU6500")
 
+    def test_paired_mpu_works_on_tablet_but_not_overlapping_8khz_fifo(self):
+        import tablet
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/"paired.json"
+            doc=second_map()
+            doc["cells"][1]["physical_channels"]=["A69","A68","B69","B68"]
+            path.write_text(json.dumps(doc),encoding="utf8")
+            with patch.object(bmi_layout,"MAP_FILE_2",path):
+                self.set_mpu()
+                name=mpu_capture().save(self.root)
+                with self.assertRaisesRegex(ValueError,"mpu-dual2"):
+                    self.dispatch(profiles=[self.profiles[0],name])
+                self.assertEqual(self.sent,[])
+                doc["sensor_model"]="MPU6500"
+                path.write_text(json.dumps(doc),encoding="utf8")
+                p=tablet.plan(dict(wheels=[1,2],seconds=60,autonomous=True,tach={"1":29,"2":30}))
+                self.assertEqual([ch for a,ch,_ in p["layouts"]["2"] if a==62],[3,1,4,2])
+
     def test_mismatch_never_arms_first_wheel(self):
         self.reject(profiles=self.mixed)
         self.set_mpu()

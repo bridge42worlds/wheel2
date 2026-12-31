@@ -99,17 +99,19 @@ class Recommendations(unittest.TestCase):
         self.assertEqual(sent, [])
         self.assertEqual(len(bc.load_windows(self.root, name, 42, stop=True)), 6)
 
-    def test_wiring_is_diagnostic_only(self):
+    def test_paired_and_alternating_cells_in_one_profile(self):
         doc = second_map()
         doc["cells"][2]["physical_channels"] = ["A68","A69","B68","B69"]
         self.path.write_text(json.dumps(doc))
-        s = capture(2, 170)
-        name = s.save(self.root)
-        result = bc.windows(self.root, {})["advice"][name]
-        self.assertFalse(result["ready"])
-        self.assertIn("чередование", result["reason"])
-        with self.assertRaisesRegex(ValueError, "чередование"):
-            bc.load_windows(self.root, name, 42)
+        for reverse in (False,True):
+            name = capture(2, 170, reverse=reverse).save(self.root)
+            result = bc.windows(self.root, {})["advice"][name]
+            self.assertTrue(result["ready"])
+            codes={a:cmd.split()[3] for mac,a,cmd in bc.load_windows(self.root,name,42)}
+            self.assertEqual(codes[63],"4231" if reverse else "1324")
+            self.assertEqual(codes[62],"1432" if reverse else "2341")
+        self.path.write_text(json.dumps(second_map()))
+        with self.assertRaises(ValueError):bc.load_windows(self.root,name,42)
 
 
 if __name__ == "__main__":

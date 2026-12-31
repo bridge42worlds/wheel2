@@ -65,8 +65,8 @@ def check_mapping():
         agents = [a for a, _, _ in rows[::4]]
         codes = {a: "".join(str(ch) for ag, ch, _ in rows if a == ag) for a in agents}
         order = " → ".join(map(str, agents))
-        if not any(row[1:] == [order, codes[25], codes[22], f"№{agents[-1]}"]
-                   for row in tables) or any(codes[a] != codes[22] for a in agents if a != 25):
+        if not any(row[1:] == [order, *(codes[a] for a in agents), f"№{agents[-1]}"]
+                   for row in tables):
             yield f"bmi_windows.md — проверьте порядок прохождения {direction}"
 
 

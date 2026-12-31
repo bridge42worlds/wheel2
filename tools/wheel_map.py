@@ -48,7 +48,7 @@ def render():
     svg.append('<path d="M329 103h4v20h6l-8 12-8-12h6z" fill="#c85c13"/>')
     for k in range(6):
         agent = rows[4*k][0]
-        sector(60*k+1,60*k+59,193,56,INK if agent!=25 else "#a54a0a")
+        sector(60*k+1,60*k+59,193,56,INK)
         x,y = pos(60*k+30,195)
         text(x,y+7,f"№{agent}",18,"white",True,"middle")
     for _,ch,place in rows:
@@ -72,14 +72,14 @@ def render():
         group=rows[4*k:4*k+4]
         agent=group[0][0]
         y=187+k*62
-        box(676,y,616,56,"#fff1de" if agent==25 else "#f2f6fa",8)
+        box(676,y,616,56,"#f2f6fa",8)
         text(717,y+36,agent,23,INK,True,"middle")
         text(818,y+35,cells[k]["bus_A"].replace("/", " / "),18,INK,True,"middle")
         text(921,y+35,cells[k]["bus_B"].replace("/", " / "),18,INK,False,"middle")
         for j,(_,ch,_) in enumerate(group):
             name=CHANNELS[ch-1]
             text(1016+70*j,y+35,name,19,A if name[0]=="A" else B,True,"middle")
-    text(686,591,"№25 начинает с B. У №22 и №23 такт шины A на D1.",19,"#93400b",True)
+    text(686,591,"Порядок I–IV от питания. У №22 и №23 такт шины A на D1.",18,INK,True)
     text(686,632,"+   SA0 на 3,3 В     ·     0x69",19,INK,True)
     text(1007,632,"−   SA0 на GND     ·     0x68",19,INK,True)
     text(686,673,"Каналы прошивки",18,GREY)

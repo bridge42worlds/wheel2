@@ -1,6 +1,7 @@
 """Build test_bmi_windows.cpp with BMI_AIR_REPLAY as bw_air.exe and also
 with BMI_SIM as bw_sim.exe. Build test_bmi_air.cpp as air.exe."""
 import math, subprocess, tempfile, json, os, struct
+from unittest.mock import patch
 from bmi_air_watch import Turn, HEADER, DATA, AIR
 from test_bmi_cal import Path,bc,wheel
 ids=list(range(11,17))
@@ -117,13 +118,13 @@ def replay(payload, angles, sequence, reverse=False):
 replay(payload, angles, list(range(24)))
 
 
-def mapped_replay(reverse):
+def mapped_replay(reverse,orders):
     # Independent fixture from the hand-labelled harness, indexed by hardware ID.
     # Physical places 1..24 are fixed even when the passage direction changes.
     direction = "to_supply" if reverse else "from_supply"
     other = "from_supply" if reverse else "to_supply"
-    boards = [22,25,23,26,27,28][::(-1 if reverse else 1)]
-    codes = {i:("4321" if i==25 else "3412")[::(-1 if reverse else 1)] for i in boards}
+    boards = list(orders)[::(-1 if reverse else 1)]
+    codes = {i:orders[i][::(-1 if reverse else 1)] for i in boards}
     seq = [j*4+int(h)-1 for j,a in enumerate(boards) for h in codes[a]]
     physical = [0.0]*24
     for k, hw in enumerate(seq):
@@ -191,5 +192,15 @@ def mapped_replay(reverse):
     print('stationary FIFO order verified',len(windows))
 
 
-for reverse in (False,True):
-    mapped_replay(reverse)
+with tempfile.TemporaryDirectory() as tmp:
+    path=Path(tmp)/'marking.json'
+    initial=json.loads(bc.bmi_layout.DEC26_MAP.read_text(encoding='utf8'))
+    for orders in ({22:'3412',25:'4321',23:'3412',26:'3412',27:'3412',28:'3412'},
+                   {22:'3142',25:'3142',23:'3142',26:'2413',27:'3142',28:'3142'},
+                   {22:'3142',25:'4321',23:'1324',26:'2413',27:'3412',28:'4231'}):
+        for cell in initial['cells']:
+            cell['physical_channels']=[bc.CHANNELS[int(ch)-1] for ch in orders[cell['confirmed_agent']]]
+        path.write_text(json.dumps(initial),encoding='utf8')
+        with patch.object(bc.bmi_layout,'MAP_FILE',path):
+            for reverse in (False,True):
+                mapped_replay(reverse,orders)
