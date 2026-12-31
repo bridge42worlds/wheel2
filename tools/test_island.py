@@ -44,6 +44,34 @@ class Island(unittest.TestCase):
         self.m.tick()
         self.assertIn('a=0 b=0',self.lines[-1])
 
+    def test_opposing_drives_keep_signed_pwm(self):
+        self.m.set(dict(stop=True))
+        self.m.tick()
+        for wheel,d in [('a',1),('b',-1)]:
+            self.m.set(dict(wheel=wheel,mode='rpm',rpm=68,dir=d,flip=0))
+        for _ in range(5):self.m.tick()
+        before=self.lines[-1]
+        self.assertRegex(before,r'MOT a=[1-9]\d* b=-[1-9]\d* ')
+        with self.assertRaises(ValueError):
+            self.m.freeze(dict(a=40,b=41),75,dict(a=1,b=1))
+        self.assertFalse(self.m.frozen)
+        self.m.freeze(dict(a=40,b=41),75,dict(a=1,b=-1))
+        self.report=dict(rpm=None,fault=999,reason='lost')
+        for _ in range(10):
+            self.m.tick()
+            self.assertEqual(before,self.lines[-1])
+        self.rows[1].update(gyro=80,period=80)
+        self.m.tick()
+        self.assertIn('a=0 b=0',self.lines[-1])
+
+    def test_dont_freeze_during_direction_change(self):
+        self.m.set(dict(wheel='b',dir=-1))
+        with self.assertRaises(ValueError):self.isolate()
+        self.assertFalse(self.m.frozen)
+        self.m.set(dict(wheel='b',dir=1,flip=1))
+        with self.assertRaises(ValueError):self.isolate()
+        self.assertFalse(self.m.frozen)
+
     def test_timeout(self):
         self.isolate()
         self.m.freeze_until=0

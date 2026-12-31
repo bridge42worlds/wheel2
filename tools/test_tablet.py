@@ -7,6 +7,7 @@ from unittest.mock import patch,Mock
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'server'))
 import bmi_clock
 import bmi_rpm
+from coils import Coils
 import tablet
 import tablet_run as runner
 from test_bmi_rpm import packet
@@ -56,6 +57,25 @@ class Tablet(unittest.TestCase):
             p=tablet.plan(dict(seconds=90,wheels=[1,2],fields={'1':50,'2':-25},timing='together'))
             self.assertEqual(p['source'],'direct')
             self.assertEqual(len(p['layouts']['2']),24)
+            self.assertEqual(p['directions'],{'1':1,'2':1})
+            reverse=tablet.plan(dict(action='prepare',wheels=[2],directions={'2':-1}))
+            self.assertEqual(reverse['directions'],{'2':-1})
+            self.assertEqual(reverse['layouts']['2'],p['layouts']['2'])
+            for bad in (None,[],{}, {'2':1},{'1':1,'2':-1},{'1':True},{'1':0},{'1':'-1'},{'1':2}):
+                with self.assertRaises(ValueError):tablet.plan(dict(seconds=60,directions=bad))
+
+    def test_signed_profile_cache(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            mapped=layout('from_supply',1)
+            tablet.save(Path(tmp)/'wheel-1.json',dict(target=70,layout=mapped))
+            self.assertFalse(tablet.wheel_profile(tmp,1,-1,mapped))
+            reverse=tablet.profile_path(tmp,1,-1)
+            tablet.save(reverse,dict(target=66,direction=-1,layout=mapped))
+            self.assertEqual(tablet.wheel_profile(tmp,1,1,mapped)['target'],70)
+            self.assertEqual(tablet.wheel_profile(tmp,1,-1,mapped)['target'],66)
+            self.assertFalse(tablet.wheel_profile(tmp,1,-1,mapped[::-1]))
+            tablet.save(reverse,dict(target=66,direction=1,layout=mapped))
+            self.assertFalse(tablet.wheel_profile(tmp,1,-1,mapped))
 
     def test_dual_clock(self):
         self.addCleanup(bmi_clock.stop)
@@ -184,6 +204,10 @@ class Tablet(unittest.TestCase):
             tablet.save(root/'123.plan',dict(plan,prepare=True))
             tablet.save(p.with_suffix('.status'),dict(phase='Серия прервана'))
             self.assertIsNone(tablet.history(tmp)['items'][0]['elapsed'])
+            self.assertEqual(tablet.history(tmp)['items'][0]['directions'],{})
+            plan.update(directions={'1':-1})
+            tablet.save(p,plan)
+            self.assertEqual(tablet.history(tmp)['items'][0]['directions'],{'1':-1})
             tablet.save(p.with_suffix('.recovered.json'),dict(measurement=dict(elapsed=120,revisions={'1':99})))
             tablet.save(root/'99'/'sources.json',dict(state='complete',analysis=dict(complete=True,frequencies=[[3,5],[17,1]])))
             self.assertEqual([x['id'] for x in tablet.history(tmp)['items']],[ident])
@@ -224,14 +248,30 @@ class Tablet(unittest.TestCase):
             self.simulate([1],'independent',island,pulse={})
             self.simulate([1,2],'together',island,pulse=dict(span=5,passes=8,step=16,unique=True))
 
-    def simulate(self,wheels,mode,island=False,calibration=None,pulse=None):
+    def test_independent_drive_directions(self):
+        for island in (False,True):
+            for a,b in ((1,-1),(-1,1),(-1,-1)):
+                with self.subTest(island=island,a=a,b=b):
+                    self.simulate([1,2],'together',island,pulse={},directions={'1':a,'2':b})
+        self.simulate([1,2],'independent',True,'new',directions={'1':-1,'2':1})
+        self.simulate([1],'independent',True,'new',directions={'1':-1})
+        self.simulate([2],'independent',directions={'2':-1})
+
+    def test_independent_field_polarities(self):
+        for island in (False,True):
+            for a,b in ((-25,50),(25,-50),(0,-5),(-5,-20),(0,0)):
+                with self.subTest(island=island,a=a,b=b):
+                    self.simulate([1,2],'independent',island,directions={'1':1,'2':-1},fields={'1':a,'2':b})
+
+    def simulate(self,wheels,mode,island=False,calibration=None,pulse=None,directions=None,fields=None):
         tmp=tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         path=Path(tmp.name)/'p.plan'
         with patch.object(tablet,'wheel_layout',layout):
             plan=tablet.plan(dict(seconds=15,wheels=wheels,timing=mode,autonomous=island,pulse=pulse,
+                                  directions=directions or {str(w):1 for w in wheels},
                                   tach={str(w):40+w for w in wheels} if island else {},
-                                  fields={str(w):10*w for w in wheels},source='mixed'))
+                                  fields=fields or {str(w):10*w for w in wheels},source='mixed'))
         tablet.save(path,plan)
         profiles={}
         for w in wheels:
@@ -239,7 +279,8 @@ class Tablet(unittest.TestCase):
             rows=[dict(agent=a,channel=c,place=p,applied=True,correction=.25*c) for a,c,p in mapped]
             profiles[w]=dict(wheel=w,target=68,version=1,rows=rows,layout=mapped,mean=180)
             if not calibration:
-                tablet.save(path.parent/f"wheel-{w}.json",dict(layout=mapped,target=68,passport=profiles[w]))
+                d=plan['directions'][str(w)]
+                tablet.save(tablet.profile_path(path.parent,w,d),dict(direction=d,layout=mapped,target=68,passport=profiles[w]))
         def samples(raw,steps,g,w):
             self.assertEqual([s['rpm'] for s in steps],[50,58,64,66,68,70,72])
             self.assertTrue(all(x['state']=='off' for x in coils.values()))
@@ -250,7 +291,9 @@ class Tablet(unittest.TestCase):
         trial.sock=Mock()
         now=[100.]
         motors={k:dict(mode='off',rpm=0) for k in ('a','b')}
-        coils={str(w):dict(state='off') for w in wheels}
+        controller=Coils(lambda:{},Mock(),log=lambda s:None)
+        coils=controller.st
+        applied={}
         bridge=dict(bwr=0,bwr2=0)
         frozen={}
         any_start=[float('inf')]
@@ -270,7 +313,10 @@ class Tablet(unittest.TestCase):
             if route=='bmi-cal' and data['action']=='clock' and island:
                 self.assertEqual(data['leader'],data['agents'][0])
             if route=='motors':
-                if data and 'wheel' in data:motors[data['wheel']]=data
+                if data and 'wheel' in data:
+                    key={'a':'1','b':'2'}[data['wheel']]
+                    self.assertEqual((data['dir'],data['flip']),(plan['directions'][key],0))
+                    motors[data['wheel']]=data
                 if data and data.get('stop'):
                     for key in motors:motors[key]=dict(mode='off',rpm=0)
                 m=dict(agents=[dict(id=10,alive=True,temp=40,age=0,bridge=bridge,
@@ -285,10 +331,15 @@ class Tablet(unittest.TestCase):
                         m['rim_feedback' if w==1 else 'rim_feedback2']=dict(rpm=rpm,peak_rpm=rpm,tach=40+w)
                 return m
             if route=='coils':
-                if data and 'wheel' in data:coils[data['wheel']]=data
-                if data and data.get('off'):
-                    for k in coils:coils[k]=dict(state='off')
-                return dict(wheels=coils,agents={str(w):dict(alive=True,age=0,mot=dict(ok=True,a=[100*w,100*w,2])) for w in wheels})
+                if data and 'wheel' in data:
+                    key=data['wheel']
+                    controller.set(**data)
+                    line,duty,_=controller.cmd(coils[key])
+                    self.assertIn(f"MOT a={plan['fields'][key]*10} b=0 ",line)
+                    applied[key]=duty
+                if data and data.get('off'):controller.all_off('test')
+                return dict(wheels=coils,agents={k:dict(alive=True,age=0,mot=dict(ok=True,
+                            a=[controller.cmd(s)[1]]*2+[2])) for k,s in coils.items()})
             if route=='state':
                 if island:
                     if now[0]>any_start[0]+30:
@@ -318,6 +369,9 @@ class Tablet(unittest.TestCase):
                 self.assertTrue(all(x['mode']=='off' for x in motors.values()))
                 return
             trial.run()
+            self.assertEqual(tablet.load(path.with_suffix('.status'))['directions'],plan['directions'])
+            self.assertEqual(tablet.load(path.with_suffix('.status'))['fields'],plan['fields'])
+            self.assertEqual(applied,{k:10*v for k,v in plan['fields'].items() if v})
             self.assertEqual(analysis.call_count,len(wheels) if calibration and wheels!=[1] else 0)
         self.assertTrue(all(x['mode']=='off' for x in motors.values()))
         self.assertTrue(all(x['state']=='off' for x in coils.values()))

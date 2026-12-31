@@ -44,6 +44,22 @@ class Passport(unittest.TestCase):
         for k in range(7):del self.frames[k,33]
         with self.assertRaises(ValueError):geo.estimate(self.frames,self.layout,self.rates,2,68)
 
+    def test_reversed_rotation_keeps_place_numbers(self):
+        for series in self.frames.values():
+            for points,_,_ in series:
+                for p in points:p[0]=14000000-p[0]
+        p=geo.estimate(self.frames,self.layout,self.rates,2,68)
+        self.assertEqual(p['layout'],self.layout)
+        r=p['rows'][18]
+        self.assertEqual(r['place'],19)
+        self.assertAlmostEqual(r['gap'],13,delta=.1)
+        self.assertAlmostEqual(r['angle'],272,delta=.1)
+        self.assertAlmostEqual(r['correction'],-2.34,delta=.1)
+        self.assertLess(r['mad'],.1)
+        shuffled=self.layout[:]
+        shuffled[5],shuffled[6]=shuffled[6],shuffled[5]
+        with self.assertRaises(ValueError):geo.estimate(self.frames,shuffled,self.rates,2,68)
+
     def test_unsynced(self):
         for k in range(7):
             self.frames[k,33]=[(x,42,0) for x,_,_ in self.frames[k,33]]

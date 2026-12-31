@@ -232,7 +232,7 @@ class Motors:
             return {"rpm": None, "reason": "tach stale or disagreement"}
         return dict(rpm=period, peak_rpm=max(gyro,period), tach=agent)
 
-    def freeze(self, mapping, seconds):
+    def freeze(self, mapping, seconds, directions=None):
         rows = self.tach_fn()
         with self.lock:
             running = {w for w,s in self.st.items() if s["mode"]!="off"}
@@ -244,10 +244,13 @@ class Motors:
                 feedback = self.tach_report(rows,agent)
                 rpm = feedback["rpm"]
                 guard = self.rim_guard if wheel=="a" else self.rim2_guard
-                if (not guard or s["mode"]!="rpm" or not s["fb"] or s["duty"]<=0 or rpm is None
+                if s["flip"] or (directions is not None and directions.get(wheel)!=s["dir"]):
+                    raise ValueError("Направление привода не совпадает с планом")
+                if (not guard or s["mode"]!="rpm" or not s["fb"] or s["duty"]*s["dir"]<=0 or rpm is None
                         or abs(s["rpm"]-rpm)>2 or feedback["peak_rpm"]>=80):
                     raise ValueError(f"Проверьте обороты агента №{agent}")
-                pending[wheel] = (agent,s["duty"])
+                # tick() applies the drive sign once, after limiting the magnitude.
+                pending[wheel] = (agent,abs(s["duty"]))
             self.frozen = pending
             self.freeze_until = time.monotonic()+seconds
 

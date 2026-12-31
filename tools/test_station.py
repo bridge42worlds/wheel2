@@ -154,7 +154,7 @@ class Console(unittest.TestCase):
                 for path in ("/","/plan","/pult"):
                     self.assertIn(b"station.js", request(path))
                 self.assertIn(b"bHalt",request("/archive"))
-                for path in ("/station.js","/station.css"):
+                for path in ("/station.js","/station.css","/rim-field.js"):
                     self.assertGreater(len(request(path)),1000)
                 self.assertEqual(len(json.loads(request("/api/station"))["agents"]),6)
                 request("/api/station",dict(action="positions",groups=[{}]),400)

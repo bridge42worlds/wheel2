@@ -6,6 +6,8 @@
 
 ## Project status · December 2026
 
+**31 December · Tablet controls.** Each wheel has independent settings for rotation, coil polarity and duty cycle. Forward and reverse runs use separate calibration profiles. A read-only guide uses the rim magnetometer to compare stand orientations. These controls passed simulation and browser tests. A physical two-wheel run is still pending. [Operator guide (RU)](docs/tablet.md) · [Assembly plan through 7 January (RU, PDF)](https://github.com/bridge42worlds/wheel2/blob/main/docs/wheel-dec30-jan10.pdf)
+
 **27 December · Wheel 1.** Six XIAO ESP32-S3 boards read 24 BMI160 accelerometers. The first wheel is being assembled. [Wiring and calibration (RU)](docs/bmi_windows.md) · [Bench log (RU)](docs/bmi-bench-2026-12-26.md) · [Physical map](docs/img/wheel1_map.svg) · [Project audit (RU)](docs/audit-2026-12-27.md)
 
 **Two-wheel simulation · 27 December.** Six agents per wheel shared and rebroadcast separate prime tables for 24 BMI160 and 24 MPU6500 sensors. All 12 agents confirmed all 6,100 groups. The slowest one-turn cycle took 764.1 ms out of 810.8 ms. The slowest ten-turn cycle took 2.556 s out of 8.108 s. A physical test is still pending. [Results and reproduction steps](docs/en/phase3_cycles.md)
@@ -93,6 +95,8 @@ Licence: MIT ([LICENSE](LICENSE)).
 ## Русский
 
 ## Состояние проекта · декабрь 2026
+
+**31 декабря · пульт.** Для каждого колеса отдельно задаются вращение, полярность обмотки и уровень ШИМ поля. Прямой и обратный ход используют разные паспорта. По магнитометру на ободе можно вручную сравнить положения стойки. Новые функции проверены в эмуляции и браузере. Совместный опыт на двух физических колёсах ещё предстоит. [Инструкция](docs/tablet.md) · [План сборки до 7 января, PDF](https://github.com/bridge42worlds/wheel2/blob/main/docs/wheel-dec30-jan10.pdf)
 
 **27 декабря · первое колесо.** Шесть XIAO ESP32-S3, 24 акселерометра BMI160. Шина уложена в гофру. Идёт монтаж на обод. [Карта и калибровка](docs/bmi_windows.md) · [Результаты стенда](docs/bmi-bench-2026-12-26.md) · [Схема 24 мест](docs/img/wheel1_map.svg) · [Аудит проекта](docs/audit-2026-12-27.md)
 

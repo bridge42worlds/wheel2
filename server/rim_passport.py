@@ -96,12 +96,17 @@ def estimate(frames,layout,rates,wheel,target):
         if abs(rpm-target)<=3:
             corrections.extend(wrap(radial-phase(f[:,:,1:,3])))
     if not corrections:raise ValueError('Нет данных вблизи рабочей скорости')
+    # Distances follow the fixed place numbers, even when every phase gap is negative.
+    gaps=np.asarray(gaps)
     gap=np.median(gaps,axis=0)
+    if np.all(gap<0):
+        gaps=-gaps
+        gap=-gap
     if np.any((gap<2)|(gap>35)) or abs(gap.sum()-360)>4:
         raise ValueError('Проверьте порядок датчиков и направление вращения')
     gap*=360/gap.sum()
     angle=np.cumsum(np.r_[0,gap[:-1]])
-    mad=np.median(abs(np.array(gaps)-gap),axis=0)
+    mad=np.median(abs(gaps-gap),axis=0)
     corr=np.median(corrections,axis=0)
     jitter=np.median(abs(np.array(corrections)-corr),axis=0)
     rows=[]

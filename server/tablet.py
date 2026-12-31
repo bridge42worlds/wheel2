@@ -15,6 +15,10 @@ def plan(body):
     if (not isinstance(wheels,list) or any(type(w)!=int for w in wheels)
             or wheels not in ([1],[2],[1,2]) or prepare and len(wheels)!=1):
         raise ValueError("Выберите колесо")
+    directions=body.get("directions",{str(w):1 for w in wheels})
+    if (not isinstance(directions,dict) or set(directions)!=set(map(str,wheels))
+            or any(type(d)!=int or d not in (-1,1) for d in directions.values())):
+        raise ValueError("Выберите направление для каждого задействованного колеса")
     seconds=0 if prepare else body.get("seconds")
     if not prepare and (type(seconds)!=int or not 15<=seconds<=300):
         raise ValueError("Время от 0,25 до 5 минут")
@@ -59,7 +63,7 @@ def plan(body):
     if autonomous and set(tach.values()) & (set(ids)|{8,10}):
         raise ValueError("Тахометр должен быть отдельным агентом")
     return dict(pulse=pulse,autonomous=autonomous,tach=tach,prepare=prepare, wheels=wheels, fields=fields, seconds=seconds, source=source,
-                timing=mode, layouts=layouts, clock_source=clock_source)
+                timing=mode, layouts=layouts, clock_source=clock_source, directions=directions)
 
 
 def save(path, obj):
@@ -87,6 +91,19 @@ def load(path):
         return value if isinstance(value,dict) else {}
     except (OSError,ValueError):
         return {}
+
+
+def profile_path(root,wheel,direction):
+    # Pre-existing profiles were all measured with positive drive commands.
+    suffix="-reverse" if direction==-1 else ""
+    return Path(root)/f"wheel-{wheel}{suffix}.json"
+
+
+def wheel_profile(root,wheel,direction,layout):
+    profile=load(profile_path(root,wheel,direction))
+    if profile.get("layout")!=layout or profile.get("direction",1)!=direction:
+        return {}
+    return profile
 
 
 def score(channels):
@@ -192,6 +209,7 @@ def history(data, key=None, active=None):
         completed=phase=='Опыт завершён' or phase.startswith('Остановка после измерений')
         elapsed=measurement.get('elapsed',plan.get('seconds') if completed else None)
         entry=dict(id=ident,start=start,wheels=plan.get('wheels',[]),seconds=plan.get('seconds'),
+                   directions=plan.get('directions',{}),
                    elapsed=elapsed,autonomous=plan.get('autonomous'),source=plan.get('source'),
                    phase='Отчёт восстановлен' if recovery else phase,running=running)
         if key is None:

@@ -66,7 +66,12 @@ class Layout(unittest.TestCase):
                     self.assertFalse(api("/api/tablet-freeze",400,plan="other.plan")["ok"])
                     freeze.assert_not_called()
                     self.assertTrue(api("/api/tablet-freeze",plan="trial.plan")["ok"])
-                    freeze.assert_called_once_with({"a":29},75)
+                    freeze.assert_called_once_with({"a":29},75,{"a":1})
+                    freeze.reset_mock()
+                    monitor.tablet.save(prefix.with_suffix(".plan"),dict(autonomous=True,seconds=120,
+                                        tach={"1":29,"2":30},directions={"1":-1,"2":1}))
+                    self.assertTrue(api("/api/tablet-freeze",plan="trial.plan")["ok"])
+                    freeze.assert_called_once_with({"a":29,"b":30},135,{"a":-1,"b":1})
 
             def check_doc(path, mime=None):
                 client = http.client.HTTPConnection(*server.server_address, timeout=10)

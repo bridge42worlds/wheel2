@@ -4044,14 +4044,18 @@ def station_state():
     out["threshold"]["rim_clock"]=True
     out["threshold"]["tuned"]={}
     out["threshold"]["geometry"]={}
+    out["threshold"]["reverse_tuned"]={}
+    out["threshold"]["reverse_geometry"]={}
+    root=os.path.join(DATA,"threshold-experiments")
     for w in ("1","2"):
-        profile=tablet.load(os.path.join(DATA,"threshold-experiments",f"wheel-{w}.json"))
-        if profile and profile.get("layout")==maps[w].get("from_supply"):
-            out["threshold"]["tuned"][w]=profile.get("target")
-            if profile.get("passport"):
-                out["threshold"]["geometry"][w]=profile["passport"]
+        for direction,prefix in ((1,""),(-1,"reverse_")):
+            profile=tablet.wheel_profile(root,w,direction,maps[w].get("from_supply"))
+            if profile:
+                out["threshold"][prefix+"tuned"][w]=profile.get("target")
+                if profile.get("passport"):
+                    out["threshold"][prefix+"geometry"][w]=profile["passport"]
         if w not in out["threshold"]["geometry"]:
-            archived=tablet.load(os.path.join(DATA,"threshold-experiments",f"archive-wheel-{w}.json"))
+            archived=tablet.load(os.path.join(root,f"archive-wheel-{w}.json"))
             if archived and archived.get("layout")==maps[w].get("from_supply"):
                 out["threshold"]["geometry"][w]=dict(archived,archive=True)
     out.update(motors=motors_state(), coils=coils_state(), primes=prime_watch.observer.snapshot(),
@@ -4219,7 +4223,7 @@ class Handler(BaseHTTPRequestHandler):
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
         if u.path in ("/", "/index.html", "/plan", "/plan.html", "/pult", "/pult.html"):
             return self.send_file(os.path.join(STATIC, "station.html"), "text/html; charset=utf-8")
-        if u.path in ("/station.css", "/station.js", "/static-four.js"):
+        if u.path in ("/station.css", "/station.js", "/static-four.js", "/rim-field.js"):
             mime = "text/css" if u.path.endswith(".css") else "text/javascript"
             return self.send_file(os.path.join(STATIC, u.path[1:]), mime+"; charset=utf-8")
         if u.path == "/api/static-windows":
@@ -4578,7 +4582,9 @@ class Handler(BaseHTTPRequestHandler):
                     plan=tablet.load(_threshold_log[:-4]+".plan")
                     if not plan.get("autonomous") or body.get("plan")!=os.path.basename(_threshold_log[:-4]+".plan"):
                         raise ValueError("Проверьте план опыта")
-                    motors.freeze({("a" if k=="1" else "b"):v for k,v in plan["tach"].items()},plan["seconds"]+15)
+                    drives={k:("a" if k=="1" else "b") for k in plan["tach"]}
+                    motors.freeze({drives[k]:v for k,v in plan["tach"].items()},plan["seconds"]+15,
+                                  {d:plan.get("directions",{}).get(k,1) for k,d in drives.items()})
                 return self.send_json({"ok":True})
             if u.path == "/api/motors":                 # моторы: {wheel, mode, dir, pwm, rpm, flip, ramp, wd} или {stop}
                 body.pop("_trial_tach",None)

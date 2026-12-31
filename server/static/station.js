@@ -279,10 +279,12 @@ function measuredField(id,agents){
     return '<div><div class="line"><b>'+name+'</b><strong>'+
       (m.clipped?'Насыщение':'|B| '+fmt(m.magnitude,1)+' мкТл')+
       '</strong></div><div>'+axes+' мкТл</div><small>MLX90393 · '+fmt(m.temp,1)+
-      ' °C · '+fmt(m.age)+' с назад</small></div>';
+      ' °C · '+fmt(m.age)+' с назад</small>'+
+      '<button data-align="'+esc(a.agent)+'">Ориентация по полю</button></div>';
   });
   box.hidden=!rows.length;
   box.innerHTML=rows.join('');
+  for(const b of box.querySelectorAll('[data-align]'))b.onclick=()=>openFieldGuide(id,Number(b.dataset.align));
 }
 function render(s){
   const experiment=s?.threshold;
@@ -302,10 +304,14 @@ function render(s){
   const model2=s?.wheel_models?.[2];
   const label2=['BMI160','MPU6500'].includes(model2)?'24 '+model2:model2==='mixed'?'Разные модели':'24 места';
   $('legend2').innerHTML=second.length?'<i class="a"></i>Шина A<i class="b"></i>Шина B<span>·</span>'+label2:'Карта после маркировки';
-  for(const i of [1,2])passportButton(i,experiment?.geometry?.[i]);
+  for(const i of [1,2]){
+    passportButton(i,experiment?.geometry?.[i]);
+    passportButton(i,experiment?.reverse_geometry?.[i],true);
+  }
   tuning(1,!!as.length);tuning(2,!!second.length);
   drive(1,w.a,coils[1]);drive(2,w.b,coils[2]);
   measuredField(1,as);measuredField(2,second);
+  if(details.open)$('rimGuide')?.refresh?.();
   const meters=s?.tachometers||[];
   $('tachometers').hidden=!meters.length;
   $('tachometers').innerHTML=meters.map(m=>{
@@ -565,6 +571,17 @@ let lastExperiment=false, journalRequest=0;
 refresh();
 setInterval(refresh,1800);
 
+function driveLabels(wheels,directions){
+  return wheels.map(w=>'К'+w+({1:' +','-1':' −'}[directions?.[w]]||'')).join(' · ');
+}
+function fieldLabel(level){
+  if(level==null)return '—';
+  return level===0?'выкл.':(level>0?'+':'−')+Math.abs(level)+'%';
+}
+function plannedSettings(wheels,directions,fields){
+  return wheels.map(w=>'К'+w+' · вращение '+(directions[w]===-1?'−':'+')+
+    (fields?' · поле '+fieldLabel(fields[w]):'')).join('   /   ');
+}
 function showTrial(run){
   for(const id of ['setupWheel','experimentStart'])$(id).disabled=!run||run.active;
   $('trial').hidden=!run||run.status==='idle';
@@ -575,20 +592,25 @@ function showTrial(run){
   const sec=p.remaining;
   tag('trialClock',busy&&Number.isFinite(sec)?Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0'):status[run.status],run.status==='error'?'bad':'good');
   const rates=Object.entries(p.rates||{}).map(([w,r])=>'Колесо '+w+' · '+fmt(r,1)+' об/мин');
-  text('trialResults',[rates.join('     '),...(p.live||[]),...(p.notes||[])].filter(Boolean).join('\n'));
+  const drives=p.directions?'Задано · '+plannedSettings(p.wheels,p.directions,p.fields):'';
+  text('trialResults',[drives,rates.join('     '),...(p.live||[]),...(p.notes||[])].filter(Boolean).join('\n'));
   text('trialAlerts',(p.alerts||[]).join('\n')|| (run.status==='error'?'Проверьте журнал '+run.log:''));
 }
 function openTrial(prep){
   if(!available())return;
   const info=state.threshold;
-  if(!info?.tuned)return notice('Для нового пульта требуется обновлённый сервер.',true);
-  const field=w=>`<fieldset id="fieldBox${w}"><legend>Поле · колесо ${w}</legend><div class="cols">
-  <label>Режим<select id="field${w}"><option value="0">Выключено</option><option value="1">Постоянное +</option><option value="-1">Постоянное −</option></select></label>
-  <label id="levelRow${w}">Уровень, %<input id="power${w}" type="number" min="5" max="100" step="1" inputmode="numeric" placeholder="5–100"></label></div></fieldset>`;
+  if(!info?.reverse_tuned)return notice('Для выбора направления требуется обновлённый сервер.',true);
+  const field=w=>`<label>Полярность поля<select id="field${w}"><option value="0">Выключено</option><option value="1">Прямая (+)</option><option value="-1">Обратная (−)</option></select></label>
+  <label id="levelRow${w}">ШИМ поля, %<input id="power${w}" type="number" min="5" max="100" step="1" inputmode="numeric" placeholder="5–100"></label>`;
+  const controls=w=>`<fieldset id="wheelBox${w}"><legend>Колесо ${w}</legend><div class="line">
+  <label>Вращение<select id="autoDir${w}"><option value="1">Прямое (+)</option><option value="-1">Обратное (−)</option></select></label>
+  ${prep?'':field(w)}</div></fieldset>`;
   modal(prep?'Настроить колесо':'Провести эксперимент',`<form id="autoForm">
   <div class="cols"><label>Установка<select id="autoWheel"><option value="1">Колесо 1</option><option value="2">Колесо 2</option>
   ${prep?'':'<option value="12">Оба колеса</option>'}</select></label>
   ${prep?'':'<label>Время, мин<input id="autoMin" type="number" required min="0.25" step="0.25" max="5" value="1" inputmode="decimal"></label>'}</div>
+  ${controls(1)}${controls(2)}
+  <small>Вращение проверяйте визуально с одной стороны.${prep?'':' Полярность постоянного поля задаётся отдельно и зависит от подключения обмотки.'}</small>
   <div id="trialPreview"></div>
   <div id="trialReady" hidden></div>
   ${prep?'<p>Для паспорта — 50 и 58 об/мин. Для выбора скорости — от 64 до 72 об/мин с шагом 2. После стабилизации сравним окна всех 24 датчиков и сохраним лучшую уставку.</p>':`
@@ -616,14 +638,34 @@ function openTrial(prep){
   <label id="clockRow">Источник меток<select id="autoClock" aria-describedby="autoClockHint"><option value="motor">Агент №10</option>${info.rim_clock?'<option value="rim">Первый агент обода · cal-air5</option>':''}</select><small id="autoClockHint">В режиме записи телеметрия и защита привода активны.</small></label>
   <label id="timingRow">Начало накопления на двух колёсах<select id="autoTiming"><option value="independent">Раздельно · со сдвигом</option><option value="together">Вместе · общий старт</option></select>
   <small>Каждое колесо передаёт свою таблицу. В импульсном режиме момент готовности у каждого колеса свой.</small></label>
-  ${field(1)}${field(2)}<small id="recordNote">От 0,25 до 5 минут записи после разгона. Статика №8 записывается автоматически.</small>`}
+  <small id="recordNote">От 0,25 до 5 минут записи после разгона. Статика №8 записывается автоматически.</small>`}
   <small>Диапазон ±2 g · сектор ±7,5° · 0,15 g для сравнения · предел 80 об/мин</small>
+  <strong id="trialSettings"></strong>
   <button id="startTrial" class="primary">${prep?'Начать настройку':'Начать эксперимент'}</button></form>`);
   const selected=()=>[...$('autoWheel').value].map(Number);
+  const driveSign=w=>Number($('autoDir'+w).value);
+  const directions=wheels=>Object.fromEntries(wheels.map(w=>[w,driveSign(w)]));
+  function fields(wheels){
+    return Object.fromEntries(wheels.map(w=>{
+      const sign=Number($('field'+w).value), value=$('power'+w).value;
+      return [w,sign===0?0:value?sign*Number(value):null];
+    }));
+  }
+  function summary(){
+    const wheels=selected();
+    text('trialSettings',plannedSettings(wheels,directions(wheels),prep?null:fields(wheels)));
+  }
   function update(){
     const wheels=selected(), current=state?.threshold||info, missing=wheels.includes(2)&&!current.second;
+    for(const w of [1,2]){
+      $('wheelBox'+w).hidden=$('wheelBox'+w).disabled=!wheels.includes(w);
+    }
+    summary();
+    const profile=w=>driveSign(w)===-1
+      ? {target:current.reverse_tuned?.[w],geo:current.reverse_geometry?.[w]}
+      : {target:current.tuned?.[w],geo:current.geometry?.[w]};
     $('trialReady').hidden=true;
-    const preview=wheels.map(w=>'Колесо '+w+' · '+(info.tuned?.[w]||68)+' об/мин').join('   /   ');
+    const preview=wheels.map(w=>'Колесо '+w+' · '+(profile(w).target||68)+' об/мин').join('   /   ');
     text('trialPreview',missing?'Для второго колеса сначала сохраните карту 24 датчиков.':prep?'Настройка без поля · около четырёх минут':preview);
     $('startTrial').disabled=missing;
     if(prep)return;
@@ -657,7 +699,7 @@ function openTrial(prep){
         else if(!meters.some(t=>t.id===id&&t.ready))issues.push('Тахометр №'+id+' не готов');
         else if(used.has(id))issues.push('Нужны разные тахометры');
         used.add(id);
-        const geo=current.geometry?.[w], target=current.tuned?.[w];
+        const {geo,target}=profile(w);
         if(w===1&&wheels.length===1)return 'К1 · одна ступень 68 об/мин · '+(geo&&!geo.archive&&geo.target===68&&target===68?'с паспортом':'фаза по сигналу');
         return 'К'+w+' · '+(geo&&!geo.archive&&target&&geo.target===target?'паспорт · '+target+' об/мин':'автонастройка 50–72 об/мин, около 4 минут сверх опыта');
       });
@@ -689,7 +731,6 @@ function openTrial(prep){
     $('timingRow').hidden=wheels.length===1;
     for(const w of [1,2]){
       const active=wheels.includes(w), on=active&&+$('field'+w).value!==0;
-      $('fieldBox'+w).hidden=!active;
       $('levelRow'+w).hidden=!on;
       $('power'+w).disabled=!on;
       $('power'+w).required=on;
@@ -709,12 +750,14 @@ function openTrial(prep){
     $('pulseDetails').onchange=()=>{$('pulseMode').value='manual';};
   }
   $('autoForm').onchange=update;
+  $('autoForm').oninput=summary;
   update();
   $('autoForm').onsubmit=async e=>{
     e.preventDefault();
     try{
       requireIdle();
       const wheels=selected(),body={action:prep?'prepare':'threshold',wheels,fields:{}};
+      body.directions=directions(wheels);
       if(!prep){
         body.seconds=Number($('autoMin').value)*60;
         body.source=$('autoSource').value;
@@ -724,11 +767,8 @@ function openTrial(prep){
         body.clock_source=body.autonomous?'rim':$('autoClock').value;
         if(body.autonomous)body.tach=Object.fromEntries(wheels.map(w=>[w,Number($('tach'+w).value)]));
         body.timing=wheels.length===2?$('autoTiming').value:'independent';
-        for(const w of wheels){
-          const sign=Number($('field'+w).value);
-          if(sign&&!coilReady(w))throw Error('Нет связи с контроллером поля колеса '+w);
-          body.fields[w]=sign?sign*Number($('power'+w).value):0;
-        }
+        body.fields=fields(wheels);
+        for(const w of wheels)if(body.fields[w]&&!coilReady(w))throw Error('Нет связи с контроллером поля колеса '+w);
       }
       const form=$('autoForm');
       if(form.busy)return;
@@ -741,11 +781,12 @@ function openTrial(prep){
 $('setupWheel').onclick=()=>openTrial(true);
 $('experimentStart').onclick=()=>openTrial(false);
 
-function passportButton(i,g){
-  const b=$('passport'+i);
+function passportButton(i,g,reverse=false){
+  const b=$((reverse?'reversePassport':'passport')+i);
+  if(!b)return;
   b.hidden=!g;
   if(!g)return;
-  b.textContent='Паспорт · '+(g.archive?'архив · ':'')+fmt(g.mean,1)+' мм   ↗';
+  b.textContent='Паспорт '+(reverse?'−':'+')+' · '+(g.archive?'архив · ':'')+fmt(g.mean,1)+' мм   ↗';
   b.onclick=()=>showPassport(i,g);
 }
 function showPassport(i,g){
@@ -767,7 +808,7 @@ function showPassport(i,g){
   const tr=rows.map(r=>'<tr data-place="'+r.place+'"><td>'+r.place+'</td><td>'+r.agent+' / '+r.channel+'</td><td>'+
     fmt(r.radius,1)+'</td><td>'+fmt(r.angle,1)+'</td><td>'+fmt(r.gap,2)+'</td><td>'+
     (r.applied?sign(r.correction):'—')+'</td></tr>').join('');
-  modal('Геометрия · колесо '+i,'<p class="desc">'+esc(date)+' · '+g.steps+' ступеней · '+
+  modal('Геометрия · колесо '+i+' · '+(g.direction===-1?'обратное (−)':'прямое (+)'),'<p class="desc">'+esc(date)+' · '+g.steps+' ступеней · '+
     (g.archive?'Архивный расчёт. В прошивку не передаётся.':'Поправки для захвата · '+rows.filter(r=>r.applied).length+'/24')+
     '</p><div class="geoMap"><div><svg viewBox="0 0 360 360" text-anchor="middle" dominant-baseline="central">'+
     '<circle cx="180" cy="180" r="122" fill="none" stroke="#b9cbd6" stroke-dasharray="3 4"/>'+bands+dots+
@@ -800,7 +841,7 @@ function journalDuration(v){
   return Math.floor(n/60)+':'+String(n%60).padStart(2,'0');
 }
 function journalMode(e){
-  return (e.wheels.length?'К'+e.wheels.join(' + К')+' · ':'')+
+  return (e.wheels.length?driveLabels(e.wheels,e.directions)+' · ':'')+
     (e.autonomous?'Автономный обод':'С записью')+
     ({mixed:' · смесь',direct:' · прямые'}[e.source]||'');
 }
@@ -825,7 +866,8 @@ function journalReport(e){
   });
   const settings=e.wheels.map(w=>{
     const field=e.plan.fields?.[w], tach=e.plan.tach?.[w];
-    return 'К'+w+' · поле '+(field==null?'—':field===0?'выкл.':field+'%')+(tach?' · тахометр №'+tach:'')+
+    const rotation={1:' · прямое (+)','-1':' · обратное (−)'}[e.plan.directions?.[w]]||'';
+    return 'К'+w+rotation+' · поле '+fieldLabel(field)+(tach?' · тахометр №'+tach:'')+
       (m.targets?.[w]?' · цель '+m.targets[w]+' об/мин':'')+(m.pwm?.[w]?' · ШИМ '+m.pwm[w]+'‰':'');
   });
   const pulse=e.plan.pulse;

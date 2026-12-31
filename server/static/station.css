@@ -4,6 +4,14 @@
 .fieldRead>div{border-top:1px solid var(--line);padding-top:7px;margin-top:6px}
 .fieldRead .line{flex-wrap:wrap;gap:3px 12px;color:var(--ink)}
 .fieldRead strong{color:var(--teal)}
+.fieldRead button{display:block;width:100%;margin-top:6px;padding:8px}
+#rimGuide{display:grid;gap:12px}
+#rimGuide .reading{background:#edf7f6;border-radius:12px;padding:14px}
+#rimGuide .reading strong{display:block;color:var(--teal);font-size:32px;line-height:1.5}
+#rimGuide .reading small{display:block}
+#rimGuide .guideControls{display:flex;flex-wrap:wrap;gap:8px}
+#rimGuide .guideControls button{flex:auto}
+#trialSettings{font-size:14px;line-height:1.5;color:var(--teal)}
 :root{--ink:#162e41;--teal:#00746e;--purple:#7054ae;--dim:#597080;--line:#dce4e8;--bg:#f3f6f7;--red:#b63132;font:15px "Segoe UI",Arial,sans-serif;color:var(--ink);background:var(--bg);font-variant-numeric:tabular-nums}
 body,h1,h2,h3,p{margin:0}a,.link{color:var(--teal);font-weight:600;text-decoration:none}a:hover,.link:hover{text-decoration:underline}
 .wrap{width:min(1430px,94%);margin:auto}

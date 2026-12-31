@@ -89,6 +89,8 @@ class Trial:
 
     def progress(self,phase,**extra):
         tablet.save(self.path.with_suffix('.status'),dict(phase=phase,alerts=self.alerts,notes=self.notes,
+                    directions={str(w):self.direction(w) for w in self.wheels},
+                    fields=self.config.get('fields') or None,
                     wheels=self.wheels,updated=time.time(),measurement=getattr(self,"measurement",{}),**extra))
 
     def warn(self,text):
@@ -98,10 +100,16 @@ class Trial:
     def send(self,ip,line):
         self.sock.sendto(line.encode(),(ip,5007))
 
+    def direction(self,w):
+        return self.config.get("directions",{}).get(str(w),1)
+
+    def saved_profile(self,w):
+        return tablet.wheel_profile(ROOT,w,self.direction(w),self.config["layouts"][str(w)])
+
     def profile(self,w):
         layout=self.config["layouts"][str(w)]
-        profile=tablet.load(ROOT/f"wheel-{w}.json")
-        if profile.get("layout")!=layout or profile.get("target") not in (64,66,68,70,72):
+        profile=self.saved_profile(w)
+        if profile.get("target") not in (64,66,68,70,72):
             return {}
         geo=profile.get("passport")
         if not rim_passport.commands(geo,layout,w) or geo.get("target")!=profile["target"]:
@@ -115,7 +123,8 @@ class Trial:
         self.preflight()
         for w in missing:
             self.check_cancel()
-            cfg=dict(self.config,prepare=True,wheels=[w],fields={},tach={str(w):self.config["tach"][str(w)]})
+            cfg=dict(self.config,prepare=True,wheels=[w],fields={},directions={str(w):self.direction(w)},
+                     tach={str(w):self.config["tach"][str(w)]})
             stage=Trial(self.path,cfg)
             stage.notes,stage.alerts=self.notes,self.alerts
             try:
@@ -160,8 +169,8 @@ class Trial:
         if not self.config["prepare"] and not self.autonomous:
             for w in self.wheels:
                 layout=self.config["layouts"][str(w)]
-                profile=tablet.load(ROOT/f"wheel-{w}.json")
-                if profile.get("layout")!=layout:continue
+                profile=self.saved_profile(w)
+                if not profile:continue
                 geo=profile.get("passport")
                 shifts=rim_passport.commands(geo,layout,w)
                 if shifts:
@@ -236,7 +245,7 @@ class Trial:
             self.check_cancel()
             check(math.isfinite(rpm) and 0<rpm<80,'Предел задания 80 об/мин')
             self.started=True
-            command=dict(wheel=drive(w),mode='rpm',dir=1,rpm=rpm,flip=0,ramp=40)
+            command=dict(wheel=drive(w),mode='rpm',dir=self.direction(w),rpm=rpm,flip=0,ramp=40)
             if self.autonomous and w not in self.targets:command['trial_plan']=self.path.name
             api('motors',command)
             self.targets[w]=rpm
@@ -255,7 +264,8 @@ class Trial:
         for w in self.wheels:
             f=feedback(m,w)
             command=m['wheels'][drive(w)]
-            check(command['mode']=='rpm' and abs(command['rpm']-self.targets[w])<.02,
+            check(command['mode']=='rpm' and command.get('dir')==self.direction(w)
+                  and not command.get('flip') and abs(command['rpm']-self.targets[w])<.02,
                   f"Колесо {w} · привод остановлен или задание изменилось · {m.get('rim_stop') or ''}")
             if drive(w) in m.get("frozen",{}):
                 check(self.autonomous and m["frozen"][drive(w)][0]==self.config["tach"][str(w)],
@@ -334,12 +344,12 @@ class Trial:
             self.notes.append(tablet.conclusion(w,s))
         chosen=tablet.best(scores)
         self.notes.insert(0,f"Лучшее измерение {chosen['rpm']} об/мин · уставка {chosen['target']} об/мин")
-        result=dict(layout=self.config['layouts'][str(w)],target=chosen['target'],steps=scores,
+        result=dict(layout=self.config['layouts'][str(w)],direction=self.direction(w),target=chosen['target'],steps=scores,
                     observations=observations,updated=time.time())
         try:
             rates=[tablet.score(row["channels"])["rpm"] for row in observations]
             geo=rim_passport.build(raw,steps,result["layout"],rates,w,chosen["target"])
-            geo.update(updated=result["updated"],rates=rates)
+            geo.update(updated=result["updated"],rates=rates,direction=self.direction(w))
             result["passport"]=geo
             self.notes.append(f"Радиус {geo['mean']} мм · поправки {sum(r['applied'] for r in geo['rows'])}/24")
         except (ValueError,OSError) as exc:
@@ -350,7 +360,7 @@ class Trial:
         if incomplete:self.warn(f'К{w} · неполные данные на местах {incomplete}')
         if not chosen['every']:self.warn(f'К{w} · ни одно место не подтвердило окно на каждом обороте')
         if 'passport' in result and chosen['every']>0 and not incomplete:
-            tablet.save(ROOT/f'wheel-{w}.json',result)
+            tablet.save(tablet.profile_path(ROOT,w,self.direction(w)),result)
         else:
             self.warn('Неполная калибровка · прежняя уставка сохранена')
 
@@ -368,8 +378,7 @@ class Trial:
             if self.autonomous:
                 targets[w]=self.calibrated[w]
                 continue
-            profile=tablet.load(ROOT/f'wheel-{w}.json')
-            targets[w]=profile['target'] if profile.get('layout')==self.config['layouts'][str(w)] else 68
+            targets[w]=self.saved_profile(w).get('target',68)
         self.measurement=dict(targets=targets,group=self.group)
         pulse=self.config.get('pulse')
         if pulse:
@@ -562,7 +571,7 @@ class Trial:
             ids=self.ids[w]
             rev=self.isolated[ids[0]][1]
             folder=ROOT/str(rev)
-            info=dict(revision=rev,layout=self.config['layouts'][str(w)],gate='phase15',
+            info=dict(revision=rev,layout=self.config['layouts'][str(w)],direction=self.direction(w),gate='phase15',
                       source=self.config['source'],pulse=self.config.get("pulse"),wheel=w,group=self.group,
                       journal_hits={str(i):[self.island_logs[i][k] for k in ('a68','b68','a69','b69')]
                                     for i in ids if i in self.island_logs})
