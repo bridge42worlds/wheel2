@@ -83,11 +83,15 @@ class Trial:
         self.old=None
         self.geometry={}
         self.offsets={}
+        self.phase='Подготовка'
+        self.last_reading={}
 
     def check_cancel(self):
-        check(not self.path.with_suffix('.cancel').exists(),'Остановлено оператором')
+        if self.path.with_suffix('.cancel').exists():
+            raise RuntimeError(tablet.cancel_message(self.path))
 
     def progress(self,phase,**extra):
+        self.phase=phase
         tablet.save(self.path.with_suffix('.status'),dict(phase=phase,alerts=self.alerts,notes=self.notes,
                     directions={str(w):self.direction(w) for w in self.wheels},
                     fields=self.config.get('fields') or None,
@@ -96,6 +100,7 @@ class Trial:
     def warn(self,text):
         if text not in self.alerts:
             self.alerts.append(text)
+            tablet.event(self.path,'warning','worker',text,phase=getattr(self,'phase',None))
 
     def send(self,ip,line):
         self.sock.sendto(line.encode(),(ip,5007))
@@ -246,13 +251,20 @@ class Trial:
             check(math.isfinite(rpm) and 0<rpm<80,'Предел задания 80 об/мин')
             self.started=True
             command=dict(wheel=drive(w),mode='rpm',dir=self.direction(w),rpm=rpm,flip=0,ramp=40)
-            if self.autonomous and w not in self.targets:command['trial_plan']=self.path.name
+            if w not in self.targets and tablet.startup_tach(self.config,w):
+                command['trial_plan']=self.path.name
             api('motors',command)
             self.targets[w]=rpm
 
     def watch(self):
         self.check_cancel()
         m=api('motors')
+        self.last_reading=dict(ts=time.time(),rim_stop=m.get('rim_stop'),
+            motor=next((a.get('mot') for a in m.get('agents',[]) if a['id']==10),None),
+            wheels={w:{k:(m['wheels'].get(drive(w)) or {}).get(k) for k in ('mode','rpm','duty')}
+                    for w in self.wheels},
+            feedback={w:{k:feedback(m,w).get(k) for k in
+                        ('rpm','peak_rpm','count','missing','reason','fault','tach')} for w in self.wheels})
         v=controller(m)
         if self.autonomous:
             bridge=next(a for a in m["agents"] if a["id"]==10).get("bridge") or {}
@@ -281,8 +293,10 @@ class Trial:
             check(max(f['rpm'],f['peak_rpm'])<80,'Достигнут предел 80 об/мин')
             for a in f.get('missing',[]):
                 cause='охлаждение минимум 30 с' if a in f.get('cooling',[]) else 'пропуск связи'
-                if a in f.get('disagreeing',[]):cause='расхождение каналов · скорость по 20 датчикам'
-                self.warn(f'№{a} · {cause}')
+                if a in f.get('disagreeing',[]):cause='расхождение каналов'
+                count=f['count']*4
+                confirmation=' · сверено с №29' if f.get('verified_tach') else ''
+                self.warn(f'№{a} · {cause} · скорость по {count} датчикам{confirmation}')
             self.guards[w].check(f)
             rates[w]=f['rpm']
         if self.field:
@@ -598,12 +612,18 @@ class Trial:
             else:self.notes.append('Выбросов частоты простых по правилу 6 MAD не обнаружено')
 
     def stop(self):
+        pending=sys.exc_info()[1]
         errors=[]
         def attempt(fn):
             try:fn()
             except Exception as exc:errors.append(str(exc))
-        if self.started:attempt(lambda:api('motors',{'stop':True}))
+        if self.started:attempt(lambda:api('motors',{'stop':True,'trial_end':self.path.name}))
         if self.field:attempt(lambda:api('coils',{'off':True}))
+        if pending is not None or self.started:
+            tablet.event(self.path,'stop' if pending is not None else 'drive_off','worker',
+                         (str(pending) or type(pending).__name__) if pending is not None else 'Плановая остановка',
+                         phase=self.phase,measurement=self.measurement,reading=self.last_reading,
+                         errors=errors,exception=type(pending).__name__ if pending else None)
         # The drive and fields have already been commanded off. Do not cancel
         # the tail of a multi-fragment burst on a normal completion.
         if getattr(self,'pulse_end',0) and sys.exc_info()[1] is None and not errors:
@@ -623,7 +643,6 @@ class Trial:
         if self.clock:attempt(lambda:api('bmi-cal',dict(action='clock-stop')))
         if self.started:
             # At 50 permille/s a full ramp down can take 20 s, plus telemetry.
-            pending=sys.exc_info()[1]
             if pending is not None:self.warn(str(pending))
             for _ in range(48):
                 self.progress('Ожидание остановки №10')
@@ -636,6 +655,34 @@ class Trial:
             else:errors.append('Нет подтверждения остановки №10')
         self.sock.close()
         check(not errors,' · '.join(errors))
+
+    def wait_capture(self,seconds=12):
+        # Stop and radio shutdown have already been requested. Files can still
+        # receive the last XYZ counters and the pulse trace via acknowledged UDP.
+        pending={ROOT/str(rev)/'capture.jsonl':set(self.ids[w])
+                 for w,(_,rev,_,_) in self.streams.items()}
+        offsets={}
+        deadline=time.monotonic()+seconds
+        while pending:
+            for path,ids in list(pending.items()):
+                try:
+                    with path.open('rb') as f:
+                        f.seek(offsets.get(path,0))
+                        while line:=f.readline():
+                            if not line.endswith(b'\n'):break
+                            offsets[path]=f.tell()
+                            if b'"last":1' not in line and b'"last": 1' not in line:continue
+                            try:p=json.loads(line)
+                            except ValueError:continue
+                            if p.get('last')==1 and p.get('run')==int(path.parent.name):
+                                ids.discard(p.get('id'))
+                except (FileNotFoundError,PermissionError):pass
+                if not ids:del pending[path]
+            if not pending:return
+            if time.monotonic()>=deadline:
+                self.warn('Нет финальных пакетов · №'+', №'.join(map(str,sorted(set.union(*pending.values())))))
+                return
+            time.sleep(.2)
 
     def run(self):
         try:
@@ -655,6 +702,7 @@ class Trial:
             self.progress('Обработка измерений')
             if self.config['prepare']:self.tune(steps)
             else:
+                if self.armed:self.wait_capture()
                 for w,(path,_) in self.armed.items():
                     summary=export(path)
                     folder=ROOT/str(summary['revision'])
@@ -662,7 +710,13 @@ class Trial:
             self.check_cancel()
             self.progress('Настройка завершена' if self.config['prepare'] else 'Опыт завершён')
         except Exception as exc:
+            if not tablet.stop_info(self.path):
+                tablet.event(self.path,'stop','worker',str(exc) or type(exc).__name__,
+                             phase=getattr(self,'phase',None),exception=type(exc).__name__)
             self.warn(str(exc))
+            if self.armed and self.streams:
+                try:self.wait_capture()
+                except OSError as e:self.warn(str(e))
             for path,_ in self.armed.values():
                 try:export_sources(path)
                 except Exception as e:self.warn(str(e))

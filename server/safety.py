@@ -28,6 +28,7 @@ data/safety.jsonl. Заземление считает дальше: если в
   log(text)
 """
 import json
+import math
 import os
 import threading
 import time
@@ -54,6 +55,7 @@ class Guard:
         self.t_change = time.time()
         self.base = {}                        # контур -> эталон тока, мА
         self.acc = {}                         # контур -> замеры для эталона
+        self.rim = {}                         # питание обода: готовность к сбору эталона по контурам
         self.over = {}                        # контур -> секунд подряд выше порога
         self.latched = {}                     # ключ признака -> время тревоги (до возврата в норму)
         self.alarms = []
@@ -108,7 +110,48 @@ class Guard:
 
     def _rebase(self, now):
         self.t_change = now
-        self.base, self.acc, self.over = {}, {}, {}
+        # Keep comparing against an established rim reference while the next
+        # one settles. In isolation there may be no rim telemetry at all.
+        self.base = {k: v for k, v in self.base.items() if k in self.rim}
+        self.over = {k: v for k, v in self.over.items() if k in self.base}
+        self.acc.clear()
+        for state in self.rim.values():
+            state.clear()
+
+    def _rim_reference(self, k, row, now, valid):
+        """Only learn the load of a complete rim. Never learn an overload."""
+        state = self.rim.setdefault(k, {})
+        state["agent"] = row["rim_agent"]
+        if state.get("phase") == "ready":
+            return
+        stamp = row.get("sample_at")
+        state["missing"] = row["missing"]
+        if not valid or not stamp or not 0 <= row["age"] < 3:
+            phase = "stale"
+        elif row["missing"]:
+            phase = "waiting"
+        elif self.over.get(k) or ("i", k) in self.latched:
+            phase = "high"
+        else:
+            elapsed = now - state.setdefault("since", now)
+            if elapsed < self.cfg["settle_s"]:
+                state["phase"] = "settling"
+                state["last"] = stamp
+                return
+            state["phase"] = "sampling"
+            if stamp <= state.get("last", 0):
+                return
+            state["last"] = stamp
+            samples = self.acc.setdefault(k, [])
+            samples.append(float(row["i"]))
+            if len(samples) >= self.cfg["avg_s"]:
+                self.base[k] = sum(samples) / len(samples)
+                self.acc.pop(k)
+                state["phase"] = "ready"
+            return
+        state.pop("since", None)
+        state["phase"] = phase
+        self.acc.pop(k, None)
 
     # ---------- раз в секунду ----------
     def tick(self, now=None):
@@ -133,13 +176,18 @@ class Guard:
             if not c["on"]:
                 return []
             el = now - self.t_change
+            for k in self.rim.keys() - cur.keys():
+                self.rim[k].clear()
+                self.acc.pop(k, None)
+                self.over.pop(k, None)
             for k, r in cur.items():
                 i, v, age = r.get("i"), r.get("v"), r.get("age") or 0
-                if age > STALE_S or not isinstance(i, (int, float)):
+                rim = "rim_agent" in r
+                valid = age <= STALE_S and isinstance(i, (int, float)) and math.isfinite(i)
+                if not valid:
                     self.over.pop(k, None)
-                    continue
-                if k not in self.base:                 # эталон: замеры с settle_s, средний за avg_s
-                    if el >= c["settle_s"]:
+                elif k not in self.base:
+                    if not rim and el >= c["settle_s"]:
                         a = self.acc.setdefault(k, [])
                         a.append(float(i))
                         if len(a) >= c["avg_s"]:
@@ -155,7 +203,9 @@ class Guard:
                     if self.over[k] >= c["hold_s"] and ("i", k) not in self.latched:
                         fired.append(("i", k, round(i), round(b),
                                       f"ток {k}: {i:.0f} мА против {b:.0f} мА в начале ступени ({self.over[k]} с подряд)"))
-                if isinstance(v, (int, float)) and v > 1:
+                if rim:
+                    self._rim_reference(k, r, now, valid)
+                if age <= STALE_S and isinstance(v, (int, float)) and v > 1:
                     if v < c["low_v"] and ("v", k) not in self.latched:
                         fired.append(("v", k, round(v, 2), c["low_v"], f"напряжение {k}: {v:.2f} В — ниже {c['low_v']:g} В"))
                     elif v > c["low_v"] + V_HYST:
@@ -218,6 +268,12 @@ class Guard:
             return {"cfg": dict(c), "on": c["on"], "t_change": round(self.t_change, 1),
                     "base_in": None if el >= c["settle_s"] + c["avg_s"] else round(c["settle_s"] + c["avg_s"] - el),
                     "base": {k: round(v, 1) for k, v in self.base.items()},
+                    "rim_current": {str(s["agent"]): {
+                        "phase": s["phase"], "missing": list(s.get("missing", [])),
+                        "samples": len(self.acc.get(k, [])), "required": c["avg_s"],
+                        "settle_left": max(0, math.ceil(c["settle_s"] - (now - s.get("since", now)))),
+                        "base": round(self.base[k], 1) if k in self.base else None}
+                        for k, s in self.rim.items() if "phase" in s},
                     "over": {k: n for k, n in self.over.items() if n},
                     "now": self.now, "latched": [f"{a}:{b}" for a, b in self.latched],
                     "alarms": list(self.alarms[-20:]), "t_tick": self.t_tick}

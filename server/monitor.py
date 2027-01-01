@@ -3402,7 +3402,7 @@ def rim_feedback2():
 
 def rim_feedback():
     with lock:
-        return bmi_rpm.rim.read()
+        return bmi_rpm.rim.read(tachometers=station.tachometers(agents,time.time()))
 
 
 motors = Motors(motor_agents, lambda line, ip: send_line(line, ip), wheel_rpm, rev_fn=wheel_rev, radius_fn=wheel_radius,
@@ -4059,7 +4059,7 @@ def station_state():
             if archived and archived.get("layout")==maps[w].get("from_supply"):
                 out["threshold"]["geometry"][w]=dict(archived,archive=True)
     out.update(motors=motors_state(), coils=coils_state(), primes=prime_watch.observer.snapshot(),
-               safety={k: safety[k] for k in ("on", "latched", "alarms")},
+               safety={k: safety[k] for k in ("on", "latched", "alarms", "rim_current")},
                calibration=bmi_cal.session.snapshot()["active"],
                recording=bool(static.get("rec")), static_error=static.get("error"),
                program=bool(runner.brief() or session_active["s"]))
@@ -4070,27 +4070,74 @@ _threshold_mutex = threading.Lock()
 _threshold_process = None
 _threshold_cancel = None
 _threshold_log = None
+_threshold_abort = False
+
+
+def trial_motor_event(source,reason,**data):
+    # Also called under Motors.lock. Never take the tablet mutex here.
+    process,path=_threshold_process,_threshold_log
+    if process is not None and path and process.poll() is None:
+        tablet.event(path,'stop',source,reason,**data)
+
+
+motors.on_trip=trial_motor_event
+
+
+def external_motor_stop(source,reason):
+    motors.set({"stop":True})
+    trial_motor_event(source,reason)
+    print(f"[mot] {source} · {reason}",flush=True)
+
+
+def cancel_trial(source,reason,**details):
+    """Caller holds _threshold_mutex. Preserve first cause even if Stop is repeated."""
+    global _threshold_abort
+    if _threshold_abort:return
+    _threshold_abort=True
+    row=tablet.event(_threshold_log,'stop',source,reason,**details)
+    try:
+        with open(_threshold_cancel,'x',encoding='utf8') as f:
+            json.dump(row,f,ensure_ascii=False)
+    except FileExistsError:pass
+    except OSError as exc:
+        tablet.event(_threshold_log,'error','server',f'Ошибка записи отмены · {exc}')
+
+
+def trial_cancelled():
+    return _threshold_abort or os.path.exists(_threshold_cancel)
 
 def threshold_status():
     with _threshold_mutex:
         if _threshold_process is None:
             return {"active":False,"status":"idle"}
         code = _threshold_process.poll()
+        stop=tablet.stop_info(_threshold_log) if code is not None or trial_cancelled() else None
+        progress=tablet.load(_threshold_log[:-4]+".status")
+        if stop and stop['reason'] not in progress.get('alerts',[]):
+            progress.setdefault('alerts',[]).insert(0,stop['reason'])
         return {"active":code is None,"status":"running" if code is None else
-                "stopped" if os.path.exists(_threshold_cancel) else "finished" if code==0 else "error",
-                "progress":tablet.load(_threshold_log[:-4]+".status"),
+                "stopped" if trial_cancelled() else "finished" if code==0 else "error",
+                "progress":progress,"stop":stop,
                 "log":os.path.basename(_threshold_log)}
 
 def supervise_tablet(process,path):
     # A dead worker cannot run its finally block. A stale heartbeat also
     # cancels the job before the next setpoint is allowed.
-    started=time.time()
+    watch=tablet.ProgressWatch(time.monotonic())
     while process.poll() is None:
-        state=tablet.load(path+".status")
-        if time.time()-state.get("updated",started)>30 and state.get("phase")!="Обработка измерений":
+        state,error=tablet.read_progress(path+".status")
+        now=time.monotonic()
+        failures=watch.failures
+        reason=watch.observe(state,now)
+        if watch.failures==1 and (watch.status or now-watch.last>=2):
+            tablet.event(path,'warning','supervisor',error or 'Нет метки статуса',age=round(now-watch.last,3))
+        if failures and not watch.failures and watch.last==now and failures>1:
+            tablet.event(path,'resume','supervisor','Статус снова доступен',missed=failures)
+        if reason:
             with _threshold_mutex:
-                if process is not _threshold_process:return
-                open(path+".cancel","a").close()
+                if process is not _threshold_process or process.poll() is not None:break
+                cancel_trial('supervisor',reason,age=round(now-watch.last,3),
+                             failed_reads=watch.failures,last_status=watch.status,error=error)
             break
         time.sleep(1)
     with _threshold_mutex:
@@ -4099,10 +4146,14 @@ def supervise_tablet(process,path):
             motors.set({"stop":True})
         finally:
             coils.all_off("Завершение процесса опыта")
+        if process.returncode is not None:
+            kind='exit' if tablet.stop_info(path) else 'stop'
+            tablet.event(path,kind,'process',f'Процесс опыта завершился с кодом {process.returncode}',
+                         phase=watch.status.get('phase'))
 
 
 def threshold_start(body):
-    global _threshold_process, _threshold_cancel, _threshold_log
+    global _threshold_process, _threshold_cancel, _threshold_log, _threshold_abort
     plan=tablet.plan(body)
     state=station_state()
     if (state["program"] or state["calibration"] or state["recording"] or
@@ -4119,6 +4170,7 @@ def threshold_start(body):
         prefix=os.path.join(folder,str(time.time_ns()))
         _threshold_log=prefix+".log"
         _threshold_cancel=prefix+".cancel"
+        _threshold_abort=False
         root=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         tablet.save(prefix+".plan",plan)
         with open(_threshold_log,"xb") as output:
@@ -4129,10 +4181,10 @@ def threshold_start(body):
         threading.Thread(target=supervise_tablet,args=(_threshold_process,prefix),daemon=True).start()
     return {"ok":True}
 
-def station_stop():
+def station_stop(client=None):
     with _threshold_mutex:
         if _threshold_process is not None and _threshold_process.poll() is None:
-            open(_threshold_cancel,"a").close()
+            cancel_trial('station','Команда «Стоп» с пульта · /api/station',client=client)
     # Independent attempts. A missing profile, a failed command, or a missing
     # board must not prevent the other stops. This is not a power cut.
     _radio_cancel.set()
@@ -4477,7 +4529,7 @@ class Handler(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(n).decode("utf-8") or "{}")
             if u.path == "/api/station":
                 if body.get("action") == "stop":
-                    return self.send_json(station_stop())
+                    return self.send_json(station_stop(self.client_address[0]))
                 if body.get("action") in ("threshold","prepare"):
                     return self.send_json(threshold_start(body))
                 if body.get("action") == "positions":
@@ -4577,7 +4629,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_error(403)
                 with _threshold_mutex:
                     if (_threshold_process is None or _threshold_process.poll() is not None
-                            or os.path.exists(_threshold_cancel)):
+                            or trial_cancelled()):
                         raise ValueError("Нет активного опыта")
                     plan=tablet.load(_threshold_log[:-4]+".plan")
                     if not plan.get("autonomous") or body.get("plan")!=os.path.basename(_threshold_log[:-4]+".plan"):
@@ -4591,17 +4643,24 @@ class Handler(BaseHTTPRequestHandler):
                 if "trial_plan" in body:
                     with _threshold_mutex:
                         if (self.client_address[0] not in ("127.0.0.1","::1") or _threshold_process is None
-                                or _threshold_process.poll() is not None or os.path.exists(_threshold_cancel)
+                                or _threshold_process.poll() is not None or trial_cancelled()
                                 or body["trial_plan"]!=os.path.basename(_threshold_log[:-4]+".plan")):
                             raise ValueError("Нет активного плана разгона")
                         plan=tablet.load(_threshold_log[:-4]+".plan")
-                        key={"a":"1","b":"2"}.get(body.get("wheel"))
-                        if not plan.get("autonomous") or key not in plan["tach"]:
+                        wheel={"a":1,"b":2}.get(body.get("wheel"))
+                        tach=tablet.startup_tach(plan,wheel)
+                        if not tach:
                             raise ValueError("Нет тахометра для разгона")
-                        body["_trial_tach"]=plan["tach"][key]
+                        body["_trial_tach"]=tach
                         motors.set(body)
                 else:
+                    worker=body.pop('trial_end',None)
                     motors.set(body)
+                    if body.get('stop') or body.get('mode')=='off':
+                        if not (self.client_address[0] in ('127.0.0.1','::1') and _threshold_log
+                                and worker==os.path.basename(_threshold_log[:-4]+'.plan')):
+                            trial_motor_event('motors','Команда остановки через /api/motors',
+                                              client=self.client_address[0],wheel=body.get('wheel'))
                 return self.send_json({"ok": True, **motors_state()})
             if u.path == "/api/ota":
                 return self.send_json({"ok": True, **ota_start(body.get("targets", "all"), bool(body.get("force")))})
@@ -4861,7 +4920,7 @@ runner = Runner({"apply": lambda t, c, o, f: apply_all(t, c, o, f), "confirmed":
                  "stage": _prog_stage,              # этапы внутри шага: источник шума, телеметрия, статика (08.11)
                  "coil_off": lambda src: coils.all_off(src),
                  "motor": lambda spec, src: motors.apply_spec(spec, src),
-                 "motor_off": lambda src: (motors.set({"stop": True}), print(f"[mot] {src}: стоп", flush=True)),
+                 "motor_off": lambda src: external_motor_stop('program',str(src)),
                  "static_macs": _prog_static, "baseline": _prog_baseline,
                  "base_cfg": lambda: dict(control.get("common") or DEFAULT_CFG),
                  "base_own": lambda: dict(control.get("own") or {}),
@@ -4875,6 +4934,10 @@ runner = Runner({"apply": lambda t, c, o, f: apply_all(t, c, o, f), "confirmed":
 
 
 # ---------------- сторож безопасности (docs/safety.md § 4, server/safety.py) ----------------
+# The INA219 on the first tachometer measures the supply for the entire rim.
+RIM_CURRENT_MEMBERS = {tablet.WHEEL1_TACH: bmi_layout.WHEEL1}
+
+
 def _safety_currents():
     """Ток и напряжение каждого живого контура (INA219): {«шина К1»: {i, v, age}}. Два модуля с одной подписью
     (два агента на шине одного колеса) — с номером агента, чтобы один не заслонял другой. Агент за посредником
@@ -4884,7 +4947,23 @@ def _safety_currents():
         if not r.get("alive"):
             continue
         k = r["label"] if r["label"] not in out else f"{r['label']} · №{r.get('id')}"
-        out[k] = {"i": r.get("i_now"), "v": r.get("v"), "age": r.get("age")}
+        row = out[k] = {"i": r.get("i_now"), "v": r.get("v"), "age": r.get("age")}
+        members = RIM_CURRENT_MEMBERS.get(r.get("id"))
+        if not members or r["kind"] != "bus" or "#" in r["mac"]:
+            continue
+        with lock:
+            now = time.time()
+            online = {a["id"] for a in agents.values() if a.get("registered") and
+                      a.get("tel_t") and 0 <= now - a["tel_t"] < station.SEEN}
+            meter = (agents.get(r["mac"]) or {}).get("tach_packet") or {}
+            if _replay["on"]:
+                online = set()
+        # A tel packet can repeat the previous INA219 reading. Use its own
+        # timestamp and current together, not the time of the last Wi-Fi packet.
+        stamp = meter.get("battery_at") if meter.get("count") else None
+        row.update(rim_agent=r["id"], missing=sorted(members-online),
+                   sample_at=stamp, i=(meter.get("battery") or {}).get("i"),
+                   age=now-stamp if stamp else row["age"])
     return out
 
 
@@ -4951,7 +5030,7 @@ def _safety_keep_ground():
 
 safety_guard = Guard({"currents": _safety_currents, "temps": _safety_temps, "static": _safety_static, "mode_sig": _safety_sig,
                "coil_off": lambda src: coils.all_off(src),
-               "motor_stop": lambda src: (motors.set({"stop": True}), print(f"[mot] {src}: стоп", flush=True)),
+               "motor_stop": lambda src: external_motor_stop('safety',str(src)),
                "program_alarm": lambda why: runner.request_alarm(why),
                "keep_ground": _safety_keep_ground,
                "log": lambda text: print(text, flush=True)},

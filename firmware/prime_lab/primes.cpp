@@ -3,12 +3,15 @@
 #include "primes.h"
 #include "esp_cpu.h"
 #include "mbedtls/bignum.h"
+#ifdef BMI_CAL_AIR
+#include "psram.h"
+#include <new>
+#endif
 
 static inline uint32_t cyc() { return esp_cpu_get_cycle_count(); }
 
 // ---------- малые простые ----------
 static const int PMAX = 20000;
-static uint16_t s_pr[2300];          // нечётные простые 3..19997 (их 2261)
 static int      s_npr = 0;
 static int      s_ntd = 0;           // сколько из них меньше порога td
 
@@ -23,11 +26,24 @@ struct Group { uint32_t prod; uint16_t first, count; };
 // Отсев зовут два ядра (gen_task и задача группы в эстафете с двумя ядрами), и задачу группы при смене
 // настройки никто не останавливает — по полуперестроенной таблице она могла ложно отсеять кандидата (25.10.2026).
 struct Table { Group gr[1100]; int ngr; int ntd; };   // групп при td = 20000 — 1082 (по 2–3 простых в произведении)
-static Table        s_tab[2];
+// На ободе эти 24 КБ вытесняли резерв Wi-Fi/OTA из внутренней памяти.
+// Одна аллокация до запуска задач. Обе таблицы живут до перезагрузки.
+struct SieveStorage {
+  Table tables[2];
+  uint16_t primes[2300];             // нечётные простые 3..19997 (их 2261)
+  uint8_t composite[PMAX / 8 + 1];
+};
+#ifdef BMI_CAL_AIR
+static SieveStorage& sieve = *new (big_alloc(sizeof(SieveStorage))) SieveStorage{};
+#else
+static SieveStorage sieve;
+#endif
+static auto& s_pr = sieve.primes;
+static auto& s_tab = sieve.tables;
 static volatile int s_act = 0;       // номер активной таблицы
 
 void primes_init() {
-  static uint8_t comp[PMAX / 8 + 1];   // бит = составное
+  auto& comp = sieve.composite;        // бит = составное
   memset(comp, 0, sizeof comp);
   for (int i = 2; i * i < PMAX; ++i)
     if (!(comp[i >> 3] & (1 << (i & 7))))

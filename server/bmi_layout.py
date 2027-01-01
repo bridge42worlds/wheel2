@@ -8,6 +8,7 @@ MAP_FILE_2 = Path(__file__).resolve().parents[1]/"data"/"marking-wheel2.json"
 CHANNELS = ("A68", "B68", "A69", "B69")
 DIRECTIONS = ("from_supply", "to_supply")
 WHEEL1 = frozenset((22,23,25,26,27,28))
+WHEEL1_TACH = 29
 BMI, MPU = "BMI160", "MPU6500"
 CAL_MODELS = {"bmi-cal1": BMI, "bmi-cal2": BMI, "bmi-cal3": BMI, "bmi-cal-air1": BMI, "bmi-cal-air2": BMI, "mpu-cal1": MPU, "bmi-cal-air3": BMI, "mpu-cal-air3": MPU, "bmi-cal-air4": BMI, "mpu-cal-air4": MPU, "bmi-cal-air5": BMI, "mpu-cal-air5": MPU}
 CAL_VERSIONS = tuple(CAL_MODELS)

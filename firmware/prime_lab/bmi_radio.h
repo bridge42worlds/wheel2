@@ -132,12 +132,15 @@ static void radioTask(void*){
   auto& pr=buffers->pulse;
   bool burst=false;
   int64_t epochLocal=0;
+  uint32_t generation=0,dropBase=0;
 #endif
   __atomic_store_n(&inbox,&buffers->queue,__ATOMIC_RELEASE);
   for(;;){
 #ifdef BMI_CAL_AIR
     // A pending list never preempts an active burst. A reset always does.
-    if((!pr.busy || (xQueuePeek(mailbox,&b,0)&&!b.rev)) && xQueueReceive(mailbox,&b,0)){
+    bool queued=pr.busy && xQueuePeek(mailbox,&b,0);
+    if(queued&&b.rev)pr.successor(b);
+    if((!pr.busy || (queued&&!b.rev)) && xQueueReceive(mailbox,&b,0)){
       burst=b.rev&&b.pulse.span;
       if(burst){
         if(pr.rev!=b.rev){
@@ -146,6 +149,8 @@ static void radioTask(void*){
           portEXIT_CRITICAL(&bwLock);
         }
         pr.feed(b);
+        generation=group::pulseBegin();
+        dropBase=__atomic_load_n(&buffers->queue.drops,__ATOMIC_RELAXED);
         int64_t off=0;
         vl::calClock(off);
         epochLocal=b.epoch-off;
@@ -177,10 +182,24 @@ static void radioTask(void*){
         unsigned ms=unsigned(max(int64_t(0),esp_timer_get_time()-epochLocal)/1000);
         pr.now=ms;
         buffers->queue.drain(pr);
-        if(pr.poll(ms,pkt))pr.result(pkt,group::wheelSend((const uint8_t*)&pkt,pkt.size()));
+        if(pr.poll(ms,pkt)){
+          auto tag=pulse_tx::tag(generation,pkt.kind,pr.txPass(pkt));
+          pr.result(pkt,group::pulseSend((const uint8_t*)&pkt,pkt.size(),tag));
+        }
         if(!pr.busy){
+          auto result=group::pulseResult(pr.parts(pr.total));
+          result.fail[pulse_tx::QUEUE]=pr.log.tx.fail[pulse_tx::QUEUE];
+          uint32_t known=result.ok;
+          for(auto mask:result.fail)known|=mask;
+          result.fail[pulse_tx::UNKNOWN]|=pr.log.passes[pr.slot]&~known;
+          pr.log.tx=result;
+          pr.log.inbox=__atomic_load_n(&buffers->queue.drops,__ATOMIC_RELAXED)-dropBase;
           portENTER_CRITICAL(&bwLock);
           if(pr.seq<=wheel::pulseLimit){
+            // A full mailbox may skip a sequence. Never export a stale
+            // history entry from a previous run for the missing batch.
+            while(buffers->traceCount+1<pr.seq)
+              buffers->history[buffers->traceCount++]={0,0,0,0,0,32};
             buffers->history[pr.seq-1]=pr.log;
             buffers->traceCount=pr.seq;
           }

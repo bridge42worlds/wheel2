@@ -960,7 +960,7 @@ static void build_tel(Out& o, const GenStats& g, const group::Stats& gs, uint32_
   const PrimeStats& p = g.p;
   add_head(o, "tel", seq, now);
 #ifdef BMI_CAL_AIR
-  add(o,",\"pulse\":1,\"geo\":1,\"journal\":1,\"archive\":1,\"iso\":%u",p3::isolationRevision());
+  add(o,",\"memrev\":1,\"pulse\":1,\"pulrev\":4,\"geo\":1,\"journal\":1,\"archive\":1,\"iso\":%u",p3::isolationRevision());
   if(!c.run)p3::isolationLog(o);
 #endif
 #ifdef RIM_TACH

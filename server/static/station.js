@@ -286,6 +286,20 @@ function measuredField(id,agents){
   box.innerHTML=rows.join('');
   for(const b of box.querySelectorAll('[data-align]'))b.onclick=()=>openFieldGuide(id,Number(b.dataset.align));
 }
+function rimReference(ref){
+  if(!ref)return '';
+  const base=Number.isFinite(ref.base)?'Эталон тока '+fmt(ref.base,1)+' мА':'';
+  // Once the rim is isolated the existing reference remains in force.
+  if(base && ref.phase==='waiting')return base;
+  const progress={
+    waiting:'Ждём платы '+(ref.missing||[]).map(id=>'№'+id).join(', '),
+    settling:'Стабилизация тока · '+ref.settle_left+' с',
+    sampling:'Замеры тока · '+ref.samples+' из '+ref.required,
+    stale:'Нет свежего замера тока',
+    high:'Ток выше порога'
+  }[ref.phase];
+  return [base,progress].filter(Boolean).join(' · ');
+}
 function render(s){
   const experiment=s?.threshold;
   showTrial(experiment);
@@ -317,7 +331,9 @@ function render(s){
   $('tachometers').innerHTML=meters.map(m=>{
     const rpm=v=>v==null?'—':fmt(v,2);
     const power=m.volts==null?'INA219 · —':fmt(m.volts,2)+' В · '+fmt(m.current,1)+' мА · '+fmt(m.charge,1)+' мА·ч';
+    const ref=m.live&&s.safety.on&&rimReference(s.safety.rim_current?.[m.id]);
     return '<div class="line"><b>№'+esc(String(m.id))+' · '+(m.coil?'Катушка':'Батарея обода')+'</b><span>'+power+'</span></div>'+
+      (ref?'<div class="line"><small>'+esc(ref)+'</small></div>':'')+
       '<div class="line"><span>Гироскоп '+rpm(m.gyro)+' об/мин</span><span>По периоду '+rpm(m.period)+' об/мин</span>'+
       '<small>'+(!m.live?'Нет связи':!m.ready?'Нет данных BMI160':'Ошибок чтения '+m.errors)+'</small></div>';
   }).join('');
@@ -582,6 +598,16 @@ function plannedSettings(wheels,directions,fields){
   return wheels.map(w=>'К'+w+' · вращение '+(directions[w]===-1?'−':'+')+
     (fields?' · поле '+fieldLabel(fields[w]):'')).join('   /   ');
 }
+function stopLabel(s){
+  const names={drive:'Привод',supervisor:'Контроль статуса',station:'Пульт',worker:'Сценарий',
+    process:'Процесс',program:'Программа',safety:'Контроль установки',motors:'Управление мотором',unknown:'Источник неизвестен'};
+  const t=s.ts?new Date(s.ts*1000).toLocaleTimeString('ru-RU')+' · ':'';
+  const codes={stall:'ШИМ подан, движение не подтверждено',overspeed:'превышение допустимой скорости',
+    clock:'изменилась группа синхронизации',sensor:'изменился счётчик ошибок обода',lost:'нет обратной связи'};
+  const extra=[codes[s.code],Number.isFinite(s.rpm)?fmt(s.rpm,2)+' об/мин':'',
+    Number.isFinite(s.peak)?'пик '+fmt(s.peak,2)+' об/мин':'',Number.isFinite(s.duty)?'ШИМ '+fmt(s.duty)+'‰':''];
+  return [t+(names[s.source]||s.source),s.reason,...extra].filter(Boolean).join(' · ');
+}
 function showTrial(run){
   for(const id of ['setupWheel','experimentStart'])$(id).disabled=!run||run.active;
   $('trial').hidden=!run||run.status==='idle';
@@ -590,11 +616,13 @@ function showTrial(run){
   const status={running:'Подготовка',stopped:'Остановлено',finished:'Готово',error:'Ошибка'};
   text('trialTitle',busy||run.status==='finished'?p.phase||status[run.status]:status[run.status]);
   const sec=p.remaining;
-  tag('trialClock',busy&&Number.isFinite(sec)?Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0'):status[run.status],run.status==='error'?'bad':'good');
+  tag('trialClock',busy&&Number.isFinite(sec)?Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0'):status[run.status],run.stop||run.status==='error'?'bad':'good');
   const rates=Object.entries(p.rates||{}).map(([w,r])=>'Колесо '+w+' · '+fmt(r,1)+' об/мин');
   const drives=p.directions?'Задано · '+plannedSettings(p.wheels,p.directions,p.fields):'';
   text('trialResults',[drives,rates.join('     '),...(p.live||[]),...(p.notes||[])].filter(Boolean).join('\n'));
-  text('trialAlerts',(p.alerts||[]).join('\n')|| (run.status==='error'?'Проверьте журнал '+run.log:''));
+  const warnings=(p.alerts||[]).filter(x=>x!==run.stop?.reason);
+  if(run.stop)warnings.unshift(stopLabel(run.stop));
+  text('trialAlerts',warnings.join('\n')|| (run.status==='error'?'Проверьте журнал '+run.log:''));
 }
 function openTrial(prep){
   if(!available())return;
@@ -845,12 +873,61 @@ function journalMode(e){
     (e.autonomous?'Автономный обод':'С записью')+
     ({mixed:' · смесь',direct:' · прямые'}[e.source]||'');
 }
+function pulseRadioReport(p,data){
+  const d=p.radio;
+  if(!d)return '<p>Старый журнал содержит только суммарные счётчики. Номера повторов не сохранены.</p>';
+  const total=d.passes*d.cycles, sum=k=>d.boards.reduce((s,b)=>s+(b[k]||0),0);
+  const ratio=(n,den)=>den?fmt(n)+' / '+fmt(den)+' · '+fmt(n*100/den,1)+'%':'—';
+  const tr=(tag,xs)=>'<tr>'+xs.map(x=>'<'+tag+'>'+esc(x)+'</'+tag+'>').join('')+'</tr>';
+  const table=(head,rows)=>'<div class="jTable"><table><thead>'+tr('th',head)+'</thead><tbody>'+
+    rows.map(row=>tr('td',row)).join('')+'</tbody></table></div>';
+  const ids=d.agents.map(a=>'№'+a);
+  const matrix=d.received.map((rx,i)=>[ids[i],...rx.map((n,j)=>i===j?'—':d.boards[j].queued?
+    fmt(100*n/d.boards[j].queued,1)+'%':'—')]);
+  const boardRows=d.boards.map((b,i)=>[ids[i],fmt(b.queued),fmt(b.ok),fmt(b.witnessed),fmt(b.to_all),fmt(b.full),
+    fmt(b.requests),fmt(b.retries),fmt(b.drops)]);
+  const why={queue:'Отказ очереди',expired:'Просрочено',rate:'Скорость радио',send:'Отказ драйвера',
+    callback:'Ошибка передачи',unknown:'Нет однозначной отметки радио',late:'Опоздание'};
+  const counts=Object.entries(why).map(([k,label])=>label+' '+fmt(d.failures[k]||0)).join(' · ');
+  const events=d.events.length?'<details><summary>Диагностика по циклам · '+d.events.length+'</summary>'+
+    d.events.map(([k,v])=>'<p><b>Цикл '+esc(k)+'</b> · '+esc(v)+'</p>').join('')+'</details>':
+    '<p>Сбоев подготовки и отправки в подробных журналах нет.</p>';
+  return '<h3>Синхронные повторы · шесть плат</h3>'+
+    (d.incomplete?'<p class="jWarn">Без полной диагностики · '+fmt(d.incomplete)+' циклов. Они исключены из расчётов ниже.</p>':'')+
+    '<div class="jGrid">'+data('Начали все шесть',fmt(d.started)+' / '+fmt(d.cycles))+
+    data('Частичный старт',fmt(d.cycles-d.started-d.skipped))+data('Без старта',fmt(d.skipped))+
+    data('Положительные ответы радио',fmt(sum('ok')))+
+    data('Дошло хотя бы одному соседу',ratio(sum('witnessed'),sum('queued')))+
+    data('Дошло всем пяти соседям',ratio(sum('to_all'),sum('queued')))+
+    data('Общий номер в очереди у всех',ratio(d.joint_queue,total))+
+    data('Каждого услышал хотя бы один сосед',ratio(d.joint_witnessed,total))+
+    data('Приняли все пять соседей у каждого',ratio(d.joint_rx,total))+'</div>'+
+    '<p>Сравниваем одинаковые номера повторов. Приём всех от всех в среднем за цикл · '+
+    (d.cycles?fmt(d.joint_rx/d.cycles,2)+' из '+fmt(d.passes):'—')+'.</p>'+
+    (sum('unknown')?'<p class="jWarn">Ответ драйвера не удалось связать с '+fmt(sum('unknown'))+
+      ' повторами. Из них у соседей подтверждено '+fmt(sum('unknown_received'))+'. Матрица рассчитана по журналам приёма.</p>':'')+
+    '<h3>Приём между платами</h3><p>Строка получает от столбца. Доля от поставленных в очередь повторов отправителя.</p>'+
+    table(['Приём ↓',...ids],matrix)+
+    table(['Плата','Очередь','Радио','У ≥1','У всех 5','Комплект','Запросы','Досылки','Сбросы RX'],boardRows)+
+    '<p>Диагностика отправок по номерам повторов · '+esc(counts)+'</p>'+events;
+}
 function journalReport(e){
   const m=e.measurement, agents=e.journal.agents||{};
   const data=(title,value)=>'<div><small>'+esc(title)+'</small><b>'+esc(value)+'</b></div>';
   const rows=Object.entries(agents).map(([id,r])=>{
     const a=e.reports.find(x=>x.agents[id])?.agents[id];
     return '<tr>'+[id,fmt(a?.rows),fmt(a?.direct),fmt(r.confirmed)+' / '+fmt(e.plan.pulse?r.rounds:r.turns),r.deciC>-1000?fmt(r.deciC/10,1):'—'].map(x=>'<td>'+esc(x)+'</td>').join('')+'</tr>';
+  });
+  const radio=e.reports.map(r=>{
+    const p=r.pulse, passes=e.plan.pulse?.passes;
+    if(!p||!passes)return '';
+    const count=p.records*passes;
+    const metric=n=>count?fmt(n)+' / '+fmt(count)+' · '+fmt(n*100/count,1)+'%':'нет записей';
+    return '<h3>Колесо '+esc(r.wheel)+' · переизлучение</h3><div class="jGrid">'+
+      data('Общие циклы',fmt(p.cycles))+data('Журналы плат',fmt(p.records)+' / '+fmt(p.expected/passes))+
+      data('Поставлено в очередь',metric(p.queued))+data('Комплекты на отдельных платах',metric(p.heard))+
+      data('Циклы со всеми подтверждениями',fmt(p.complete))+'</div>'+
+      '<p>Доли рассчитаны по полученным журналам. Один проход учитывается отдельно для каждой платы.</p>'+pulseRadioReport(p,data);
   });
   const reports=e.reports.map(r=>{
     const a=r.analysis;
@@ -877,8 +954,12 @@ function journalReport(e){
     '<p>'+esc(journalMode(e))+'</p>'+lines(settings)+
     '<div class="jGrid">'+data('Задано, мин:с',journalDuration(e.seconds))+data('Измерения, мин:с',journalDuration(e.elapsed))+
     data('Весь цикл, мин:с',journalDuration(e.finished?e.finished-e.start:null))+'</div>'+
-    reports.join('')+(rows.length?'<h3>Журналы плат</h3><div class="jTable"><table><thead><tr><th>№</th><th>XYZ</th><th>Прямые</th><th>Подтв.</th><th>Макс. °C</th></tr></thead><tbody>'+rows.join('')+'</tbody></table></div>':'')+
-    (e.alerts.length?'<div class="jWarn">'+lines(e.alerts)+'</div>':'')+
+    radio.join('')+reports.join('')+(rows.length?'<h3>Журналы плат</h3><div class="jTable"><table><thead><tr><th>№</th><th>XYZ</th><th>Прямые</th><th>Подтв.</th><th>Макс. °C</th></tr></thead><tbody>'+rows.join('')+'</tbody></table></div>':'')+
+    (e.stop?'<h3>Причина остановки</h3><div class="jWarn">'+esc(stopLabel(e.stop))+'</div>':'')+
+    (e.alerts.length?'<div class="jWarn">'+lines(e.alerts.filter(x=>x!==e.stop?.reason &&
+      !(e.stop?.source==='unknown'&&x==='Остановлено оператором')))+'</div>':'')+
+    (e.events?.length?'<details><summary>Журнал событий · '+e.events.length+'</summary>'+lines(e.events.map(stopLabel))+
+      '<pre>'+esc(JSON.stringify(e.events,null,2))+'</pre></details>':'')+
     '<h3>Ход опыта</h3>'+lines(e.notes)+
     (e.original!==undefined&&e.original!==e.phase?'<p>Исходный статус · '+esc(e.original)+'</p>':'')+
     '<details><summary>Все параметры и счётчики</summary><pre>'+esc(JSON.stringify({id:e.id,plan:e.plan,measurement:m,journal:e.journal},null,2))+'</pre></details>';

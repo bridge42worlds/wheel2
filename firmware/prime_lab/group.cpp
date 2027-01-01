@@ -15,6 +15,9 @@
 #include "rim_sensors.h"
 #if defined(BMI_RADIO) || defined(BMI_MOTOR_BRIDGE)
 #include "wheel_bridge_wire.h"
+#ifdef BMI_CAL_AIR
+#include "pulse_tx.h"
+#endif
 #endif
 #ifdef BMI_RADIO
 namespace p3 { namespace bmi25 { bool onWheelFrame(const uint8_t* data, int len); } }
@@ -350,7 +353,7 @@ static bool hasWheelV2() {
 #ifdef BMI_RADIO
 // W5 frames keep the original 600-byte limit. Wheel traffic has its own queue.
 // Both lanes are drained solely by the group task, with one send outstanding.
-struct WheelFrame { uint32_t at; uint16_t len; uint8_t data[bwt::frameLimit]; };
+struct WheelFrame { uint32_t at,tag; uint16_t len; uint8_t data[bwt::frameLimit]; };
 static QueueHandle_t wheelQ;
 #ifdef BMI_CAL_AIR
 static uint8_t rimPeers[MAX_GROUP][6];
@@ -373,37 +376,74 @@ static bool wheelFrame(const uint8_t* data, int len) {
   return bwt::isFrame(data,len);
 #endif
 }
-bool wheelSend(const uint8_t* data, int len) {
+#ifdef BMI_CAL_AIR
+static portMUX_TYPE pulseLock=portMUX_INITIALIZER_UNLOCKED;
+static pulse_tx::Tracker pulseTracker;
+static bool callbackUncertain;
+uint32_t pulseBegin(){
+  portENTER_CRITICAL(&pulseLock);
+  uint32_t gen=pulseTracker.begin();
+  portEXIT_CRITICAL(&pulseLock);
+  return gen;
+}
+pulse_tx::Report pulseResult(unsigned parts){
+  portENTER_CRITICAL(&pulseLock);
+  auto report=pulseTracker.snapshot(parts);
+  portEXIT_CRITICAL(&pulseLock);
+  return report;
+}
+static void pulseEvent(uint32_t tag,pulse_tx::Failure reason){
+  if(tag<=1)return;
+  portENTER_CRITICAL(&pulseLock);
+  pulseTracker.complete(tag,reason);
+  portEXIT_CRITICAL(&pulseLock);
+}
+#endif
+static bool enqueueWheel(const uint8_t* data, int len, uint32_t tag) {
   if (!wheelReady() || !wheelFrame(data,len)) return false;
   static WheelFrame tx; // sole producer is the BMI radio task
   tx.at = micros();
+  tx.tag = tag;
   tx.len = uint16_t(len);
   memcpy(tx.data, data, len);
   return xQueueSend(wheelQ, &tx, 0) == pdTRUE;
 }
 
-static void finishWheelSend(bool success) {
-  if (__atomic_exchange_n(&wheelPending, 0u, __ATOMIC_RELAXED) && !success)
-    __atomic_fetch_add(&wheelFailures, 1u, __ATOMIC_RELAXED);
+bool wheelSend(const uint8_t* data,int len){return enqueueWheel(data,len,1);}
+#ifdef BMI_CAL_AIR
+bool pulseSend(const uint8_t* data,int len,uint32_t tag){return enqueueWheel(data,len,tag);}
+#endif
+static void finishWheelSend(bool success,bool immediate=false) {
+  uint32_t tag=__atomic_exchange_n(&wheelPending,0u,__ATOMIC_ACQ_REL);
+  if(tag && !success)__atomic_fetch_add(&wheelFailures,1u,__ATOMIC_RELAXED);
+#ifdef BMI_CAL_AIR
+  pulseEvent(tag,immediate?pulse_tx::SEND:
+      __atomic_load_n(&callbackUncertain,__ATOMIC_ACQUIRE)?pulse_tx::UNKNOWN:
+      success?pulse_tx::COUNT:pulse_tx::CALLBACK);
+#endif
 }
 
 static void kickWheel() {
   static WheelFrame f;
   if (!wheelReady() || xQueueReceive(wheelQ, &f, 0) != pdTRUE) return;
   ++s_stats.tx;
-  if (uint32_t(micros()-f.at) > 8000 || !set_rate(BCAST, 24)) {
+  bool expired=uint32_t(micros()-f.at)>8000;
+  if (expired || !set_rate(BCAST, 24)) {
+#ifdef BMI_CAL_AIR
+    pulseEvent(f.tag,expired?pulse_tx::EXPIRED:pulse_tx::RATE);
+#endif
     ++s_stats.tx_drop;
     __atomic_fetch_add(&wheelFailures, 1u, __ATOMIC_RELAXED);
     return;
   }
   restore_rate = true;
   s_tx_done = false;
-  __atomic_store_n(&wheelPending, 1u, __ATOMIC_RELAXED);
+  __atomic_store_n(&wheelPending,f.tag,__ATOMIC_RELEASE);
   if (esp_now_send(BCAST, f.data, f.len) == ESP_OK) {
     s_tx_busy = true;
     s_tx_t0 = now_us();
   } else {
-    finishWheelSend(false);
+    finishWheelSend(false,true);
     ++s_tx_fail;
     ++s_stats.tx_err;
   }
@@ -418,7 +458,13 @@ static void tx_kick() {
   }
   if (s_tx_busy && (s_tx_done || now_us() - s_tx_t0 > 50000)) {
 #ifdef BMI_RADIO
-    if (!s_tx_done) finishWheelSend(false);
+    if (!s_tx_done) {
+#ifdef BMI_CAL_AIR
+      // Once a callback is late its identity is ambiguous until radio reset.
+      __atomic_store_n(&callbackUncertain,true,__ATOMIC_RELEASE);
+#endif
+      finishWheelSend(false);
+    }
 #endif
     if (!s_tx_done) ++s_stats.tx_stuck;      // отчёта нет 50 мс — считаем кадр ушедшим
     s_tx_busy = false;
@@ -3013,6 +3059,9 @@ void radio_pause(bool off) {
     Serial.printf("ESPNOW re-init FAIL %d\n", (int)e);
     return;
   }
+#ifdef BMI_CAL_AIR
+  __atomic_store_n(&callbackUncertain,false,__ATOMIC_RELEASE);
+#endif
   const esp_err_t rx = esp_now_register_recv_cb(on_recv);
   const esp_err_t tx = esp_now_register_send_cb(on_sent);
   ensure_peer(BCAST);

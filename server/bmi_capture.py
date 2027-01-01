@@ -2,6 +2,7 @@
 import csv
 import json
 import math
+import pulse_report as radio_report
 from collections import Counter, defaultdict
 from pathlib import Path
 
@@ -35,8 +36,7 @@ def validate(p):
                 any(type(p[k])!=int or p[k]<0 for k in ('id','run','first','mixed')) or not p['run']
                 or not isinstance(p['trace'],list) or not 1<=len(p['trace'])<=12
                 or not TRACE<=p['first']<=TRACE+512-len(p['trace'])
-                or any(not isinstance(row,list) or len(row)!=6 or
-                       any(type(x)!=int or not 0<=x<2**32 for x in row) for row in p['trace'])):
+                or any(not radio_report.valid(row) for row in p['trace'])):
             raise ValueError('pulse trace')
         return
     if 'pulse' in p and (not isinstance(p['pulse'],list) or len(p['pulse'])!=5
@@ -284,11 +284,11 @@ def pulse_report(folder,agents,config,cycles,closed,trace,emitted):
             if good:entries+=size
             for a in agents:
                 row=trace.get((k,a))
-                out.writerow([k,a,*(row or ['']*6),size if k<=cycles else ''])
+                out.writerow([k,a,*(row[:6] if row else ['']*6),size if k<=cycles else ''])
                 if not row:
                     good=False
                     continue
-                end,first,n,q,h,flags=row
+                end,first,n,q,h,flags=row[:6]
                 if k>cycles:continue
                 attempts+=1
                 queued+=q
@@ -302,5 +302,6 @@ def pulse_report(folder,agents,config,cycles,closed,trace,emitted):
                 spans.append(max(times)-min(times))
                 delays.append(min(times)-max(ends))
     return dict(cycles=cycles,closed=closed,complete=full,records=attempts,
+                radio=radio_report.diagnostics(folder,agents,passes,cycles,trace),
                 entries=entries,expected=passes*cycles*len(agents),queued=queued,heard=heard,
                 max_skew_ms=max(spans,default=None),delay_ms=[min(delays),max(delays)] if delays else None)

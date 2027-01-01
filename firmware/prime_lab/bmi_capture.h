@@ -77,7 +77,7 @@ static bool build(Out& o,unsigned now){
     unsigned available=buffers->traceRev==revision?buffers->traceCount:0;
     if(traceAck<available){
       if(!flight){
-        flight=traceBase+min(available,traceAck+12)+1;
+        flight=traceBase+min(available,traceAck+4)+1;
         finalFlight=false;
       }
       unsigned begin=traceAck,end=flight-traceBase-1,rev=revision,mode=mixed;
@@ -86,7 +86,12 @@ static bool build(Out& o,unsigned now){
       add(o,",\"run\":%u,\"mixed\":%u,\"first\":%u,\"last\":0,\"trace\":[",rev,mode,traceBase+begin);
       for(unsigned i=begin;i<end;i++){
         const auto& l=buffers->history[i];
-        add(o,"%s[%u,%u,%u,%u,%u,%u]",i==begin?"":",",l.close,l.first,l.size,l.queued,l.heard,l.flags);
+        add(o,"%s[%u,%u,%u,%u,%u,%u",i==begin?"":",",l.close,l.first,l.size,l.queued,l.heard,l.flags);
+        for(auto x:l.passes)add(o,",%u",unsigned(x));
+        add(o,",%u",unsigned(l.tx.ok));
+        for(auto x:l.tx.fail)add(o,",%u",unsigned(x));
+        add(o,",%u,%u,%u,%u,%u,%u,%u,%u,%u]",l.late,l.closed,l.data,l.ready,
+            l.started,l.requests,l.retries,l.inbox,l.rejected);
       }
       add(o,"]");
       return true;

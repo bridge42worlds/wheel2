@@ -4,7 +4,7 @@ import statistics
 import time
 
 import bmi_cal
-from bmi_layout import WHEEL1
+from bmi_layout import WHEEL1, WHEEL1_TACH
 
 MAX_AGE = 2.25  # reports every second, plus delivery jitter
 SOURCE = "bmi-cal2"
@@ -187,11 +187,13 @@ class Rim:
                 self.history.pop(agent,None)
             self._sync(agent,packet["bc"])
             if suspect:
-                # Repeated disagreement on one board still leaves the same five
-                # witnesses. Latch a second concurrent failure even between ticks.
-                if not prev or not data[3] or any(
+                # Retain the individual peaks of excluded boards. On K1 up to
+                # three can be excluded if the independent gyro agrees at read().
+                other=[i for i in self.suspect if
                         i!=agent and i in self.rows and now-self.rows[i][0]<=MAX_AGE
-                        for i in self.suspect):
+                        and self.rows[i][3] is not None]
+                if (not prev or not data[3] or len(other)>=3 or
+                        (other and (self.ids!=WHEEL1 or max([suspect[0],*(self.suspect[i] for i in other)])>=80))):
                     raise ValueError("multiple or unsynchronized disagreements")
                 self.suspect[agent]=suspect[0]
             else:
@@ -205,23 +207,24 @@ class Rim:
             self.fault += 1
             self.rows[agent] = (now,0,None,None)
 
-    def read(self, now=None):
+    def read(self, now=None, *, tachometers=()):
         if not self.rows:
             return None
         now = time.monotonic() if now is None else now
         fresh={i:v for i,(t,_,_,v) in self.rows.items() if v is not None and 0 <= now-t <= MAX_AGE}
         excluded=set(fresh).intersection(self.suspect)
         ids=set(fresh)-excluded
-        if len(ids)==6 and self.modern==self.ids and all(self.history.get(i) for i in ids):
+        if self.modern==self.ids and ids and all(self.history.get(i) for i in ids):
             ends={i:max(self.history[i])+self.clocks[i][1] for i in ids}
             slow={i for i in ids if max(ends.values())-ends[i]>1250000}
-            if len(slow)==1:
+            if slow and (len(ids-slow)>=5 or (self.ids==WHEEL1 and len(ids-slow)>=3)):
                 ids-=slow
         rates=[fresh[i] for i in ids]
         result = dict(source=SOURCE, count=len(rates), fault=self.fault, rpm=None, reason=None)
         result["last_isolated"] = self.last_isolated.copy()
         result.update(missing=sorted(self.ids-ids),cooling=sorted(self.cooling))
-        degraded=len(ids)==5 and len(self.ids)==6 and self.modern==self.ids
+        reduced=self.ids==WHEEL1 and 3<=len(ids)<=4
+        degraded=(len(ids)==5 or reduced) and len(self.ids)==6 and self.modern==self.ids
         if excluded:result["disagreeing"]=sorted(excluded)
         if not degraded and len(rates) != len(self.ids):
             result['reason'] = 'incomplete'
@@ -244,8 +247,22 @@ class Rim:
             reference = rpm
         if result['spread'] > max(3.,reference*.25):
             result['reason'] = 'disagreement'
-        else:
-            result['rpm'] = 0. if max(rates)<0.9 else round(rpm,3)
+            return result
+        if reduced:
+            meters=[t for t in tachometers if t.get('id')==WHEEL1_TACH and not t.get('coil')]
+            t=meters[0] if len(meters)==1 else {}
+            gyro,period=t.get('gyro'),t.get('period')
+            if (not t.get('ready') or t.get('errors')!=0 or not 0<=time.time()-t.get('at',0)<1.5
+                    or gyro is None or not math.isfinite(gyro) or gyro<0
+                    or (period is not None and (not math.isfinite(period) or period<=0))):
+                result['reason']='Нет свежего подтверждения №29'
+                return result
+            result['peak_rpm']=max(result['peak_rpm'],gyro,period or 0)
+            if abs(gyro-rpm)>max(3.,rpm*.12) or (period is not None and abs(period-rpm)>max(3.,rpm*.12)):
+                result['reason']='Расхождение с №29'
+                return result
+            result['verified_tach']=WHEEL1_TACH
+        result['rpm'] = 0. if max(rates)<0.9 else round(rpm,3)
         return result
 
 

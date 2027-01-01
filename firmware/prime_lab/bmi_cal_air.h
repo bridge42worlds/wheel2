@@ -75,7 +75,7 @@ template<class F> static void measure(const F& frame,unsigned validMask){
   if(!seen)return;
   int64_t offset;unsigned group=vl::calClock(offset);
   int64_t now=esp_timer_get_time()+offset;
-  if(group!=c.group){damaged=true;if(c.pulse.span)buffers->collector.fault=true;return;}
+  if(group!=c.group){damaged=true;return;}
   if(paused()){
     if(!damaged){b.rev=0;b.n=0;xQueueOverwrite(mailbox,&b);}
     damaged=true;waiting=false;
@@ -102,8 +102,8 @@ template<class F> static void measure(const F& frame,unsigned validMask){
   if(c.pulse.span){
     auto& pc=buffers->collector;
     const unsigned ms=unsigned((now-c.start)/1000);
-    if(damaged||validMask!=15||(pc.lastTime && ms-pc.lastTime>40))pc.fault=true;
-    pc.lastTime=ms;
+    if(damaged){pc.interrupt();damaged=false;}
+    pc.frame(ms,unsigned(phaseClock.period));
     auto publish=[&](){
       if(pc.ready(ms))pc.publish(ms,seen,c.slot,c.group,c.start,[&](const wheel::Batch& x){
         return xQueueSend(mailbox,&x,0)==pdTRUE;
@@ -112,10 +112,10 @@ template<class F> static void measure(const F& frame,unsigned validMask){
     // Time accumulators close before the first sample of the new interval.
     if(c.pulse.span>=30)publish();
     roundNumber=min(k,c.turns);
-    bad=unsigned(pc.fault);
+    bad=pc.bad;
     if(k>=c.turns){capture::finish(bad);return;}
     for(unsigned i=0;i<4;i++){
-      if(!(validMask&(1u<<i)))continue;
+      if(!(validMask&(1u<<i))){pc.sample(i,36000,ms);continue;}
       auto& axes=xyz[i];
       unsigned seq=pc.sample(i,angles[i],ms);
       for(int x:axes)if(x==-32768||x==32767){capture::clipped[i]++;break;}
@@ -123,7 +123,7 @@ template<class F> static void measure(const F& frame,unsigned validMask){
       if(rimphase::inside(angles[i]))hits[i]++;
       else if(energy[i]*10000>=int64_t(15*16384)*(15*16384))continue;
       int64_t us=frame[i].us+offset-c.start;
-      if(seq&&!pc.fault)capture::record(pc.list(seq),axes,i+1,seq,us,angles[i]);
+      if(seq)capture::record(pc.list(seq),axes,i+1,seq,us,angles[i]);
       else {b.n=0;capture::record(b,axes,i+1,0,us,angles[i]);}
     }
     if(c.pulse.span<30)publish();
@@ -236,5 +236,6 @@ void thresholdReport(Out& o){
   add(o,",\"now\":%u,\"run\":%u,\"done\":%u,\"bad\":%u,\"radio\":[%u,%u,%u,%u,%u,%u,%u,%u],\"hits\":[%u,%u,%u,%u],\"air\":[",nowReady()?2:0,cfg.revision,roundNumber,bad,m.rev,m.rounds,m.formed,m.sent,m.failed,m.errors,m.total,m.hash,hits[0],hits[1],hits[2],hits[3]);
   for(unsigned i=0;i<8;i++)add(o,"%s%u",i?",":"",t.sent[i]);
   add(o,"]");
-  if(cfg.pulse.span)add(o,",\"pulse_closed\":%u,\"pulse_passes\":%u",m.rounds,cfg.pulse.passes);
+  if(cfg.pulse.span&&buffers)add(o,",\"pulse_closed\":%u,\"pulse_passes\":%u,\"pulse_merge\":%u,\"pulse_echo\":%u",
+      m.rounds,cfg.pulse.passes,buffers->collector.merged,buffers->collector.ignored);
 }

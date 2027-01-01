@@ -3,10 +3,22 @@ import json
 import math
 import os
 from pathlib import Path
+import sys
 import statistics
 import tempfile
 import time
-from bmi_layout import wheel_layout
+from bmi_layout import WHEEL1_TACH, wheel_layout
+
+
+def startup_tach(plan, wheel):
+    """Use the installed K1 gyro for startup only. Isolation keeps its explicit assignment."""
+    if wheel not in plan.get("wheels", []):
+        return None
+    if plan.get("autonomous"):
+        return plan.get("tach", {}).get(str(wheel))
+    if wheel == 1:
+        return WHEEL1_TACH
+    return None
 
 
 def plan(body):
@@ -91,6 +103,85 @@ def load(path):
         return value if isinstance(value,dict) else {}
     except (OSError,ValueError):
         return {}
+
+
+def event(path, kind, source, reason, **details):
+    """Best effort only. A diagnostics error must never interrupt a stop."""
+    row=dict(ts=time.time(),kind=kind,source=source,reason=reason,**details)
+    try:
+        try:
+            line=json.dumps(row,ensure_ascii=False,default=str,allow_nan=False)+'\n'
+        except (ValueError,TypeError):
+            # A non-finite reading can itself be the cause of the trip.
+            line=json.dumps(dict(ts=row['ts'],kind=kind,source=source,reason=reason,
+                                 details=str(details)),ensure_ascii=False)+'\n'
+        with Path(path).with_suffix('.events.jsonl').open('ab') as out:
+            out.write(line.encode('utf8'))
+    except (OSError,TypeError,ValueError) as exc:
+        print(f'[trial] {kind} {source} {reason} {exc}',file=sys.stderr,flush=True)
+    return row
+
+
+def events(path):
+    rows=[]
+    try:
+        with Path(path).with_suffix('.events.jsonl').open('rb') as f:
+            for line in f:
+                try:
+                    item=json.loads(line)
+                    if isinstance(item,dict) and item.get('reason'):rows.append(item)
+                except ValueError:continue
+    except OSError:pass
+    return rows
+
+
+def cancel_message(path):
+    row=load(Path(path).with_suffix('.cancel'))
+    return row.get('reason') or 'Получена отмена · источник не записан'
+
+
+def stop_info(path):
+    # The worker can fail before it has written the final status.
+    for row in events(path):
+        if row.get('kind')=='stop':return row
+    cancel=Path(path).with_suffix('.cancel')
+    if cancel.exists():return dict(source='unknown',reason=cancel_message(path))
+    return None
+
+
+class ProgressWatch:
+    """Only advancing worker timestamps renew the monotonic deadline."""
+    def __init__(self, now, timeout=30):
+        self.last=now
+        self.timeout=timeout
+        self.status={}
+        self.failures=0
+
+    def observe(self, status, now):
+        stamp=status.get('updated')
+        if type(stamp) not in (float,int) or not math.isfinite(stamp) or stamp<=0:
+            self.failures+=1
+        else:
+            self.failures=0
+            if stamp>self.status.get('updated',0):
+                self.last=now
+                self.status=status
+        age=now-self.last
+        if age>=self.timeout and self.status.get('phase')!='Обработка измерений':
+            return f'Сервер · нет обновлений статуса {age:.1f} с · {self.status.get("phase","ожидание старта")}'
+
+
+def read_progress(path):
+    # A reader can collide with Windows replacing the status file.
+    for delay in (0,.01,.03):
+        if delay:time.sleep(delay)
+        try:
+            state=json.loads(Path(path).read_text(encoding='utf8'))
+            if isinstance(state,dict) and 'updated' in state:return state,None
+            error='нет метки updated'
+        except (OSError,ValueError) as exc:
+            error=f'{type(exc).__name__} {exc}'
+    return {},error
 
 
 def profile_path(root,wheel,direction):
@@ -227,9 +318,12 @@ def history(data, key=None, active=None):
                 issues=src.get('issues',[]),totals=src.get('totals',{}),agents=src.get('agents',{}),
                 pulse=src.get('pulse_report'),top=freq[:10],maximum=max((v for v,n in freq),default=None),
                 analysis={k:v for k,v in a.items() if k not in ('frequencies','intervals')}))
+        stop=stop_info(path)
+        alerts=status.get('alerts',[])+recovery.get('alerts',[])
+        if stop and stop['reason'] not in alerts:alerts.insert(0,stop['reason'])
         return dict(**entry,plan=plan,measurement=measurement,finished=None if running else status.get('updated'),
                     original=phase,notes=status.get('notes',[])+recovery.get('notes',[]),
-                    alerts=status.get('alerts',[])+recovery.get('alerts',[]),journal=journal,reports=reports)
+                    alerts=alerts,journal=journal,reports=reports,stop=stop,events=events(path))
 
     # Pre-tablet experiments have their own metadata and sometimes a shorter partial recording.
     for path in (Path(data)/'bmi-cal-runs').glob('*-threshold-experiment.json'):
@@ -263,6 +357,11 @@ def pulse_notes(capture):
     if not p:return []
     lines=[f"Импульсы · полных циклов {p['complete']}/{p['cycles']} · значений в общих таблицах {p['entries']}",
            f"Проходов в очереди {p['queued']}/{p['expected']} · приём 6/6 по платам {p['heard']}/{p['expected']}"]
+    d=p.get('radio')
+    if d:
+        total=d['cycles']*d['passes']
+        lines.extend([f"Серия у всех шести · {d['started']}/{d['cycles']} · нет подробных данных по {d['incomplete']} циклам",
+                      f"Совпали номера повторов у всех · каждого услышали {d.get('joint_witnessed','—')}/{total} · взаимный приём {d['joint_rx']}/{total}"])
     if p['delay_ms']:
         lo,hi=p['delay_ms']
         lines.append(f"От сбора до очереди {lo}–{hi} мс · максимальный разброс старта плат {p['max_skew_ms']} мс")

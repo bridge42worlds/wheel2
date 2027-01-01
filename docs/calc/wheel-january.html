@@ -2161,7 +2161,9 @@ html&gt;body{padding:0}&lt;/style&gt;
 #wheel-jan .delivery{background:color-mix(in srgb,var(--orange) 11%,transparent)}
 #wheel-jan .off{background:var(--muted)}
 #wheel-jan .proposed{background:color-mix(in srgb,var(--blue) 8%,transparent)}
-#wheel-jan .jan{border-left:1px solid var(--border)}
+#wheel-jan .jan{background:color-mix(in srgb,var(--viz-series-1) 12%,transparent)}
+#wheel-jan .day.jan{font-weight:500;background:color-mix(in srgb,var(--viz-series-1) 22%,transparent)}
+#wheel-jan .focus{background:color-mix(in srgb,var(--viz-series-1) 6%,transparent)}
 #wheel-jan .job{min-height:31px;display:flex;align-items:center;padding-right:8px;overflow-wrap:anywhere}
 #wheel-jan .job,#wheel-jan .box{border-top:1px solid var(--border)}
 #wheel-jan .bar{align-self:center;height:12px;border-radius:3px;margin:0 2px;background:var(--shade)}
@@ -2175,13 +2177,13 @@ html&gt;body{padding:0}&lt;/style&gt;
 @media(pointer:coarse){#wheel-jan .job{min-height:46px}}
 &lt;/style&gt;
 &lt;div class=&quot;intro&quot;&gt;&lt;h2&gt;Два колеса и три регистратора&lt;/h2&gt;
-&lt;div class=&quot;text-small&quot;&gt;30 декабря 2026 — 7 января 2027 · Общие испытания предложены на 9 января&lt;/div&gt;&lt;/div&gt;
+&lt;div class=&quot;text-small&quot;&gt;30 декабря 2026 — 7 января 2027 · Совместный опыт предварительно 9 января&lt;/div&gt;&lt;/div&gt;
 &lt;div class=&quot;status tabular-nums&quot; aria-live=&quot;polite&quot;&gt;&lt;/div&gt;
-&lt;div class=&quot;progress&quot; role=&quot;progressbar&quot; aria-label=&quot;Выполнено задач&quot; aria-valuemin=&quot;0&quot; aria-valuemax=&quot;27&quot; aria-valuenow=&quot;6&quot;&gt;&lt;div class=&quot;progress-bar&quot; style=&quot;width:22.22%&quot;&gt;&lt;/div&gt;&lt;/div&gt;
-&lt;div class=&quot;note text-small&quot;&gt;31 декабря · Шина К1 собрана и размечена. На стенде ответили 6 плат, 24 из 24 BMI160 и магнитометр №28. Ошибок чтения нет.&lt;/div&gt;
+&lt;div class=&quot;progress&quot; role=&quot;progressbar&quot; aria-label=&quot;Выполнено задач&quot; aria-valuemin=&quot;0&quot; aria-valuemax=&quot;34&quot; aria-valuenow=&quot;10&quot;&gt;&lt;div class=&quot;progress-bar&quot; style=&quot;width:29.41%&quot;&gt;&lt;/div&gt;&lt;/div&gt;
+&lt;div class=&quot;note text-small&quot;&gt;1 января · К1 установлен. Две серии по 5 минут без поля записаны. Получены все 6 журналов. Дальше — первые витки.&lt;/div&gt;
 &lt;div class=&quot;wg tabular-nums&quot;&gt;&lt;/div&gt;
-&lt;div class=&quot;text-small&quot;&gt;К1 и К2 — первое и второе колесо. Поставка 4–5 января. Полные дни намотки — 2 января для К1 и 7 января для К2.&lt;/div&gt;
-&lt;div class=&quot;note text-small&quot;&gt;Резерв · 1, 4, 5 и 6 января по часу, 3 января всё утро. 8 января свободно. 9 января — предварительно.&lt;/div&gt;
+&lt;div class=&quot;text-small&quot;&gt;К1 и К2 — первое и второе колесо. Намотка К1 — 1 и 2 января, К2 — 7 января. Поставка ожидается 4–5 января.&lt;/div&gt;
+&lt;div class=&quot;note text-small&quot;&gt;В запасе утро 3 января и по часу 4, 5 и 6 января. 8 января свободно. 9 января — предварительно.&lt;/div&gt;
 &lt;script&gt;
 (()=&gt;{
 const root=document.getElementById(&#x27;wheel-jan&#x27;),grid=root.querySelector(&#x27;.wg&#x27;),total=root.querySelector(&#x27;[aria-live]&#x27;);
@@ -2192,18 +2194,25 @@ const jobs=[
 [&quot;К1 · Установить остальные пять ячеек&quot;,1,1],
 [&quot;К1 · Проверить 24 канала и магнитометр&quot;,1,1],
 [&quot;К1 · Записать карту 24 мест и сверить с пультом&quot;,1,1],
-[&quot;К1 · Монтаж и сверка карты, особенно №12, №18 и №19&quot;,2,1],
-[&quot;К1 · Мотор, паспорт, сверка №29 и опыт без поля&quot;,2,1],
-[&quot;Статика · 4 BMI160 и запись пяти точек с №8&quot;,2,3],
-[&quot;Статика · 2 ICM и проверка семи точек с №8&quot;,2,3],
-[&quot;К1 · Намотать катушку и закрепить выводы&quot;,3,1],
-[&quot;К1 · Проверить обмотку, сравнить без поля и с полем&quot;,4,1],
+[&quot;К1 · Заменить провод, укрепить тройники, добавить 2 конденсатора&quot;,2,1],
+[&quot;К1 · Проверить смещения 24 датчиков в покое&quot;,2,1],
+[&quot;К1 · Обновить и проверить все 6 плат обода&quot;,2,1],
+[&quot;К1 · Проверить шину в гофре и магнитометр&quot;,2,1],
+[&quot;К1 · Установить шину, сверить места №12, №18 и №19&quot;,2,1],
+[&quot;К1 · Проверить геометрию и сверить №29 на 68 об/мин&quot;,2,1],
+[&quot;К1 · Записать две серии по 5 минут без поля&quot;,2,1],
+[&quot;К1 · Начать намотку, отметить число витков&quot;,2,1],
+[&quot;К1 · Завершить намотку, закрепить выводы и проверить катушку&quot;,3,1],
+[&quot;К1 · Обновить паспорт, сравнить серии без поля и с полем&quot;,4,1],
 [&quot;К2 · Разобрать колесо и очистить платы&quot;,4,2],
-[&quot;Статика · Сверить 6 MPU, собрать агент с двумя MPU&quot;,4,3],
-[&quot;Статика · Сверить метки и XYZ девяти точек, снять фон&quot;,5,3],
-[&quot;К2 · Подготовить механику, проводку и тахометр&quot;,5,2],
-[&quot;К2 · Проверить пробную ячейку №1&quot;,5,2],
-[&quot;К2 · Принять и проверить партию MPU&quot;,6,2],
+[&quot;К2 · Отобрать 4 из 6 имеющихся MPU для обода&quot;,4,2],
+[&quot;К2 · Подготовить крепления, проводку и тахометр&quot;,4,2],
+[&quot;Статика · Собрать регистратор с 4 BMI160&quot;,5,3],
+[&quot;Статика · Собрать регистратор с 2 ICM-42688-P&quot;,5,3],
+[&quot;Статика · Собрать регистратор с 2 MPU&quot;,5,3],
+[&quot;Статика · Сверить 9 точек с №8, снять фон и спектры&quot;,5,3],
+[&quot;К2 · Проверить пробную ячейку №1 из запаса&quot;,6,2],
+[&quot;К2 · Принять и проверить 20 новых MPU&quot;,6,2],
 [&quot;К2 · Собрать №2 и №3, проверить 12 каналов&quot;,6,2],
 [&quot;К2 · Собрать №4, проверить 16 каналов&quot;,6,2],
 [&quot;К2 · Собрать №5 и №6, проверить 24 канала&quot;,7,2],
@@ -2219,13 +2228,13 @@ const dates=[30,31,1,2,3,4,5,6,7,8,9];
 const kind=d=&gt;([2,3,4,8].includes(d)?&#x27;long&#x27;:[5,6].includes(d)?&#x27;delivery&#x27;:d===9?&#x27;off&#x27;:d===10?&#x27;proposed&#x27;:&#x27;&#x27;)+(d===2?&#x27; jan&#x27;:&#x27;&#x27;);
 cell(&#x27;head&#x27;,&#x27;Работа&#x27;).style.gridRow=&#x27;span 2&#x27;;
 cell(&#x27;month text-small&#x27;,&#x27;Дек.&#x27;).style.gridColumn=&#x27;span 2&#x27;;
-cell(&#x27;month jan text-small&#x27;,&#x27;Январь&#x27;).style.gridColumn=&#x27;span 9&#x27;;
+cell(&#x27;month text-small&#x27;,&#x27;Январь&#x27;).style.gridColumn=&#x27;span 9&#x27;;
 [&#x27;Ср&#x27;,&#x27;Чт&#x27;,&#x27;Пт&#x27;,&#x27;Сб&#x27;,&#x27;Вс&#x27;,&#x27;Пн&#x27;,&#x27;Вт&#x27;,&#x27;Ср&#x27;,&#x27;Чт&#x27;,&#x27;Пт&#x27;,&#x27;Сб&#x27;].forEach((w,i)=&gt;{
  const d=cell(&#x27;day &#x27;+kind(i),String(dates[i]));const s=document.createElement(&#x27;span&#x27;);s.className=&#x27;text-small&#x27;;s.textContent=w;d.append(s)
 });
 const bars=[];
 const inputs=jobs.map(([name,a],i)=&gt;{
- const row=cell(&#x27;job&#x27;);const label=document.createElement(&#x27;label&#x27;);label.className=&#x27;form-check&#x27;;
+ const row=cell(a===2?&#x27;job focus&#x27;:&#x27;job&#x27;);const label=document.createElement(&#x27;label&#x27;);label.className=&#x27;form-check&#x27;;
  const check=document.createElement(&#x27;input&#x27;);check.type=&#x27;checkbox&#x27;;check.className=&#x27;form-check-input&#x27;;
  const when=dates[a]+(a&lt;2?&#x27; дек.&#x27;:&#x27; янв.&#x27;)+(a===10?&#x27;*&#x27;:&#x27;&#x27;);
  check.setAttribute(&#x27;aria-label&#x27;,name+&#x27;, &#x27;+when);
@@ -2237,13 +2246,15 @@ const inputs=jobs.map(([name,a],i)=&gt;{
   const slot=cell(&#x27;box &#x27;+kind(day));if(day!==a)continue;
   const bar=document.createElement(&#x27;div&#x27;);bar.className=&#x27;bar&#x27;;slot.append(bar);bars[i]=bar
  }
- check.onchange=()=&gt;{const ids=inputs.flatMap((v,j)=&gt;v.checked?[j]:[]);count();window.openai?.setWidgetState?.({modelContent:{completed:ids.map(j=&gt;jobs[j][0])},privateContent:{plan:&#x27;dec30-jan09-v5&#x27;,ids}})?.catch(()=&gt;{})};
+ check.onchange=()=&gt;{const ids=inputs.flatMap((v,j)=&gt;v.checked?[j]:[]);count();window.openai?.setWidgetState?.({modelContent:{completed:ids.map(j=&gt;jobs[j][0])},privateContent:{plan:&#x27;dec30-jan09-v7&#x27;,ids}})?.catch(()=&gt;{})};
  return check
 });
 function count(){
  const n=inputs.filter(v=&gt;v.checked).length;
- total.textContent=&#x27;Выполнено задач — &#x27;+n+&#x27; из &#x27;+jobs.length;
+ const first=inputs.filter((v,i)=&gt;jobs[i][1]===2);
+ total.textContent=&#x27;Готово &#x27;+n+&#x27; из &#x27;+jobs.length+&#x27; задач · 1 января — &#x27;+first.filter(v=&gt;v.checked).length+&#x27; из &#x27;+first.length;
  const progress=root.querySelector(&#x27;.progress&#x27;);
+ progress.setAttribute(&#x27;aria-valuemax&#x27;,String(jobs.length));
  progress.setAttribute(&#x27;aria-valuenow&#x27;,String(n));
  progress.firstElementChild.style.width=(100*n/jobs.length)+&#x27;%&#x27;;
  inputs.forEach((v,i)=&gt;bars[i].style.setProperty(&#x27;--shade&#x27;,v.checked?&#x27;var(--green)&#x27;:&#x27;var(--viz-series-&#x27;+jobs[i][2]+&#x27;)&#x27;));
@@ -2266,6 +2277,13 @@ function restore(s){
  }
  if(x?.plan===&#x27;dec30-jan09-v5&#x27;&amp;&amp;Array.isArray(x.ids))ids=x.ids;
  else ids=[5,...ids.filter(i=&gt;i!==6).map(i=&gt;i===5?6:i)];
+ if(x?.plan===&#x27;dec30-jan09-v6&#x27;&amp;&amp;Array.isArray(x.ids))ids=x.ids;
+ else {
+  const next=[[0],[1],[2],[3],[4],[5],[10],[11,12],[19],[20],[13,14],[15],[16],[17,21],[22],[18],[23],[24],[25],[26],[27],[28],[29],[30],[31],[32],[33]];
+  ids=[6,7,8,9,...ids.flatMap(j=&gt;next[j]||[])];
+ }
+ if(x?.plan===&#x27;dec30-jan09-v7&#x27;&amp;&amp;Array.isArray(x.ids))ids=x.ids;
+ else ids=[...new Set([...ids,...Array.from({length:13},(_,i)=&gt;i)])];
  inputs.forEach((v,j)=&gt;v.checked=ids.includes(j));count()
 }
 restore(window.openai?.widgetState);

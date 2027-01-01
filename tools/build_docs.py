@@ -278,7 +278,8 @@ def slug(s, used):
 
 
 REPO = "https://github.com/bridge42worlds/wheel2/blob/main/"
-BENCH_REPORTS = {"bench/bmi25/report.md": "bench-bmi25", "bench/mpu24/report.md": "bench-mpu24"}
+BENCH_REPORTS = {"bench/bmi25/report.md": "bench-bmi25", "bench/mpu24/report.md": "bench-mpu24",
+                 "bench/rim-2027-01-01/report.md": "rim-2027-01-01"}
 
 
 def link_target(url):

@@ -25,6 +25,28 @@ def frames(i,sec,rpm=68):
 
 
 class Tablet(unittest.TestCase):
+    def test_startup_tach_is_assigned_by_the_plan(self):
+        with patch.object(tablet, 'wheel_layout', layout):
+            recorded = tablet.plan(dict(seconds=60, tach={'1': 77}))
+            prepared = tablet.plan(dict(action='prepare'))
+            island = tablet.plan(dict(seconds=60, autonomous=True, tach={'1': 31}))
+            other = tablet.plan(dict(seconds=60, wheels=[2]))
+        self.assertEqual(tablet.startup_tach(island, 1), 31)
+        self.assertIsNone(tablet.startup_tach(other, 1))
+        self.assertIsNone(tablet.startup_tach(other, 2))
+        for plan in (recorded, prepared):
+            self.assertEqual(tablet.startup_tach(plan, 1), 29)
+            self.assertIsNone(tablet.startup_tach(plan, 2))
+            with tempfile.TemporaryDirectory() as tmp, patch.object(runner, 'api') as api:
+                t = runner.Trial(Path(tmp) / 'saved.plan', plan)
+                try:
+                    t.set_speed({1: 68})
+                    self.assertEqual(api.call_args.args[1]['trial_plan'], 'saved.plan')
+                    t.set_speed({1: 70})
+                    self.assertNotIn('trial_plan', api.call_args.args[1])
+                finally:
+                    t.sock.close()
+
     def test_missing_recovered(self):
         for ids in (IDS[:6],IDS[6:]):
             r=bmi_rpm.Rim(ids)
@@ -48,6 +70,28 @@ class Tablet(unittest.TestCase):
         self.assertAlmostEqual(r.read(1)['rpm'],68,delta=.1)
         r.take(22,frames(22,1),1)
         self.assertEqual(r.read(1)['cooling'],[])
+
+    def test_three_rim_boards_with_independent_meter(self):
+        r=bmi_rpm.Rim()
+        for n in (1,2,3):
+            for a in IDS[:6]:r.take(a,frames(a,n),n)
+        meter=dict(id=29,ready=True,at=99.7,gyro=69.,period=66.,errors=0)
+        def read(**changes):
+            with patch('time.time',return_value=100):
+                return r.read(3,tachometers=[dict(meter,**changes)])
+        for a in (22,25,28):r.suspect[a]=74.
+        f=read()
+        self.assertEqual((f['count'],f['verified_tach'],f['peak_rpm']),(3,29,74.))
+        self.assertEqual(f['missing'],[22,25,28])
+        runner.SeriesSpeed(IDS[:6],77.5).check(f)
+        self.assertIsNone(r.read(3)['rpm'])
+        for bad in [dict(at=98),dict(id=31),dict(ready=False),dict(errors=1),
+                    dict(gyro=45),dict(period=81),dict(gyro=float('nan'))]:
+            self.assertIsNone(read(**bad)['rpm'])
+        r.suspect[27]=73.
+        self.assertIsNone(read()['rpm'])
+        r.suspect.clear()
+        self.assertEqual(r.read(3)['count'],6)
 
     def test_plan(self):
         for args in [dict(wheels=[1,2],action='prepare'),dict(fields={'2':10}),
@@ -263,15 +307,19 @@ class Tablet(unittest.TestCase):
                 with self.subTest(island=island,a=a,b=b):
                     self.simulate([1,2],'independent',island,directions={'1':1,'2':-1},fields={'1':a,'2':b})
 
-    def simulate(self,wheels,mode,island=False,calibration=None,pulse=None,directions=None,fields=None):
+    def test_five_minute_pulse_recording(self):
+        self.simulate([1],'independent',pulse={},fields={'1':0},seconds=300,source='direct')
+
+    def simulate(self,wheels,mode,island=False,calibration=None,pulse=None,directions=None,fields=None,
+                 seconds=15,source='mixed'):
         tmp=tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         path=Path(tmp.name)/'p.plan'
         with patch.object(tablet,'wheel_layout',layout):
-            plan=tablet.plan(dict(seconds=15,wheels=wheels,timing=mode,autonomous=island,pulse=pulse,
+            plan=tablet.plan(dict(seconds=seconds,wheels=wheels,timing=mode,autonomous=island,pulse=pulse,
                                   directions=directions or {str(w):1 for w in wheels},
                                   tach={str(w):40+w for w in wheels} if island else {},
-                                  fields=fields or {str(w):10*w for w in wheels},source='mixed'))
+                                  fields=fields or {str(w):10*w for w in wheels},source=source))
         tablet.save(path,plan)
         profiles={}
         for w in wheels:
@@ -362,7 +410,7 @@ class Tablet(unittest.TestCase):
               patch.object(runner,'analyse',side_effect=samples) as analysis,
               patch.object(runner.rim_passport,'build',side_effect=lambda raw,steps,m,r,w,t:profiles[w]),
               patch.object(runner,'Path',lambda s:path.parent),
-              patch.object(runner,'export',return_value=dict(revision=1)),patch.object(tablet,'report',return_value=[])):
+              patch.object(trial,'wait_capture'),patch.object(runner,'export',return_value=dict(revision=1)),patch.object(tablet,'report',return_value=[])):
             observer.return_value.start.return_value=None
             if calibration=='incomplete':
                 with self.assertRaisesRegex(RuntimeError,'нет полного паспорта'):trial.run()
@@ -370,6 +418,11 @@ class Tablet(unittest.TestCase):
                 self.assertTrue(all(x['mode']=='off' for x in motors.values()))
                 return
             trial.run()
+            if seconds==300:
+                self.assertEqual(trial.measurement['elapsed'],300)
+                self.assertEqual(tablet.load(path.with_suffix('.status'))['phase'],'Опыт завершён')
+                self.assertIsNone(tablet.stop_info(path))
+                self.assertIn('drive_off',[r['kind'] for r in tablet.events(path)])
             self.assertEqual(tablet.load(path.with_suffix('.status'))['directions'],plan['directions'])
             self.assertEqual(tablet.load(path.with_suffix('.status'))['fields'],plan['fields'])
             self.assertEqual(applied,{k:10*v for k,v in plan['fields'].items() if v})

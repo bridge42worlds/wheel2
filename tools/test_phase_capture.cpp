@@ -45,13 +45,27 @@ int main(){
   assert(capture::build(rowsOut,500));
   capture::acknowledge(456,2,0);
   assert(capture::build(trace,501));
-  assert(strstr(trace.b,"[923,1201,2,16,15,0]"));
+  assert(strstr(trace.b,"[923,1201,2,16,15,0,"));
   capture::acknowledge(456,2,0);
   assert(capture::build(again,680)&&!strcmp(trace.b,again.b));
   capture::acknowledge(456,capture::traceBase+2,0);
   assert(capture::build(final,690)&&strstr(final.b,"[1,16,1,24,1]"));
   capture::acknowledge(456,2,1);
   assert(capture::sealed);
+  // Worst-case, four rows plus transport header must fit the UDP buffer.
+  capture::reset(457,0,{1,20,1,24});
+  storage.collector.closed=storage.traceCount=4;storage.traceRev=457;
+  for(unsigned i=0;i<4;i++){
+    auto& l=storage.history[i];memset(&l,255,sizeof l);
+    for(auto& x:l.passes)x=0xfffff;
+    l.tx.ok=l.late=0xfffff;
+    for(auto& x:l.tx.fail)x=0xfffffff;
+    l.closed=l.data=l.ready=l.rejected=63;
+    l.started=1;l.requests=3;l.retries=183;
+  }
+  capture::finish(0);
+  Out big{};add(big,"%0200u",0);
+  assert(capture::build(big,900)&&!big.over&&big.n<1458);
   for(int mixed:{0,1}){
     capture::reset(123,mixed);
     wheel::Batch b{};

@@ -41,6 +41,9 @@ MOT ph=… pb=…). Сервер в это время ведёт колесо 1 
 import math
 import threading
 import time
+from dataclasses import dataclass
+
+from bmi_layout import WHEEL1_TACH
 
 RPM_FULL = 112.0          # об/мин на выходе редуктора при 100 % ШИМ без нагрузки (36GP-555, 12 В); колесо на валу мотора
 KP, KI = 4.0, 2.0         # ПИ: ‰ ШИМ на 1 об/мин ошибки; ‰ на (об/мин · с)
@@ -52,6 +55,42 @@ G = 9.80665
 WHEELS = {"a": "1", "b": "2"}
 PAIRS = ("free", "same", "opposite", "only1", "only2")
 MODES = ("off", "pwm", "rpm", "zerog")
+
+
+@dataclass
+class _StartupTach:
+    agent: int
+    at: float
+    gyro: float = None
+    extended: bool = False
+
+    def allow_ramp(self, rows, wheel, elapsed, requested):
+        """A fresh sample may bridge rim latency. Never substitute it for rim feedback."""
+        matches = [r for r in rows if r["id"] == self.agent and r.get("ready") and not r.get("coil")]
+        if len(matches) != 1:
+            return False
+        row = matches[0]
+        at, gyro = row.get("at", 0), row.get("gyro")
+        if not (at > self.at and 0 <= time.time() - at < 1.5
+                and gyro is not None and math.isfinite(gyro)):
+            return False
+        previous, dt = self.gyro, at - self.at
+        self.at, self.gyro = at, gyro
+        if not 0 <= gyro < min(77.5, requested + max(3., requested * .15)):
+            return False
+        if gyro >= 2:
+            return True
+        if wheel != "a" or self.agent != WHEEL1_TACH or row.get("errors", 0):
+            return False
+        # The first wheel can still be taking up load at the 4 s tick.
+        # At 5 s allow one more tick only on a new rise from near rest.
+        if elapsed < 5:
+            return True
+        if (elapsed < 6 and not self.extended and dt < 1.5
+                and previous is not None and 0 <= previous <= .5 and gyro >= 1):
+            self.extended = True
+            return True
+        return False
 
 
 def zero_g_rpm(r_mm):
@@ -75,6 +114,7 @@ class Motors:
         self.rim_clock = None
         self.rim_report = None
         self.rim_stop = None
+        self.on_trip = None
         self.start_tach = {}
         self.tach_fn = lambda: []
         self.frozen = {}
@@ -162,7 +202,7 @@ class Motors:
                 s = self.st[w]
                 self.start_tach.pop(w,None)
                 if s["mode"]=="off" and body.get("mode")=="rpm" and body.get("_trial_tach"):
-                    self.start_tach[w]=(body["_trial_tach"],time.time())
+                    self.start_tach[w]=_StartupTach(body["_trial_tach"],time.time())
                 if "mode" in body:
                     if body["mode"] not in MODES:
                         raise ValueError("mode: off, pwm, rpm или zerog")
@@ -277,20 +317,12 @@ class Motors:
         generation, started=guard
         rpm=report.get("rpm") if report else None
         reason=None
-        # Only bridge initial rim latency with a new, independent motion sample.
-        moving=False
+        allow_ramp=False
         if wheel in self.start_tach:
-            agent,last=self.start_tach[wheel]
-            rows=[r for r in tach_rows if r["id"]==agent and r.get("ready") and not r.get("coil")]
-            if now-started>=10 or mode!="rpm" or (rpm is not None and rpm>=2):
+            if now-started>=10 or mode!="rpm" or wheel in self.frozen or (rpm is not None and rpm>=2):
                 self.start_tach.pop(wheel,None)
-            elif len(rows)==1:
-                row=rows[0]
-                at=row.get("at",0)
-                gyro=row.get("gyro")
-                if at>last and 0<=time.time()-at<1.5 and gyro is not None and math.isfinite(gyro):
-                    self.start_tach[wheel]=(agent,at)
-                    moving=2<=gyro<min(77.5,requested+max(3.,requested*.15))
+            else:
+                allow_ramp=self.start_tach[wheel].allow_ramp(tach_rows,wheel,now-started,requested)
         if rpm is None or not math.isfinite(rpm):
             reason=(report or {}).get("reason") or "lost"
         elif wheel not in self.frozen and group!=clock:
@@ -301,15 +333,24 @@ class Motors:
             reason="overspeed"
         elif mode=="rpm" and report.get("peak_rpm",rpm)>requested+max(3.,requested*.15):
             reason="overspeed"
-        elif now-started>4 and rpm<2 and abs(self.st[wheel]["duty"])>=100 and not moving:
+        elif now-started>4 and rpm<2 and abs(self.st[wheel]["duty"])>=100 and not allow_ramp:
             reason="stall"
         if reason:
+            duty=self.st[wheel]["duty"]
+            self.start_tach.clear()
             self.frozen.clear()
             self.rim_stop=reason
             self.rim_guard=self.rim2_guard=None
             for st in self.st.values():
                 st.update(mode="off",i=0.,flip=0.,duty=0,fb=False,hold=False,dh=[])
             self.log(f"[mot] {wheel} stop: {reason}, clock {group} -> {clock}")
+            if self.on_trip:
+                self.on_trip("drive",f"Колесо {WHEELS[wheel]} · остановка привода · {reason}",
+                             code=reason,requested=requested,duty=duty,rpm=rpm,
+                             peak=(report or {}).get("peak_rpm"),since_start=round(now-started,3),
+                             missing=(report or {}).get('missing'),fault=(report or {}).get('fault'),
+                             previous_fault=generation,clock=clock,previous_clock=group,
+                             tachometers=tach_rows)
 
     # ---------- раз в секунду ----------
     def tick(self, dt=1.0):

@@ -1,5 +1,6 @@
 """Speed plausibility checks for the 75 rpm calibration sweep."""
 import math
+from bmi_layout import WHEEL1, WHEEL1_TACH
 
 
 class SeriesSpeed:
@@ -14,7 +15,9 @@ class SeriesSpeed:
         rates = {str(i): v for i,v in aligned.get("rates", {}).items()}
         stamp = aligned.get("end_us")
         missing = set(map(str,report.get("missing",[])))
-        if (aligned.get("state") != "matched" or len(missing)>1 or rates.keys() != self.ids-missing
+        backed=self.ids==set(map(str,WHEEL1)) and report.get('verified_tach')==WHEEL1_TACH
+        if (aligned.get("state") != "matched" or len(missing)>(3 if backed else 1) or rates.keys() != self.ids-missing
+                or not missing.issubset(self.ids)
                 or type(stamp) != int or any(not math.isfinite(v) for v in rates.values())):
             raise ValueError("incomplete synchronized speed readings")
         if report["rpm"] >= self.ceiling + 2.5:

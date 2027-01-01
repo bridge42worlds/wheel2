@@ -194,6 +194,87 @@ class TestRim(unittest.TestCase):
                         continue
                 self.stopped()
 
+    def start_trial(self, agent=29):
+        self.setUp()
+        self.tach_rows=[]
+        self.m.tach_fn=lambda:self.tach_rows
+        self.trial_step(0, .14, start_agent=agent)
+
+    def trial_step(self, t, gyro, rpm=0, start_agent=None, **changes):
+        from unittest.mock import patch
+        now=1000+t
+        row=dict(id=29,ready=True,coil=False,errors=0,gyro=gyro,at=now-.1)
+        row.update(changes)
+        self.tach_rows[:]=[row]
+        self.feed(rpm)
+        with patch('time.time',return_value=now), patch('time.monotonic',return_value=now):
+            if start_agent:
+                self.m.set(dict(wheel='a',mode='rpm',rpm=68,_trial_tach=start_agent))
+            self.m.tick()
+        return self.m.rim_stop
+
+    def test_ramp_delayed_motion(self):
+        # K1 on 1 January. Rim had not yet responded at the 4 s check.
+        self.start_trial()
+        self.trial_step(3.01,.143)
+        self.assertIsNone(self.trial_step(4.01,1.404))
+        self.assertIsNone(self.trial_step(5.01,9.749,8.882))
+        self.assertFalse(self.m.start_tach)
+        self.assertEqual(self.trial_step(6.01,1.41),'stall')
+        self.stopped()
+
+    def test_stop_records_last_motion_context(self):
+        seen=[]
+        self.start_trial()
+        self.m.on_trip=lambda source,message,**data:seen.append((source,data))
+        self.assertEqual(self.trial_step(4.01,1.404,81),'overspeed')
+        self.stopped()
+        self.assertEqual(len(seen),1)
+        source,data=seen[0]
+        self.assertEqual((source,data['code'],data['requested']),('drive','overspeed',68))
+        self.assertGreaterEqual(data['peak'],80)
+        self.assertEqual(data['tachometers'][0]['id'],29)
+
+    def test_ramp_only_one_extra_sample(self):
+        for gyro,rpm,expected in [(9.749,0,None),(1.6,0,'stall'),(.14,0,'stall'),(.14,9,None)]:
+            with self.subTest(gyro=gyro,rpm=rpm):
+                self.start_trial()
+                self.assertIsNone(self.trial_step(4.01,.14))
+                self.assertIsNone(self.trial_step(5.01,1.404))
+                self.assertTrue(self.m.start_tach['a'].extended)
+                self.assertEqual(self.trial_step(6.01,gyro,rpm),expected)
+                if expected:self.stopped()
+
+    def test_ramp_requires_real_rise(self):
+        for previous,gyro in [(.14,.14),(.14,.6),(1.4,1.4),(1.8,1.4),(4.,1.4)]:
+            with self.subTest(previous=previous,gyro=gyro):
+                self.start_trial()
+                self.assertIsNone(self.trial_step(4.01,previous))
+                self.assertEqual(self.trial_step(5.01,gyro),'stall')
+                self.stopped()
+
+    def test_ramp_no_relief_for_bad_feedback(self):
+        for change in [dict(ready=False),dict(coil=True),dict(id=31),dict(errors=1),
+                       dict(at=1002.91),dict(at=1002.8),dict(at=1005.)]:
+            with self.subTest(change=change):
+                self.start_trial()
+                self.trial_step(3.01,.14)
+                self.assertEqual(self.trial_step(4.01,1.404,**change),'stall')
+                self.stopped()
+        self.start_trial(31)
+        self.assertEqual(self.trial_step(4.01,1.404,id=31),'stall')
+        self.start_trial()
+        self.assertEqual(self.trial_step(4.01,1.404,81),'overspeed')
+        self.stopped()
+
+    def test_ramp_never_reuses_previous_command(self):
+        self.start_trial()
+        self.assertIsNone(self.trial_step(4.01,.14))
+        self.assertIsNone(self.trial_step(5.01,1.404))
+        self.assertEqual(self.trial_step(5.31,1.404,at=1004.91),'stall')
+        self.assertFalse(self.m.start_tach)
+        self.stopped()
+
     def test_ramp_residuals(self):
         from unittest.mock import patch
         values=[[10,11,12,13,14,18,19,20,21,22] for _ in range(4)]
